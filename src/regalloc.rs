@@ -109,6 +109,28 @@ fn ymm(p: PReg) -> AsmRegisterYmm {
     }
 }
 
+fn zmm(p: PReg) -> AsmRegisterZmm {
+    match p.hw_enc() {
+        14 => zmm0,
+        15 => zmm1,
+        16 => zmm2,
+        17 => zmm3,
+        18 => zmm4,
+        19 => zmm5,
+        20 => zmm6,
+        21 => zmm7,
+        22 => zmm8,
+        23 => zmm9,
+        24 => zmm10,
+        25 => zmm11,
+        26 => zmm12,
+        27 => zmm13,
+        28 => zmm14,
+        29 => zmm15,
+        _ => unreachable!("invalid ZMM PReg"),
+    }
+}
+
 fn reg64(p: PReg) -> AsmRegister64 {
     match p.hw_enc() {
         0 => rax,
@@ -240,9 +262,10 @@ enum MOp {
     VShr32 { bits: u32, imm: u8 },
     VRol32 { bits: u32, imm: u8 },
     VPshufb { bits: u32 },
+    VTernlog32 { bits: u32, imm: u8 },
     VLoad { bits: u32, offset: i32 },
     VStore { bits: u32, offset: i32 },
-    Ret { has_ymm: bool },
+    Ret { max_vec_bits: u32 },
 }
 
 struct MInst {
@@ -310,7 +333,7 @@ impl regalloc2::Function for MFunc {
 
     fn spillslot_size(&self, regclass: RegClass) -> usize {
         match regclass {
-            RegClass::Vector => 4,
+            RegClass::Vector => 8,
             _ => 1,
         }
     }
@@ -327,14 +350,14 @@ fn rvv(v: VReg) -> RVReg {
 fn legalize(func: &FuncIr) -> MFunc {
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
     let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
-    let mut has_ymm = false;
+    let mut max_vec_bits: u32 = 0;
     for inst in &func.insts {
         if let Op::Const(c) = inst.op {
             consts[inst.dst.0 as usize] = Some(c);
         }
         is_vec[inst.dst.0 as usize] = inst.kind.is_vec;
-        if inst.kind.is_vec && inst.kind.bits == 256 {
-            has_ymm = true;
+        if inst.kind.is_vec {
+            max_vec_bits = max_vec_bits.max(inst.kind.bits);
         }
     }
     let imm32_of = |v: VReg| -> Option<i32> {
@@ -496,6 +519,15 @@ fn legalize(func: &FuncIr) -> MFunc {
                     Operand::reg_use(rvv(mask)),
                 ],
             ),
+            Op::VTernlog32 { a, b, c, imm } => (
+                MOp::VTernlog32 { bits, imm },
+                vec![
+                    Operand::reg_reuse_def(rvv(inst.dst), 1),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                    Operand::reg_use(rvv(c)),
+                ],
+            ),
             Op::VLoad { base, offset } => (
                 MOp::VLoad { bits, offset },
                 vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rv(base))],
@@ -615,7 +647,7 @@ fn legalize(func: &FuncIr) -> MFunc {
     if let Some(v2) = func.ret2 {
         ret_operands.push(Operand::reg_fixed_use(rv(v2), RDX));
     }
-    insts.push(MInst { op: MOp::Ret { has_ymm }, operands: ret_operands });
+    insts.push(MInst { op: MOp::Ret { max_vec_bits }, operands: ret_operands });
 
     // Drop MovImm instructions whose destination was only used as an immediate.
     let mut reg_used = vec![false; func.next_vreg as usize];
@@ -696,7 +728,14 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
         }
     }
 
-    let has_ymm = mfunc.insts.iter().any(|m| matches!(m.op, MOp::Ret { has_ymm: true }));
+    let max_vec_bits = mfunc
+        .insts
+        .iter()
+        .find_map(|m| match m.op {
+            MOp::Ret { max_vec_bits } => Some(max_vec_bits),
+            _ => None,
+        })
+        .unwrap_or(0);
     let ret_is_vec = func
         .ret
         .is_some_and(|v| func.insts.iter().any(|i| i.dst == v && i.kind.is_vec));
@@ -705,7 +744,7 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
     let emit_edits_at = |a: &mut CodeAssembler, edit_idx: &mut usize, pos: ProgPoint| -> Result<()> {
         while *edit_idx < edits.len() && edits[*edit_idx].0 == pos {
             let (_, Edit::Move { from, to }) = edits[*edit_idx];
-            emit_move(a, from, to, has_ymm)?;
+            emit_move(a, from, to, max_vec_bits)?;
             *edit_idx += 1;
         }
         Ok(())
@@ -727,10 +766,10 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let src = allocs[1].as_reg().unwrap();
                 if dst != src {
                     if dst.class() == RegClass::Vector {
-                        if has_ymm {
-                            a.vmovdqa(ymm(dst), ymm(src))?;
-                        } else {
-                            a.vmovdqa(xmm(dst), xmm(src))?;
+                        match max_vec_bits {
+                            512 => a.vmovdqa32(zmm(dst), zmm(src))?,
+                            256 => a.vmovdqa(ymm(dst), ymm(src))?,
+                            _ => a.vmovdqa(xmm(dst), xmm(src))?,
                         }
                     } else {
                         a.mov(reg64(dst), reg64(src))?;
@@ -837,39 +876,73 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
             }
             MOp::VAdd32 { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
-                if bits == 256 { a.vpaddd(ymm(d), ymm(l), ymm(r))?; } else { a.vpaddd(xmm(d), xmm(l), xmm(r))?; }
+                match bits {
+                    512 => a.vpaddd(zmm(d), zmm(l), zmm(r))?,
+                    256 => a.vpaddd(ymm(d), ymm(l), ymm(r))?,
+                    _ => a.vpaddd(xmm(d), xmm(l), xmm(r))?,
+                }
             }
             MOp::VSub32 { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
-                if bits == 256 { a.vpsubd(ymm(d), ymm(l), ymm(r))?; } else { a.vpsubd(xmm(d), xmm(l), xmm(r))?; }
+                match bits {
+                    512 => a.vpsubd(zmm(d), zmm(l), zmm(r))?,
+                    256 => a.vpsubd(ymm(d), ymm(l), ymm(r))?,
+                    _ => a.vpsubd(xmm(d), xmm(l), xmm(r))?,
+                }
             }
             MOp::VXor { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
-                if bits == 256 { a.vpxor(ymm(d), ymm(l), ymm(r))?; } else { a.vpxor(xmm(d), xmm(l), xmm(r))?; }
+                match bits {
+                    512 => a.vpxord(zmm(d), zmm(l), zmm(r))?,
+                    256 => a.vpxor(ymm(d), ymm(l), ymm(r))?,
+                    _ => a.vpxor(xmm(d), xmm(l), xmm(r))?,
+                }
             }
             MOp::VAnd { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
-                if bits == 256 { a.vpand(ymm(d), ymm(l), ymm(r))?; } else { a.vpand(xmm(d), xmm(l), xmm(r))?; }
+                match bits {
+                    512 => a.vpandd(zmm(d), zmm(l), zmm(r))?,
+                    256 => a.vpand(ymm(d), ymm(l), ymm(r))?,
+                    _ => a.vpand(xmm(d), xmm(l), xmm(r))?,
+                }
             }
             MOp::VAndNot { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
-                if bits == 256 { a.vpandn(ymm(d), ymm(l), ymm(r))?; } else { a.vpandn(xmm(d), xmm(l), xmm(r))?; }
+                match bits {
+                    512 => a.vpandnd(zmm(d), zmm(l), zmm(r))?,
+                    256 => a.vpandn(ymm(d), ymm(l), ymm(r))?,
+                    _ => a.vpandn(xmm(d), xmm(l), xmm(r))?,
+                }
             }
             MOp::VOr { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
-                if bits == 256 { a.vpor(ymm(d), ymm(l), ymm(r))?; } else { a.vpor(xmm(d), xmm(l), xmm(r))?; }
+                match bits {
+                    512 => a.vpord(zmm(d), zmm(l), zmm(r))?,
+                    256 => a.vpor(ymm(d), ymm(l), ymm(r))?,
+                    _ => a.vpor(xmm(d), xmm(l), xmm(r))?,
+                }
             }
             MOp::VShl32 { bits, imm } => {
                 let (d, l) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());
-                if bits == 256 { a.vpslld(ymm(d), ymm(l), imm as i32)?; } else { a.vpslld(xmm(d), xmm(l), imm as i32)?; }
+                match bits {
+                    512 => a.vpslld(zmm(d), zmm(l), imm as i32)?,
+                    256 => a.vpslld(ymm(d), ymm(l), imm as i32)?,
+                    _ => a.vpslld(xmm(d), xmm(l), imm as i32)?,
+                }
             }
             MOp::VShr32 { bits, imm } => {
                 let (d, l) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());
-                if bits == 256 { a.vpsrld(ymm(d), ymm(l), imm as i32)?; } else { a.vpsrld(xmm(d), xmm(l), imm as i32)?; }
+                match bits {
+                    512 => a.vpsrld(zmm(d), zmm(l), imm as i32)?,
+                    256 => a.vpsrld(ymm(d), ymm(l), imm as i32)?,
+                    _ => a.vpsrld(xmm(d), xmm(l), imm as i32)?,
+                }
             }
             MOp::VRol32 { bits, imm } => {
                 let (d, l) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());
-                if bits == 256 {
+                if bits == 512 {
+                    a.vprold(zmm(d), zmm(l), imm as i32)?;
+                } else if bits == 256 {
                     let s = ymm(XMM15);
                     a.vpslld(s, ymm(l), imm as i32)?;
                     a.vpsrld(ymm(d), ymm(l), (32 - imm) as i32)?;
@@ -885,22 +958,30 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let (d, l, m) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
                 if bits == 256 { a.vpshufb(ymm(d), ymm(l), ymm(m))?; } else { a.vpshufb(xmm(d), xmm(l), xmm(m))?; }
             }
+            MOp::VTernlog32 { bits, imm } => {
+                let (d, b, c) = (allocs[0].as_reg().unwrap(), allocs[2].as_reg().unwrap(), allocs[3].as_reg().unwrap());
+                match bits {
+                    512 => a.vpternlogd(zmm(d), zmm(b), zmm(c), imm as i32)?,
+                    256 => a.vpternlogd(ymm(d), ymm(b), ymm(c), imm as i32)?,
+                    _ => a.vpternlogd(xmm(d), xmm(b), xmm(c), imm as i32)?,
+                }
+            }
             MOp::VLoad { bits, offset } => {
                 let d = allocs[0].as_reg().unwrap();
                 let base = reg64(allocs[1].as_reg().unwrap());
-                if bits == 256 {
-                    a.vmovdqu(ymm(d), ymmword_ptr(base + offset))?;
-                } else {
-                    a.vmovdqu(xmm(d), xmmword_ptr(base + offset))?;
+                match bits {
+                    512 => a.vmovdqu32(zmm(d), zmmword_ptr(base + offset))?,
+                    256 => a.vmovdqu(ymm(d), ymmword_ptr(base + offset))?,
+                    _ => a.vmovdqu(xmm(d), xmmword_ptr(base + offset))?,
                 }
             }
             MOp::VStore { bits, offset } => {
                 let base = reg64(allocs[0].as_reg().unwrap());
                 let val = allocs[1].as_reg().unwrap();
-                if bits == 256 {
-                    a.vmovdqu(ymmword_ptr(base + offset), ymm(val))?;
-                } else {
-                    a.vmovdqu(xmmword_ptr(base + offset), xmm(val))?;
+                match bits {
+                    512 => a.vmovdqu32(zmmword_ptr(base + offset), zmm(val))?,
+                    256 => a.vmovdqu(ymmword_ptr(base + offset), ymm(val))?,
+                    _ => a.vmovdqu(xmmword_ptr(base + offset), xmm(val))?,
                 }
             }
             MOp::Bin { alu, bits } => {
@@ -937,8 +1018,8 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 }
                 emit_setcc(&mut a, cond, signed, dst)?;
             }
-            MOp::Ret { has_ymm } => {
-                if has_ymm && !ret_is_vec {
+            MOp::Ret { max_vec_bits } => {
+                if max_vec_bits >= 256 && !ret_is_vec {
                     a.vzeroupper()?;
                 }
                 if has_frame {
@@ -964,45 +1045,63 @@ fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
     qword_ptr(rbp - 8 * (slot.index() as i32 + 1))
 }
 
-fn vec_spill_slot(slot: SpillSlot, has_ymm: bool) -> AsmMemoryOperand {
-    if has_ymm {
-        ymmword_ptr(rbp - 8 * (slot.index() as i32 + 4))
-    } else {
-        xmmword_ptr(rbp - 8 * (slot.index() as i32 + 2))
+fn vec_spill_slot(slot: SpillSlot, max_vec_bits: u32) -> AsmMemoryOperand {
+    match max_vec_bits {
+        512 => zmmword_ptr(rbp - 8 * (slot.index() as i32 + 8)),
+        256 => ymmword_ptr(rbp - 8 * (slot.index() as i32 + 4)),
+        _ => xmmword_ptr(rbp - 8 * (slot.index() as i32 + 2)),
     }
 }
 
-fn emit_move(a: &mut CodeAssembler, from: Allocation, to: Allocation, has_ymm: bool) -> Result<()> {
+fn emit_move(
+    a: &mut CodeAssembler,
+    from: Allocation,
+    to: Allocation,
+    max_vec_bits: u32,
+) -> Result<()> {
     if from == to {
         return Ok(());
     }
     let is_vec = from.as_reg().is_some_and(|p| p.class() == RegClass::Vector)
         || to.as_reg().is_some_and(|p| p.class() == RegClass::Vector);
     match (is_vec, from.as_reg(), from.as_stack(), to.as_reg(), to.as_stack()) {
-        (true, Some(s), _, Some(d), _) => {
-            if has_ymm {
-                a.vmovdqa(ymm(d), ymm(s))?
-            } else {
-                a.vmovdqa(xmm(d), xmm(s))?
+        (true, Some(s), _, Some(d), _) => match max_vec_bits {
+            512 => a.vmovdqa32(zmm(d), zmm(s))?,
+            256 => a.vmovdqa(ymm(d), ymm(s))?,
+            _ => a.vmovdqa(xmm(d), xmm(s))?,
+        },
+        (true, Some(s), _, _, Some(slot)) => {
+            let mem = vec_spill_slot(slot, max_vec_bits);
+            match max_vec_bits {
+                512 => a.vmovdqu32(mem, zmm(s))?,
+                256 => a.vmovdqu(mem, ymm(s))?,
+                _ => a.vmovdqu(mem, xmm(s))?,
             }
         }
-        (true, Some(s), _, _, Some(slot)) => {
-            let mem = vec_spill_slot(slot, has_ymm);
-            if has_ymm { a.vmovdqu(mem, ymm(s))? } else { a.vmovdqu(mem, xmm(s))? }
-        }
         (true, _, Some(slot), Some(d), _) => {
-            let mem = vec_spill_slot(slot, has_ymm);
-            if has_ymm { a.vmovdqu(ymm(d), mem)? } else { a.vmovdqu(xmm(d), mem)? }
+            let mem = vec_spill_slot(slot, max_vec_bits);
+            match max_vec_bits {
+                512 => a.vmovdqu32(zmm(d), mem)?,
+                256 => a.vmovdqu(ymm(d), mem)?,
+                _ => a.vmovdqu(xmm(d), mem)?,
+            }
         }
         (true, _, Some(s), _, Some(d)) => {
-            let ms = vec_spill_slot(s, has_ymm);
-            let md = vec_spill_slot(d, has_ymm);
-            if has_ymm {
-                a.vmovdqu(ymm(XMM15), ms)?;
-                a.vmovdqu(md, ymm(XMM15))?;
-            } else {
-                a.vmovdqu(xmm(XMM15), ms)?;
-                a.vmovdqu(md, xmm(XMM15))?;
+            let ms = vec_spill_slot(s, max_vec_bits);
+            let md = vec_spill_slot(d, max_vec_bits);
+            match max_vec_bits {
+                512 => {
+                    a.vmovdqu32(zmm(XMM15), ms)?;
+                    a.vmovdqu32(md, zmm(XMM15))?;
+                }
+                256 => {
+                    a.vmovdqu(ymm(XMM15), ms)?;
+                    a.vmovdqu(md, ymm(XMM15))?;
+                }
+                _ => {
+                    a.vmovdqu(xmm(XMM15), ms)?;
+                    a.vmovdqu(md, xmm(XMM15))?;
+                }
             }
         }
         (false, Some(s), _, Some(d), _) => a.mov(reg64(d), reg64(s))?,

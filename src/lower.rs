@@ -88,6 +88,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             match layout.size.bytes() {
                 16 => return Ok(ir::VEC128),
                 32 => return Ok(ir::VEC256),
+                64 => return Ok(ir::VEC512),
                 _ => return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() }),
             }
         }
@@ -406,32 +407,44 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         };
         let name = self.tcx.item_name(def_id);
         let op = match name.as_str() {
-            "_mm_add_epi32" | "_mm256_add_epi32" | "simd_add" if args.len() == 2 => {
+            "_mm_add_epi32" | "_mm256_add_epi32" | "_mm512_add_epi32" | "simd_add"
+                if args.len() == 2 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VAdd32(a, b)
             }
-            "_mm_sub_epi32" | "_mm256_sub_epi32" | "simd_sub" if args.len() == 2 => {
+            "_mm_sub_epi32" | "_mm256_sub_epi32" | "_mm512_sub_epi32" | "simd_sub"
+                if args.len() == 2 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VSub32(a, b)
             }
-            "_mm_xor_si128" | "_mm256_xor_si256" | "simd_xor" if args.len() == 2 => {
+            "_mm_xor_si128" | "_mm256_xor_si256" | "_mm512_xor_si512" | "simd_xor"
+                if args.len() == 2 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VXor(a, b)
             }
-            "_mm_and_si128" | "_mm256_and_si256" | "simd_and" if args.len() == 2 => {
+            "_mm_and_si128" | "_mm256_and_si256" | "_mm512_and_si512" | "simd_and"
+                if args.len() == 2 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VAnd(a, b)
             }
-            "_mm_andnot_si128" | "_mm256_andnot_si256" if args.len() == 2 => {
+            "_mm_andnot_si128" | "_mm256_andnot_si256" | "_mm512_andnot_si512"
+                if args.len() == 2 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VAndNot(a, b)
             }
-            "_mm_or_si128" | "_mm256_or_si256" | "simd_or" if args.len() == 2 => {
+            "_mm_or_si128" | "_mm256_or_si256" | "_mm512_or_si512" | "simd_or"
+                if args.len() == 2 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VOr(a, b)
@@ -441,7 +454,13 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VPshufb { lhs: a, mask: b }
             }
-            "_mm_slli_epi32" | "_mm256_slli_epi32" | "_mm_srli_epi32" | "_mm256_srli_epi32"
+            "_mm_slli_epi32"
+            | "_mm256_slli_epi32"
+            | "_mm512_slli_epi32"
+            | "_mm_srli_epi32"
+            | "_mm256_srli_epi32"
+            | "_mm512_srli_epi32"
+            | "_mm512_rol_epi32"
                 if args.len() == 1 =>
             {
                 let a = self.load_scalar(&args[0].node, span)?;
@@ -454,18 +473,40 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 let imm = (imm_bits & 31) as u8;
                 if name.as_str().ends_with("_slli_epi32") {
                     Op::VShl32 { lhs: a, imm }
+                } else if name.as_str().ends_with("_rol_epi32") {
+                    Op::VRol32 { lhs: a, imm }
                 } else {
                     Op::VShr32 { lhs: a, imm }
                 }
             }
-            "_mm_loadu_si128" | "_mm256_loadu_si256" if args.len() == 1 => {
+            "_mm512_ternarylogic_epi32" if args.len() == 3 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                let c = self.load_scalar(&args[2].node, span)?;
+                let imm_bits = generic_args
+                    .skip_binder()
+                    .const_at(0)
+                    .try_to_scalar()
+                    .and_then(|s| s.to_u32().discard_err())
+                    .ok_or(CodegenError::ConstEval { span })?;
+                Op::VTernlog32 { a, b, c, imm: imm_bits as u8 }
+            }
+            "_mm_loadu_si128" | "_mm256_loadu_si256" | "_mm512_loadu_si512" if args.len() == 1 => {
                 let base = self.load_scalar(&args[0].node, span)?;
                 Op::VLoad { base, offset: 0 }
             }
-            "_mm_storeu_si128" | "_mm256_storeu_si256" if args.len() == 2 => {
+            "_mm_storeu_si128" | "_mm256_storeu_si256" | "_mm512_storeu_si512"
+                if args.len() == 2 =>
+            {
                 let base = self.load_scalar(&args[0].node, span)?;
                 let val = self.load_scalar(&args[1].node, span)?;
-                let store_kind = if name.as_str().contains("256") { ir::VEC256 } else { ir::VEC128 };
+                let store_kind = if name.as_str().contains("512") {
+                    ir::VEC512
+                } else if name.as_str().contains("256") {
+                    ir::VEC256
+                } else {
+                    ir::VEC128
+                };
                 self.ir.push(store_kind, Op::VStore { base, offset: 0, val });
                 return Ok(true);
             }

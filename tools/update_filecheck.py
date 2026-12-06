@@ -64,8 +64,9 @@ def mca_functions(funcs, llvm_mca, mcpu):
         if not insts:
             continue
         asm = ".intel_syntax noprefix\n" + "\n".join(insts) + "\n"
+        cpu = "skylake-avx512" if mcpu == "skylake" and any("zmm" in i for i in insts) else mcpu
         res = subprocess.run(
-            [llvm_mca, f"-mcpu={mcpu}", "-all-views=false", "-summary-view"],
+            [llvm_mca, f"-mcpu={cpu}", "-all-views=false", "-summary-view"],
             input=asm,
             text=True,
             capture_output=True,

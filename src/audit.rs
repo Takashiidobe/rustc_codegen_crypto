@@ -42,17 +42,26 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Seta
             | Mnemonic::Setae
             | Mnemonic::Vmovdqa
+            | Mnemonic::Vmovdqa32
             | Mnemonic::Vmovdqu
+            | Mnemonic::Vmovdqu32
+            | Mnemonic::Vmovdqu64
             | Mnemonic::Vmovq
             | Mnemonic::Vpinsrq
             | Mnemonic::Vpaddd
             | Mnemonic::Vpsubd
             | Mnemonic::Vpxor
+            | Mnemonic::Vpxord
             | Mnemonic::Vpand
+            | Mnemonic::Vpandd
             | Mnemonic::Vpandn
+            | Mnemonic::Vpandnd
             | Mnemonic::Vpor
+            | Mnemonic::Vpord
             | Mnemonic::Vpslld
             | Mnemonic::Vpsrld
+            | Mnemonic::Vprold
+            | Mnemonic::Vpternlogd
             | Mnemonic::Vpshufb
             | Mnemonic::Vzeroupper
     )

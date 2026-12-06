@@ -101,6 +101,20 @@ define_language! {
         "v256_pshufb" = V256Pshufb([Id; 2]),
         "v256_load" = V256Load([Id; 3]),
         "v256_store" = V256Store([Id; 4]),
+        // 512-bit SIMD (AVX-512)
+        "v512_arg" = V512Arg(Id),
+        "v512_add32" = V512Add32([Id; 2]),
+        "v512_sub32" = V512Sub32([Id; 2]),
+        "v512_xor" = V512Xor([Id; 2]),
+        "v512_and" = V512And([Id; 2]),
+        "v512_andnot" = V512AndNot([Id; 2]),
+        "v512_or" = V512Or([Id; 2]),
+        "v512_shl32" = V512Shl32([Id; 2]),
+        "v512_shr32" = V512Shr32([Id; 2]),
+        "v512_rol32" = V512Rol32([Id; 2]),
+        "v512_ternlog32" = V512Ternlog32([Id; 4]),
+        "v512_load" = V512Load([Id; 3]),
+        "v512_store" = V512Store([Id; 4]),
     }
 }
 
@@ -553,6 +567,25 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
             },
         )
         .unwrap(),
+        // 512-bit SIMD (AVX-512): vprold + vpternlogd (Ch / Maj)
+        rewrite!("v512_add32-comm"; "(v512_add32 ?a ?b)" => "(v512_add32 ?b ?a)"),
+        rewrite!("v512_xor-comm"; "(v512_xor ?a ?b)" => "(v512_xor ?b ?a)"),
+        rewrite!("v512_and-comm"; "(v512_and ?a ?b)" => "(v512_and ?b ?a)"),
+        rewrite!("v512_or-comm"; "(v512_or ?a ?b)" => "(v512_or ?b ?a)"),
+        rewrite!("v512_xor-cancel"; "(v512_xor (v512_xor ?a ?b) ?b)" => "?a"),
+        Rewrite::new(
+            "v512_rol32-const",
+            "(v512_or (v512_shl32 ?x ?k1) (v512_shr32 ?x ?k2))".parse::<Pattern<CryptoLang>>().unwrap(),
+            ConditionalApplier {
+                condition: is_rot_pair("?k1", "?k2", 32),
+                applier: "(v512_rol32 ?x ?k1)".parse::<Pattern<CryptoLang>>().unwrap(),
+            },
+        )
+        .unwrap(),
+        // SHA-256 Ch(e, f, g) = (e & f) ^ (!e & g) -> vpternlogd(e, f, g, 0xCA = 202)
+        rewrite!("v512_ternlog-ch"; "(v512_xor (v512_and ?e ?f) (v512_andnot ?e ?g))" => "(v512_ternlog32 ?e ?f ?g 202)"),
+        // SHA-256 Maj(a, b, c) = (a & b) ^ (a & c) ^ (b & c) -> vpternlogd(a, b, c, 0xE8 = 232)
+        rewrite!("v512_ternlog-maj"; "(v512_xor (v512_xor (v512_and ?a ?b) (v512_and ?a ?c)) (v512_and ?b ?c))" => "(v512_ternlog32 ?a ?b ?c 232)"),
     ];
     for cmp in ["eq", "ne", "lts", "ltu", "les", "leu", "gts", "gtu", "ges", "geu"] {
         for norm in ["norm_bool", "norm_u8", "norm_u16", "norm_u32"] {
@@ -595,6 +628,19 @@ fn kind_of(node: &CryptoLang) -> IntKind {
         | CryptoLang::V256Pshufb(_)
         | CryptoLang::V256Load(_)
         | CryptoLang::V256Store(_) => ir::VEC256,
+        CryptoLang::V512Arg(_)
+        | CryptoLang::V512Add32(_)
+        | CryptoLang::V512Sub32(_)
+        | CryptoLang::V512Xor(_)
+        | CryptoLang::V512And(_)
+        | CryptoLang::V512AndNot(_)
+        | CryptoLang::V512Or(_)
+        | CryptoLang::V512Shl32(_)
+        | CryptoLang::V512Shr32(_)
+        | CryptoLang::V512Rol32(_)
+        | CryptoLang::V512Ternlog32(_)
+        | CryptoLang::V512Load(_)
+        | CryptoLang::V512Store(_) => ir::VEC512,
         CryptoLang::NormBool(_)
         | CryptoLang::BoolNot(_)
         | CryptoLang::CmpEq(_)
@@ -762,10 +808,10 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
             Op::Add128 { .. } | Op::Sub128 { .. } | Op::MulWide64(_, _) => unreachable!(),
             Op::VArg { reg_idx } => {
                 let idx = egraph.add(CryptoLang::Num(reg_idx as u64));
-                if inst.kind.bits == 256 {
-                    egraph.add(CryptoLang::V256Arg(idx))
-                } else {
-                    egraph.add(CryptoLang::VArg(idx))
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Arg(idx)),
+                    256 => egraph.add(CryptoLang::V256Arg(idx)),
+                    _ => egraph.add(CryptoLang::VArg(idx)),
                 }
             }
             Op::VConst(val) => {
@@ -776,60 +822,109 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
             }
             Op::VAdd32(a, b) => {
                 let p = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Add32(p)) } else { egraph.add(CryptoLang::VAdd32(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Add32(p)),
+                    256 => egraph.add(CryptoLang::V256Add32(p)),
+                    _ => egraph.add(CryptoLang::VAdd32(p)),
+                }
             }
             Op::VSub32(a, b) => {
                 let p = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Sub32(p)) } else { egraph.add(CryptoLang::VSub32(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Sub32(p)),
+                    256 => egraph.add(CryptoLang::V256Sub32(p)),
+                    _ => egraph.add(CryptoLang::VSub32(p)),
+                }
             }
             Op::VXor(a, b) => {
                 let p = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Xor(p)) } else { egraph.add(CryptoLang::VXor(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Xor(p)),
+                    256 => egraph.add(CryptoLang::V256Xor(p)),
+                    _ => egraph.add(CryptoLang::VXor(p)),
+                }
             }
             Op::VAnd(a, b) => {
                 let p = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256And(p)) } else { egraph.add(CryptoLang::VAnd(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512And(p)),
+                    256 => egraph.add(CryptoLang::V256And(p)),
+                    _ => egraph.add(CryptoLang::VAnd(p)),
+                }
             }
             Op::VAndNot(a, b) => {
                 let p = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256AndNot(p)) } else { egraph.add(CryptoLang::VAndNot(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512AndNot(p)),
+                    256 => egraph.add(CryptoLang::V256AndNot(p)),
+                    _ => egraph.add(CryptoLang::VAndNot(p)),
+                }
             }
             Op::VOr(a, b) => {
                 let p = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Or(p)) } else { egraph.add(CryptoLang::VOr(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Or(p)),
+                    256 => egraph.add(CryptoLang::V256Or(p)),
+                    _ => egraph.add(CryptoLang::VOr(p)),
+                }
             }
             Op::VShl32 { lhs, imm } => {
                 let k = egraph.add(CryptoLang::Num(imm as u64));
                 let p = [vreg_to_id[lhs.0 as usize], k];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Shl32(p)) } else { egraph.add(CryptoLang::VShl32(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Shl32(p)),
+                    256 => egraph.add(CryptoLang::V256Shl32(p)),
+                    _ => egraph.add(CryptoLang::VShl32(p)),
+                }
             }
             Op::VShr32 { lhs, imm } => {
                 let k = egraph.add(CryptoLang::Num(imm as u64));
                 let p = [vreg_to_id[lhs.0 as usize], k];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Shr32(p)) } else { egraph.add(CryptoLang::VShr32(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Shr32(p)),
+                    256 => egraph.add(CryptoLang::V256Shr32(p)),
+                    _ => egraph.add(CryptoLang::VShr32(p)),
+                }
             }
             Op::VRol32 { lhs, imm } => {
                 let k = egraph.add(CryptoLang::Num(imm as u64));
                 let p = [vreg_to_id[lhs.0 as usize], k];
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Rol32(p)) } else { egraph.add(CryptoLang::VRol32(p)) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Rol32(p)),
+                    256 => egraph.add(CryptoLang::V256Rol32(p)),
+                    _ => egraph.add(CryptoLang::VRol32(p)),
+                }
             }
             Op::VPshufb { lhs, mask } => {
                 let p = [vreg_to_id[lhs.0 as usize], vreg_to_id[mask.0 as usize]];
                 if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Pshufb(p)) } else { egraph.add(CryptoLang::VPshufb(p)) }
             }
+            Op::VTernlog32 { a, b, c, imm } => {
+                let k = egraph.add(CryptoLang::Num(imm as u64));
+                egraph.add(CryptoLang::V512Ternlog32([
+                    vreg_to_id[a.0 as usize],
+                    vreg_to_id[b.0 as usize],
+                    vreg_to_id[c.0 as usize],
+                    k,
+                ]))
+            }
             Op::VLoad { base, offset } => {
                 let b = vreg_to_id[base.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
-                if inst.kind.bits == 256 { egraph.add(CryptoLang::V256Load([mem_id, b, off])) } else { egraph.add(CryptoLang::VLoad([mem_id, b, off])) }
+                match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Load([mem_id, b, off])),
+                    256 => egraph.add(CryptoLang::V256Load([mem_id, b, off])),
+                    _ => egraph.add(CryptoLang::VLoad([mem_id, b, off])),
+                }
             }
             Op::VStore { base, offset, val } => {
                 let b = vreg_to_id[base.0 as usize];
                 let v = vreg_to_id[val.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
-                mem_id = if inst.kind.bits == 256 {
-                    egraph.add(CryptoLang::V256Store([mem_id, b, v, off]))
-                } else {
-                    egraph.add(CryptoLang::VStore([mem_id, b, v, off]))
+                mem_id = match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Store([mem_id, b, v, off])),
+                    256 => egraph.add(CryptoLang::V256Store([mem_id, b, v, off])),
+                    _ => egraph.add(CryptoLang::VStore([mem_id, b, v, off])),
                 };
                 mem_id
             }
@@ -997,6 +1092,10 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
                 CryptoLang::Num(idx) => Some((idx as usize, 256)),
                 _ => None,
             },
+            CryptoLang::V512Arg(id) => match expr[id] {
+                CryptoLang::Num(idx) => Some((idx as usize, 512)),
+                _ => None,
+            },
             _ => None,
         })
         .collect();
@@ -1004,7 +1103,11 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
     vargs.dedup();
     let mut varg_vregs: HashMap<(usize, u32), VReg> = HashMap::new();
     for (reg_idx, bits) in vargs {
-        let kind = if bits == 256 { ir::VEC256 } else { ir::VEC128 };
+        let kind = match bits {
+            512 => ir::VEC512,
+            256 => ir::VEC256,
+            _ => ir::VEC128,
+        };
         let v = out.push(kind, Op::VArg { reg_idx });
         varg_vregs.insert((reg_idx, bits), v);
     }
@@ -1026,6 +1129,12 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
             CryptoLang::V256Arg(id) => {
                 let reg_idx = consts[usize::from(id)].unwrap() as usize;
                 node_to_vreg.push(Some(varg_vregs[&(reg_idx, 256)]));
+                consts.push(None);
+                continue;
+            }
+            CryptoLang::V512Arg(id) => {
+                let reg_idx = consts[usize::from(id)].unwrap() as usize;
+                node_to_vreg.push(Some(varg_vregs[&(reg_idx, 512)]));
                 consts.push(None);
                 continue;
             }
@@ -1058,33 +1167,61 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
             CryptoLang::Arg(_)
             | CryptoLang::VArg(_)
             | CryptoLang::V256Arg(_)
+            | CryptoLang::V512Arg(_)
             | CryptoLang::Mem0
             | CryptoLang::Seq(_) => unreachable!(),
             CryptoLang::VConst(id) => Op::VConst(vconsts[consts[usize::from(id)].unwrap() as usize]),
-            CryptoLang::VAdd32([a, b]) | CryptoLang::V256Add32([a, b]) => Op::VAdd32(g(a), g(b)),
-            CryptoLang::VSub32([a, b]) | CryptoLang::V256Sub32([a, b]) => Op::VSub32(g(a), g(b)),
-            CryptoLang::VXor([a, b]) | CryptoLang::V256Xor([a, b]) => Op::VXor(g(a), g(b)),
-            CryptoLang::VAnd([a, b]) | CryptoLang::V256And([a, b]) => Op::VAnd(g(a), g(b)),
-            CryptoLang::VAndNot([a, b]) | CryptoLang::V256AndNot([a, b]) => Op::VAndNot(g(a), g(b)),
-            CryptoLang::VOr([a, b]) | CryptoLang::V256Or([a, b]) => Op::VOr(g(a), g(b)),
-            CryptoLang::VShl32([a, k]) | CryptoLang::V256Shl32([a, k]) => {
+            CryptoLang::VAdd32([a, b])
+            | CryptoLang::V256Add32([a, b])
+            | CryptoLang::V512Add32([a, b]) => Op::VAdd32(g(a), g(b)),
+            CryptoLang::VSub32([a, b])
+            | CryptoLang::V256Sub32([a, b])
+            | CryptoLang::V512Sub32([a, b]) => Op::VSub32(g(a), g(b)),
+            CryptoLang::VXor([a, b])
+            | CryptoLang::V256Xor([a, b])
+            | CryptoLang::V512Xor([a, b]) => Op::VXor(g(a), g(b)),
+            CryptoLang::VAnd([a, b])
+            | CryptoLang::V256And([a, b])
+            | CryptoLang::V512And([a, b]) => Op::VAnd(g(a), g(b)),
+            CryptoLang::VAndNot([a, b])
+            | CryptoLang::V256AndNot([a, b])
+            | CryptoLang::V512AndNot([a, b]) => Op::VAndNot(g(a), g(b)),
+            CryptoLang::VOr([a, b])
+            | CryptoLang::V256Or([a, b])
+            | CryptoLang::V512Or([a, b]) => Op::VOr(g(a), g(b)),
+            CryptoLang::VShl32([a, k])
+            | CryptoLang::V256Shl32([a, k])
+            | CryptoLang::V512Shl32([a, k]) => {
                 Op::VShl32 { lhs: g(a), imm: consts[usize::from(k)].unwrap() as u8 }
             }
-            CryptoLang::VShr32([a, k]) | CryptoLang::V256Shr32([a, k]) => {
+            CryptoLang::VShr32([a, k])
+            | CryptoLang::V256Shr32([a, k])
+            | CryptoLang::V512Shr32([a, k]) => {
                 Op::VShr32 { lhs: g(a), imm: consts[usize::from(k)].unwrap() as u8 }
             }
-            CryptoLang::VRol32([a, k]) | CryptoLang::V256Rol32([a, k]) => {
+            CryptoLang::VRol32([a, k])
+            | CryptoLang::V256Rol32([a, k])
+            | CryptoLang::V512Rol32([a, k]) => {
                 Op::VRol32 { lhs: g(a), imm: consts[usize::from(k)].unwrap() as u8 }
             }
             CryptoLang::VPshufb([a, m]) | CryptoLang::V256Pshufb([a, m]) => {
                 Op::VPshufb { lhs: g(a), mask: g(m) }
             }
-            CryptoLang::VLoad([_, base, off_id]) | CryptoLang::V256Load([_, base, off_id]) => {
+            CryptoLang::V512Ternlog32([a, b, c, k]) => Op::VTernlog32 {
+                a: g(a),
+                b: g(b),
+                c: g(c),
+                imm: consts[usize::from(k)].unwrap() as u8,
+            },
+            CryptoLang::VLoad([_, base, off_id])
+            | CryptoLang::V256Load([_, base, off_id])
+            | CryptoLang::V512Load([_, base, off_id]) => {
                 let offset = consts[usize::from(off_id)].unwrap() as i64 as i32;
                 Op::VLoad { base: g(base), offset }
             }
             CryptoLang::VStore([_, base, val, off_id])
-            | CryptoLang::V256Store([_, base, val, off_id]) => {
+            | CryptoLang::V256Store([_, base, val, off_id])
+            | CryptoLang::V512Store([_, base, val, off_id]) => {
                 let offset = consts[usize::from(off_id)].unwrap() as i64 as i32;
                 Op::VStore { base: g(base), offset, val: g(val) }
             }
@@ -1150,6 +1287,7 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
             CryptoLang::Store(_)
                 | CryptoLang::VStore(_)
                 | CryptoLang::V256Store(_)
+                | CryptoLang::V512Store(_)
         ) {
             cse.insert(canonical, v);
         }

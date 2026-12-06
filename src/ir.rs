@@ -13,6 +13,7 @@ pub struct IntKind {
 
 pub const VEC128: IntKind = IntKind { bits: 128, signed: false, is_bool: false, is_vec: true };
 pub const VEC256: IntKind = IntKind { bits: 256, signed: false, is_bool: false, is_vec: true };
+pub const VEC512: IntKind = IntKind { bits: 512, signed: false, is_bool: false, is_vec: true };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmpCond {
@@ -62,6 +63,7 @@ pub enum Op {
     VShr32 { lhs: VReg, imm: u8 },
     VRol32 { lhs: VReg, imm: u8 },
     VPshufb { lhs: VReg, mask: VReg },
+    VTernlog32 { a: VReg, b: VReg, c: VReg, imm: u8 },
     VLoad { base: VReg, offset: i32 },
     VStore { base: VReg, offset: i32, val: VReg },
 }
@@ -133,6 +135,11 @@ impl Op {
                 r(lo2);
                 r(hi2);
             }
+            Op::VTernlog32 { a, b, c, .. } => {
+                r(a);
+                r(b);
+                r(c);
+            }
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
@@ -181,6 +188,11 @@ impl Op {
                 f(hi1);
                 f(lo2);
                 f(hi2);
+            }
+            Op::VTernlog32 { a, b, c, .. } => {
+                f(a);
+                f(b);
+                f(c);
             }
             Op::Add(a, b)
             | Op::Sub(a, b)
