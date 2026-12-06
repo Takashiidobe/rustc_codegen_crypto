@@ -334,6 +334,7 @@ enum MOp {
     MulWide64,
     Mulx,
     Andn { bits: u32 },
+    UnsignedLtMask { imm: Option<i32> },
     Rorx { bits: u32, imm: u8 },
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
@@ -577,10 +578,23 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
         let mut folded_vec: Vec<Option<(VBinOp, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
         let mut folded_not = vec![None; bb.insts.len()];
         let mut single_use_nots = vec![None; func.next_vreg as usize];
+        let mut folded_cmp = vec![None; bb.insts.len()];
+        let mut single_use_cmps = vec![None; func.next_vreg as usize];
         let mut epoch = 0usize;
 
         for (idx, inst) in bb.insts.iter().enumerate() {
             match inst.op {
+                Op::Cmp { cond: CmpCond::Lt, signed: false, lhs, rhs }
+                    if total_uses[inst.dst.0 as usize] == 1 =>
+                {
+                    single_use_cmps[inst.dst.0 as usize] = Some((lhs, rhs, idx));
+                }
+                Op::Neg(src) if inst.kind.bits == 64 => {
+                    if let Some((lhs, rhs, cmp_idx)) = single_use_cmps[src.0 as usize] {
+                        folded_away[cmp_idx] = true;
+                        folded_cmp[idx] = Some((lhs, rhs));
+                    }
+                }
                 Op::Not { src, is_bool: false }
                     if features.bmi1 && total_uses[inst.dst.0 as usize] == 1 =>
                 {
@@ -670,6 +684,13 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
             let bits = inst.kind.bits;
             let (op, operands) = if let Some((lhs, rhs)) = folded_not[inst_idx] {
                 (MOp::Andn { bits }, vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))])
+            } else if let Some((lhs, rhs)) = folded_cmp[inst_idx] {
+                let imm = imm32_of(rhs);
+                let mut operands = vec![Operand::reg_def(d), Operand::reg_use(rv(lhs))];
+                if imm.is_none() {
+                    operands.push(Operand::reg_use(rv(rhs)));
+                }
+                (MOp::UnsignedLtMask { imm }, operands)
             } else if let Some((alu, lhs, base, offset)) = folded_scalar[inst_idx] {
                 (
                     MOp::BinMem { alu, bits, offset },
@@ -1350,6 +1371,16 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 } else {
                     a.andn(reg64(d), reg64(lhs), reg64(rhs))?;
                 }
+            }
+            MOp::UnsignedLtMask { imm } => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                let lhs = reg64(allocs[1].as_reg().unwrap());
+                if let Some(imm) = imm {
+                    a.cmp(lhs, imm)?;
+                } else {
+                    a.cmp(lhs, reg64(allocs[2].as_reg().unwrap()))?;
+                }
+                a.sbb(dst, dst)?;
             }
             MOp::Rorx { bits, imm } => {
                 let d = allocs[0].as_reg().unwrap();

@@ -404,6 +404,11 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("demorgan-and"; "(& (not ?a) (not ?b))" => "(not (| ?a ?b))"),
         rewrite!("demorgan-or"; "(| (not ?a) (not ?b))" => "(not (& ?a ?b))"),
         rewrite!("select-same"; "(| (& ?a ?m) (& ?a (not ?m)))" => "?a"),
+        rewrite!("select-xor"; "(| (& ?a ?m) (& ?b (not ?m)))" => "(^ ?b (& ?m (^ ?a ?b)))"),
+        rewrite!("nonzero-bit-test"; "(eq (shr64 (| ?x (neg ?x)) 63) 0)" => "(eq ?x 0)"),
+        rewrite!("xor-eq-zero"; "(eq (^ ?a ?b) 0)" => "(eq ?a ?b)"),
+        rewrite!("sub-borrow-bit"; "(shr64 (^ ?a (| (^ ?a ?b) (^ (- ?a ?b) ?b))) 63)" => "(ltu ?a ?b)"),
+        rewrite!("ltu-ne-zero"; "(ne (ltu ?a ?b) 0)" => "(ltu ?a ?b)"),
         // 32-bit identities & hardware zero-extension (`norm_u32` elimination)
         rewrite!("add32-0"; "(+32 ?x 0)" => "?x"),
         rewrite!("sub32-0"; "(-32 ?x 0)" => "?x"),
