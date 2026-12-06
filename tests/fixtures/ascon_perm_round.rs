@@ -367,80 +367,59 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11ascon_round:
+// ASM-NEXT:      push rbp
+// ASM-NEXT:      mov rbp, rsp
+// ASM-NEXT:      push rbx
+// ASM-NEXT:      mov r8, qword ptr [rdi+0x20]
+// ASM-NEXT:      mov r10, r8
+// ASM-NEXT:      xor r10, qword ptr [rdi]
 // ASM-NEXT:      xor rsi, qword ptr [rdi+0x10]
+// ASM-NEXT:      mov rdx, qword ptr [rdi+8]
+// ASM-NEXT:      xor rsi, rdx
+// ASM-NEXT:      mov rcx, qword ptr [rdi+0x18]
+// ASM-NEXT:      xor r8, rcx
+// ASM-NEXT:      andn rax, r10, rdx
+// ASM-NEXT:      xor rax, r8
+// ASM-NEXT:      andn r9, rdx, rsi
+// ASM-NEXT:      xor r9, r10
+// ASM-NEXT:      andn rbx, rsi, rcx
+// ASM-NEXT:      xor rdx, rbx
+// ASM-NEXT:      xor rdx, r9
+// ASM-NEXT:      xor r9, rax
+// ASM-NEXT:      andn rbx, rcx, r8
+// ASM-NEXT:      xor rsi, rbx
+// ASM-NEXT:      andn r8, r8, r10
+// ASM-NEXT:      xor rcx, r8
+// ASM-NEXT:      xor rcx, rsi
+// ASM-NEXT:      not rsi
+// ASM-NEXT:      rorx r10, r9, 0x1c
+// ASM-NEXT:      rorx r8, r9, 0x13
+// ASM-NEXT:      xor r8, r10
+// ASM-NEXT:      xor r9, r8
+// ASM-NEXT:      mov qword ptr [rdi], r9
+// ASM-NEXT:      rorx r9, rdx, 0x27
+// ASM-NEXT:      rorx r8, rdx, 0x3d
+// ASM-NEXT:      xor r8, r9
+// ASM-NEXT:      xor rdx, r8
+// ASM-NEXT:      mov qword ptr [rdi+8], rdx
+// ASM-NEXT:      rorx r8, rsi, 6
+// ASM-NEXT:      rorx rdx, rsi, 1
+// ASM-NEXT:      xor rdx, r8
+// ASM-NEXT:      xor rsi, rdx
 // ASM-NEXT:      mov qword ptr [rdi+0x10], rsi
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x20]
-// ASM-NEXT:      xor rax, qword ptr [rdi]
-// ASM-NEXT:      mov qword ptr [rdi], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x18]
-// ASM-NEXT:      xor rax, qword ptr [rdi+0x20]
-// ASM-NEXT:      mov qword ptr [rdi+0x20], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+8]
-// ASM-NEXT:      xor rax, qword ptr [rdi+0x10]
-// ASM-NEXT:      mov qword ptr [rdi+0x10], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+8]
-// ASM-NEXT:      mov rsi, qword ptr [rdi+0x10]
-// ASM-NEXT:      mov rcx, qword ptr [rdi]
-// ASM-NEXT:      mov rdx, qword ptr [rdi+0x20]
-// ASM-NEXT:      mov r8, qword ptr [rdi+0x18]
-// ASM-NEXT:      andn r9, rax, rsi
-// ASM-NEXT:      mov r10, rcx
-// ASM-NEXT:      xor r10, r9
-// ASM-NEXT:      mov qword ptr [rdi], r10
-// ASM-NEXT:      andn rsi, rsi, r8
-// ASM-NEXT:      xor rsi, qword ptr [rdi+8]
-// ASM-NEXT:      mov qword ptr [rdi+8], rsi
-// ASM-NEXT:      andn rsi, r8, rdx
-// ASM-NEXT:      xor rsi, qword ptr [rdi+0x10]
-// ASM-NEXT:      mov qword ptr [rdi+0x10], rsi
-// ASM-NEXT:      andn rdx, rdx, rcx
-// ASM-NEXT:      xor rdx, qword ptr [rdi+0x18]
-// ASM-NEXT:      mov qword ptr [rdi+0x18], rdx
-// ASM-NEXT:      andn rax, rcx, rax
-// ASM-NEXT:      xor rax, qword ptr [rdi+0x20]
-// ASM-NEXT:      mov qword ptr [rdi+0x20], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi]
-// ASM-NEXT:      xor rax, qword ptr [rdi+8]
-// ASM-NEXT:      mov qword ptr [rdi+8], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x20]
-// ASM-NEXT:      xor rax, qword ptr [rdi]
-// ASM-NEXT:      mov qword ptr [rdi], rax
-// ASM-NEXT:      mov r8, qword ptr [rdi+0x10]
-// ASM-NEXT:      xor r8, qword ptr [rdi+0x18]
-// ASM-NEXT:      mov qword ptr [rdi+0x18], r8
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x10]
-// ASM-NEXT:      not rax
-// ASM-NEXT:      mov qword ptr [rdi+0x10], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi]
-// ASM-NEXT:      rorx rdx, rax, 0x1c
-// ASM-NEXT:      rorx rcx, rax, 0x13
+// ASM-NEXT:      rorx rsi, rcx, 0x11
+// ASM-NEXT:      rorx rdx, rcx, 0xa
+// ASM-NEXT:      xor rdx, rsi
 // ASM-NEXT:      xor rcx, rdx
-// ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      mov qword ptr [rdi], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+8]
-// ASM-NEXT:      rorx rdx, rax, 0x27
-// ASM-NEXT:      rorx rcx, rax, 0x3d
-// ASM-NEXT:      xor rcx, rdx
-// ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      mov qword ptr [rdi+8], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x10]
-// ASM-NEXT:      rorx rdx, rax, 6
-// ASM-NEXT:      rorx rcx, rax, 1
-// ASM-NEXT:      xor rcx, rdx
-// ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      mov qword ptr [rdi+0x10], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x18]
-// ASM-NEXT:      rorx rdx, rax, 0x11
-// ASM-NEXT:      rorx rcx, rax, 0xa
-// ASM-NEXT:      xor rcx, rdx
-// ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      mov qword ptr [rdi+0x18], rax
-// ASM-NEXT:      mov rax, qword ptr [rdi+0x20]
+// ASM-NEXT:      mov qword ptr [rdi+0x18], rcx
 // ASM-NEXT:      rorx rdx, rax, 0x29
 // ASM-NEXT:      rorx rcx, rax, 7
 // ASM-NEXT:      xor rcx, rdx
 // ASM-NEXT:      xor rax, rcx
 // ASM-NEXT:      mov qword ptr [rdi+0x20], rax
+// ASM-NEXT:      pop rbx
+// ASM-NEXT:      mov rsp, rbp
+// ASM-NEXT:      pop rbp
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -505,13 +484,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11ascon_round:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 7400
-// MCA-NEXT:      Total Cycles: 1814
-// MCA-NEXT:      Total uOps: 8500
+// MCA-NEXT:      Instructions: 5300
+// MCA-NEXT:      Total Cycles: 1412
+// MCA-NEXT:      Total uOps: 6100
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 4.69
-// MCA-NEXT:      IPC: 4.08
-// MCA-NEXT:      Block RThroughput: 18.0
+// MCA-NEXT:      uOps Per Cycle: 4.32
+// MCA-NEXT:      IPC: 3.75
+// MCA-NEXT:      Block RThroughput: 10.2
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

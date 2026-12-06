@@ -129,13 +129,12 @@ fn main() {
 // ASM-NEXT:      mov rcx, rdx
 // ASM-NEXT:      mov rax, rsi
 // ASM-NEXT:      rol rax, cl
-// ASM-NEXT:      mov rcx, rdi
-// ASM-NEXT:      neg rcx
 // ASM-NEXT:      cmp rdi, rsi
-// ASM-NEXT:      setb dl
-// ASM-NEXT:      movzx rdx, dl
-// ASM-NEXT:      test edx, edx
-// ASM-NEXT:      cmovne rax, rcx
+// ASM-NEXT:      setb cl
+// ASM-NEXT:      movzx rcx, cl
+// ASM-NEXT:      neg rdi
+// ASM-NEXT:      test ecx, ecx
+// ASM-NEXT:      cmovne rax, rdi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -154,12 +153,12 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture16ct_mask_and_fold:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 1000
-// MCA-NEXT:      Total Cycles: 308
-// MCA-NEXT:      Total uOps: 1200
+// MCA-NEXT:      Instructions: 900
+// MCA-NEXT:      Total Cycles: 280
+// MCA-NEXT:      Total uOps: 1100
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.90
-// MCA-NEXT:      IPC: 3.25
+// MCA-NEXT:      uOps Per Cycle: 3.93
+// MCA-NEXT:      IPC: 3.21
 // MCA-NEXT:      Block RThroughput: 2.5
 // FILECHECK-END MCA
 

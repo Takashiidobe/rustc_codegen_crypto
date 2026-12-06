@@ -421,6 +421,8 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("xor-comm"; "(^ ?a ?b)" => "(^ ?b ?a)"),
         // Crypto / masking idioms
         rewrite!("xor-cancel"; "(^ (^ ?a ?b) ?b)" => "?a"),
+        rewrite!("maj64-factor"; "(^ (^ (& ?a ?b) (& ?a ?c)) (& ?b ?c))" => "(^ (& (^ ?b ?c) ?a) (& ?b ?c))"),
+        rewrite!("maj32-factor"; "(^32 (^32 (&32 ?a ?b) (&32 ?a ?c)) (&32 ?b ?c))" => "(^32 (&32 (^32 ?b ?c) ?a) (&32 ?b ?c))"),
         rewrite!("demorgan-and"; "(& (not ?a) (not ?b))" => "(not (| ?a ?b))"),
         rewrite!("demorgan-or"; "(| (not ?a) (not ?b))" => "(not (& ?a ?b))"),
         rewrite!("select-same"; "(| (& ?a ?m) (& ?a (not ?m)))" => "?a"),

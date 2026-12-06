@@ -183,16 +183,16 @@ fn main() {
 // ASM-NEXT:      mov qword ptr [rdi+0x18], rsi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
-// ASM-NEXT:      mulx rax, rdx, rcx
-// ASM-NEXT:      mov rcx, rsi
-// ASM-NEXT:      add rdi, rdx
-// ASM-NEXT:      adc rcx, rax
+// ASM-NEXT:      mulx r10, r9, rcx
+// ASM-NEXT:      mov rdx, rsi
+// ASM-NEXT:      add rdi, r9
+// ASM-NEXT:      adc rdx, r10
 // ASM-NEXT:      mov r10, rdi
 // ASM-NEXT:      shr r10, 0x2c
-// ASM-NEXT:      mov rdx, rcx
+// ASM-NEXT:      mov rcx, rdx
+// ASM-NEXT:      shr rcx, 0x2c
 // ASM-NEXT:      shl rdx, 0x14
 // ASM-NEXT:      or r10, rdx
-// ASM-NEXT:      shr rcx, 0x2c
 // ASM-NEXT:      mov rdx, 0xfffffffffff
 // ASM-NEXT:      and rdi, rdx
 // ASM-NEXT:      mov rsi, 1
@@ -245,11 +245,11 @@ fn main() {
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 2200
-// MCA-NEXT:      Total Cycles: 1103
+// MCA-NEXT:      Total Cycles: 1028
 // MCA-NEXT:      Total uOps: 2400
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 2.18
-// MCA-NEXT:      IPC: 1.99
+// MCA-NEXT:      uOps Per Cycle: 2.33
+// MCA-NEXT:      IPC: 2.14
 // MCA-NEXT:      Block RThroughput: 4.0
 // FILECHECK-END MCA
 

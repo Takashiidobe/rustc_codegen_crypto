@@ -173,6 +173,7 @@ pub struct Inst {
     pub op: Op,
 }
 
+#[derive(Clone)]
 pub struct FuncIr {
     pub blocks: Vec<BasicBlock>,
     pub next_vreg: u32,
@@ -386,7 +387,70 @@ pub fn normalize_imm(val: u64, k: IntKind) -> Result<u64> {
 }
 
 /// Runs constant-time-preserving SSA optimizations:
-/// copy propagation, constant/identity folding (`0 - x -> neg x`, etc.), and DCE.
+fn ranges_overlap(off1: i32, size1: i32, off2: i32, size2: i32) -> bool {
+    let end1 = off1.saturating_add(size1);
+    let end2 = off2.saturating_add(size2);
+    off1 < end2 && off2 < end1
+}
+
+fn forward_loads_and_dse(bb: &mut BasicBlock, kinds: &[Option<IntKind>]) {
+    use std::collections::HashMap;
+    let mut known: HashMap<(VReg, i32, u32), (VReg, IntKind)> = HashMap::new();
+    let mut last_store: HashMap<(VReg, i32, u32), usize> = HashMap::new();
+
+    for i in 0..bb.insts.len() {
+        match bb.insts[i].op {
+            Op::Load { base, offset, kind } => {
+                if let Some(&(val, vk)) = known.get(&(base, offset, kind.bits))
+                    && !kind.is_vec
+                    && !vk.is_vec
+                    && kind.signed == vk.signed
+                    && kind.is_bool == vk.is_bool
+                {
+                    bb.insts[i].op = Op::Copy(val);
+                } else {
+                    let sz = (kind.bits / 8).max(1) as i32;
+                    last_store.retain(|&(b2, off2, bits2), _| {
+                        b2 == base && !ranges_overlap(offset, sz, off2, (bits2 / 8).max(1) as i32)
+                    });
+                    known.insert((base, offset, kind.bits), (bb.insts[i].dst, kind));
+                }
+            }
+            Op::Store { base, offset, val, kind } => {
+                let sz = (kind.bits / 8).max(1) as i32;
+                if let Some(prev_idx) = last_store.remove(&(base, offset, kind.bits)) {
+                    bb.insts[prev_idx].op = Op::Const(0);
+                }
+                last_store.retain(|&(b2, off2, bits2), _| {
+                    b2 == base && !ranges_overlap(offset, sz, off2, (bits2 / 8).max(1) as i32)
+                });
+                last_store.insert((base, offset, kind.bits), i);
+                known.retain(|&(b2, off2, bits2), _| {
+                    b2 == base && !ranges_overlap(offset, sz, off2, (bits2 / 8).max(1) as i32)
+                });
+                if let Some(vk) = kinds[val.0 as usize]
+                    && !kind.is_vec
+                    && !vk.is_vec
+                    && vk.bits == kind.bits
+                    && vk.signed == kind.signed
+                    && vk.is_bool == kind.is_bool
+                {
+                    known.insert((base, offset, kind.bits), (val, vk));
+                }
+            }
+            Op::VLoad { .. } => {
+                last_store.clear();
+            }
+            Op::VStore { .. } | Op::Call { .. } => {
+                known.clear();
+                last_store.clear();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Performs constant folding, identity simplification, copy propagation, and DCE.
 pub fn optimize(func: &mut FuncIr) -> Result<()> {
     let n = func.next_vreg as usize;
     let mut remap: Vec<VReg> = (0..func.next_vreg).map(VReg).collect();
@@ -397,9 +461,13 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
         for &(v, k) in &bb.params {
             kinds[v.0 as usize] = Some(k);
         }
+        for inst in &bb.insts {
+            kinds[inst.dst.0 as usize] = Some(inst.kind);
+        }
     }
 
     for bb in &mut func.blocks {
+        forward_loads_and_dse(bb, &kinds);
         let mut defs: Vec<Option<usize>> = vec![None; n];
         for i in 0..bb.insts.len() {
             bb.insts[i].op.remap(&remap);

@@ -79,9 +79,9 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
-// ASM-NEXT:      movzx r9, dil
+// ASM-NEXT:      movzx rdi, dil
 // ASM-NEXT:      mov rax, rdx
-// ASM-NEXT:      test r9d, r9d
+// ASM-NEXT:      test edi, edi
 // ASM-NEXT:      cmovne rax, rsi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
@@ -98,11 +98,11 @@ fn main() {
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 400
-// MCA-NEXT:      Total Cycles: 104
+// MCA-NEXT:      Total Cycles: 105
 // MCA-NEXT:      Total uOps: 400
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.85
-// MCA-NEXT:      IPC: 3.85
+// MCA-NEXT:      uOps Per Cycle: 3.81
+// MCA-NEXT:      IPC: 3.81
 // MCA-NEXT:      Block RThroughput: 0.8
 // FILECHECK-END MCA
 

@@ -187,21 +187,21 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
-// ASM-NEXT:      lea eax, [rdi+rsi]
-// ASM-NEXT:      xor ecx, eax
+// ASM-NEXT:      add edi, esi
+// ASM-NEXT:      xor ecx, edi
 // ASM-NEXT:      rol ecx, 0x10
-// ASM-NEXT:      lea edx, [rdx+rcx]
+// ASM-NEXT:      add edx, ecx
 // ASM-NEXT:      xor esi, edx
 // ASM-NEXT:      rol esi, 0xc
-// ASM-NEXT:      lea edi, [rax+rsi]
+// ASM-NEXT:      add edi, esi
 // ASM-NEXT:      xor ecx, edi
 // ASM-NEXT:      rol ecx, 8
-// ASM-NEXT:      lea edx, [rdx+rcx]
+// ASM-NEXT:      add edx, ecx
 // ASM-NEXT:      xor esi, edx
 // ASM-NEXT:      xor edi, edx
 // ASM-NEXT:      rol esi, 7
-// ASM-NEXT:      shl rdi, 0x20
 // ASM-NEXT:      xor ecx, esi
+// ASM-NEXT:      shl rdi, 0x20
 // ASM-NEXT:      mov rax, rcx
 // ASM-NEXT:      or rax, rdi
 // ASM-NEXT:      ret
@@ -237,7 +237,7 @@ fn main() {
 // MCA-NEXT:      Dispatch Width: 6
 // MCA-NEXT:      uOps Per Cycle: 1.41
 // MCA-NEXT:      IPC: 1.41
-// MCA-NEXT:      Block RThroughput: 2.8
+// MCA-NEXT:      Block RThroughput: 3.0
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

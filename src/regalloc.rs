@@ -335,8 +335,10 @@ enum MOp {
     MulWide64,
     Mulx,
     Andn { bits: u32 },
+    AndnMem { bits: u32, offset: i32 },
     UnsignedLtMask { imm: Option<i32> },
     Rorx { bits: u32, imm: u8 },
+    RorxMem { bits: u32, imm: u8, offset: i32 },
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
     BinMem { alu: BinAlu, bits: u32, offset: i32 },
@@ -524,6 +526,150 @@ pub struct BmiFeatures {
     pub bmi2: bool,
 }
 
+fn is_order_barrier(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::Arg { .. }
+            | Op::StackArg { .. }
+            | Op::VArg { .. }
+            | Op::Call { .. }
+            | Op::Load { .. }
+            | Op::Store { .. }
+            | Op::VLoad { .. }
+            | Op::VStore { .. }
+    )
+}
+
+fn schedule_block(bb: &mut ir::BasicBlock, total_uses: &[usize], num_vregs: usize) {
+    let n = bb.insts.len();
+    if n <= 2 {
+        return;
+    }
+
+    let mut uses_in_bb = vec![0usize; num_vregs];
+    for inst in &bb.insts {
+        inst.op.visit_uses(|v| uses_in_bb[v.0 as usize] += 1);
+    }
+    let mut live_out = vec![false; num_vregs];
+    for v in 0..num_vregs {
+        live_out[v] = total_uses[v] > uses_in_bb[v];
+    }
+
+    let mut def_of: Vec<Option<usize>> = vec![None; num_vregs];
+    for (i, inst) in bb.insts.iter().enumerate() {
+        def_of[inst.dst.0 as usize] = Some(i);
+        if let Some(d2) = inst.dst2 {
+            def_of[d2.0 as usize] = Some(i);
+        }
+    }
+
+    let mut succs: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut in_deg: Vec<usize> = vec![0; n];
+    let mut add_edge = |u: usize, v: usize| {
+        if u != v && !succs[u].contains(&v) {
+            succs[u].push(v);
+            in_deg[v] += 1;
+        }
+    };
+
+    let mut prev_barrier: Option<usize> = None;
+    for (j, inst) in bb.insts.iter().enumerate() {
+        inst.op.visit_uses(|v| {
+            if let Some(i) = def_of[v.0 as usize] {
+                add_edge(i, j);
+            }
+        });
+        if is_order_barrier(&inst.op) {
+            if let Some(p) = prev_barrier {
+                add_edge(p, j);
+            }
+            prev_barrier = Some(j);
+        }
+    }
+
+    let mut height = vec![0u32; n];
+    for i in (0..n).rev() {
+        let lat = match bb.insts[i].op {
+            Op::Mul(_, _) | Op::MulWide64(_, _) => 3,
+            Op::Load { .. } | Op::VLoad { .. } => 4,
+            _ => 1,
+        };
+        let max_succ = succs[i].iter().map(|&s| height[s]).max().unwrap_or(0);
+        height[i] = lat + max_succ;
+    }
+
+    let mut remaining = uses_in_bb;
+    let mut ready: Vec<usize> = (0..n).filter(|&i| in_deg[i] == 0).collect();
+    let mut order: Vec<usize> = Vec::with_capacity(n);
+
+    while !ready.is_empty() {
+        let best_pos = (0..ready.len())
+            .min_by_key(|&pos| {
+                let idx = ready[pos];
+                let inst = &bb.insts[idx];
+                let is_const = matches!(inst.op, Op::Const(_) | Op::VConst(_));
+                let mut seen_uses: Vec<VReg> = Vec::new();
+                inst.op.visit_uses(|v| {
+                    if !seen_uses.contains(&v) {
+                        seen_uses.push(v);
+                    }
+                });
+                let mut freed = 0isize;
+                for v in seen_uses {
+                    if !live_out[v.0 as usize] {
+                        let mut cnt = 0usize;
+                        inst.op.visit_uses(|u| {
+                            if u == v {
+                                cnt += 1;
+                            }
+                        });
+                        if remaining[v.0 as usize] == cnt {
+                            freed += 1;
+                        }
+                    }
+                }
+                let defs = 1 + usize::from(inst.dst2.is_some());
+                let net_delta = (defs as isize) - freed;
+                (is_const, net_delta, -freed, -(height[idx] as isize), idx)
+            })
+            .unwrap();
+
+        let chosen = ready.swap_remove(best_pos);
+        order.push(chosen);
+        bb.insts[chosen].op.visit_uses(|v| {
+            remaining[v.0 as usize] -= 1;
+        });
+        for &s in &succs[chosen] {
+            in_deg[s] -= 1;
+            if in_deg[s] == 0 {
+                ready.push(s);
+            }
+        }
+    }
+
+    if order.len() == n {
+        let mut old: Vec<Option<ir::Inst>> = bb.insts.drain(..).map(Some).collect();
+        for idx in order {
+            bb.insts.push(old[idx].take().unwrap());
+        }
+    }
+}
+
+fn schedule_func(func: &FuncIr) -> FuncIr {
+    let mut scheduled = func.clone();
+    let mut total_uses = vec![0usize; scheduled.next_vreg as usize];
+    for bb in &scheduled.blocks {
+        for inst in &bb.insts {
+            inst.op.visit_uses(|v| total_uses[v.0 as usize] += 1);
+        }
+        bb.term.visit_uses(|v| total_uses[v.0 as usize] += 1);
+    }
+    for bb in &mut scheduled.blocks {
+        schedule_block(bb, &total_uses, scheduled.next_vreg as usize);
+    }
+    scheduled
+}
+
 fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
     let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
@@ -580,6 +726,8 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
         let mut folded_scalar: Vec<Option<(BinAlu, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
         let mut folded_vec: Vec<Option<(VBinOp, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
         let mut folded_not = vec![None; bb.insts.len()];
+        let mut folded_not_mem: Vec<Option<(VReg, VReg, i32)>> = vec![None; bb.insts.len()];
+        let mut folded_rorx_mem: Vec<Option<(VReg, i32, u8)>> = vec![None; bb.insts.len()];
         let mut single_use_nots = vec![None; func.next_vreg as usize];
         let mut folded_cmp = vec![None; bb.insts.len()];
         let mut single_use_cmps = vec![None; func.next_vreg as usize];
@@ -602,6 +750,21 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 folded_away[idx] = true;
             }
         }
+        let mut uses_in_bb = vec![0usize; func.next_vreg as usize];
+        for inst in &bb.insts {
+            inst.op.visit_uses(|v| uses_in_bb[v.0 as usize] += 1);
+        }
+        let mut last_use: Vec<Option<usize>> = vec![None; func.next_vreg as usize];
+        for (idx, inst) in bb.insts.iter().enumerate().rev() {
+            inst.op.visit_uses(|v| {
+                let vi = v.0 as usize;
+                if total_uses[vi] == uses_in_bb[vi] && last_use[vi].is_none() {
+                    last_use[vi] = Some(idx);
+                }
+            });
+        }
+        let is_last_use = |v: VReg, idx: usize| -> bool { last_use[v.0 as usize] == Some(idx) };
+
         let address = |base: VReg, operands: &mut Vec<Operand>| {
             if let Some((base, index, scale)) = indexed[base.0 as usize] {
                 operands.push(Operand::reg_use(rv(base)));
@@ -653,9 +816,36 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     };
                     if let Some((lhs, rhs, not_idx)) = pick(a, b).or_else(|| pick(b, a)) {
                         folded_away[not_idx] = true;
-                        folded_not[idx] = Some((lhs, rhs));
+                        if let Some((base, off, lk, lidx, le)) = scalar_loads[rhs.0 as usize]
+                            && !folded_away[lidx]
+                            && le == epoch
+                            && lk.bits == bits
+                        {
+                            folded_away[lidx] = true;
+                            folded_not_mem[idx] = Some((lhs, base, off));
+                        } else {
+                            folded_not[idx] = Some((lhs, rhs));
+                        }
                         continue;
                     }
+                }
+                if features.bmi2
+                    && let Op::Rol { lhs, rhs, bits: rbits } | Op::Ror { lhs, rhs, bits: rbits } = inst.op
+                    && rbits == bits
+                    && let Some(imm) = imm8_of(rhs, bits)
+                    && let Some((base, off, lk, lidx, le)) = scalar_loads[lhs.0 as usize]
+                    && !folded_away[lidx]
+                    && le == epoch
+                    && lk.bits == bits
+                {
+                    let imm = if matches!(inst.op, Op::Rol { .. }) {
+                        imm.wrapping_neg() & (bits as u8 - 1)
+                    } else {
+                        imm
+                    };
+                    folded_away[lidx] = true;
+                    folded_rorx_mem[idx] = Some((base, off, imm));
+                    continue;
                 }
                 let try_scalar = match inst.op {
                     Op::Add(a, b) => Some((BinAlu::Add, a, b, true)),
@@ -716,8 +906,18 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
             }
             let d = rv(inst.dst);
             let bits = inst.kind.bits;
-            let (op, operands) = if let Some((lhs, rhs)) = folded_not[inst_idx] {
+            let (op, operands) = if let Some((lhs, base, offset)) = folded_not_mem[inst_idx] {
+                (
+                    MOp::AndnMem { bits, offset },
+                    vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(base))],
+                )
+            } else if let Some((lhs, rhs)) = folded_not[inst_idx] {
                 (MOp::Andn { bits }, vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))])
+            } else if let Some((base, offset, imm)) = folded_rorx_mem[inst_idx] {
+                (
+                    MOp::RorxMem { bits, imm, offset },
+                    vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
+                )
             } else if let Some((lhs, rhs)) = folded_cmp[inst_idx] {
                 let imm = imm32_of(rhs);
                 let mut operands = vec![Operand::reg_def(d), Operand::reg_use(rv(lhs))];
@@ -985,6 +1185,16 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                         MOp::BinImm { alu: BinAlu::Add, bits, imm },
                         vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))],
                     )
+                } else if is_last_use(a, inst_idx) {
+                    (
+                        MOp::Bin { alu: BinAlu::Add, bits },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
+                    )
+                } else if is_last_use(b, inst_idx) {
+                    (
+                        MOp::Bin { alu: BinAlu::Add, bits },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b)), Operand::reg_use(rv(a))],
+                    )
                 } else {
                     (
                         MOp::LeaAdd { bits },
@@ -992,14 +1202,23 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     )
                 }
             }
-            Op::Sub(a, b) => legal_bin(BinAlu::Sub, bits, d, a, b, &imm32_of, false),
+            Op::Sub(a, b) => legal_bin(BinAlu::Sub, bits, d, a, b, &imm32_of, false, false),
             Op::Mul(a, b) => (
                 MOp::Bin { alu: BinAlu::Mul, bits },
                 vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
             ),
-            Op::And(a, b) => legal_bin(BinAlu::And, bits, d, a, b, &imm32_of, true),
-            Op::Or(a, b) => legal_bin(BinAlu::Or, bits, d, a, b, &imm32_of, true),
-            Op::Xor(a, b) => legal_bin(BinAlu::Xor, bits, d, a, b, &imm32_of, true),
+            Op::And(a, b) => {
+                let swap = !is_last_use(a, inst_idx) && is_last_use(b, inst_idx);
+                legal_bin(BinAlu::And, bits, d, a, b, &imm32_of, true, swap)
+            }
+            Op::Or(a, b) => {
+                let swap = !is_last_use(a, inst_idx) && is_last_use(b, inst_idx);
+                legal_bin(BinAlu::Or, bits, d, a, b, &imm32_of, true, swap)
+            }
+            Op::Xor(a, b) => {
+                let swap = !is_last_use(a, inst_idx) && is_last_use(b, inst_idx);
+                legal_bin(BinAlu::Xor, bits, d, a, b, &imm32_of, true, swap)
+            }
             Op::Shl { lhs, rhs, bits } => {
                 if let Some(imm) = imm8_of(rhs, bits) {
                     (
@@ -1191,6 +1410,7 @@ fn legal_bin(
     b: VReg,
     imm32_of: &dyn Fn(VReg) -> Option<i32>,
     commutative: bool,
+    swap_tied: bool,
 ) -> (MOp, Vec<Operand>) {
     if let Some(imm) = imm32_of(b) {
         return (
@@ -1204,14 +1424,16 @@ fn legal_bin(
             vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))],
         );
     }
+    let (lhs, rhs) = if commutative && swap_tied { (b, a) } else { (a, b) };
     (
         MOp::Bin { alu, bits },
-        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
+        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
     )
 }
 
 pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<EmittedCode> {
-    let mfunc = legalize(func, features);
+    let scheduled = schedule_func(func);
+    let mfunc = legalize(&scheduled, features);
     let max_vec_bits = mfunc.max_vec_bits;
     let env = machine_env(max_vec_bits == 512);
     let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
@@ -1434,6 +1656,16 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     a.andn(reg64(d), reg64(lhs), reg64(rhs))?;
                 }
             }
+            MOp::AndnMem { bits, offset } => {
+                let d = allocs[0].as_reg().unwrap();
+                let lhs = allocs[1].as_reg().unwrap();
+                let base = reg64(allocs[2].as_reg().unwrap());
+                if bits == 32 {
+                    a.andn(reg32(d), reg32(lhs), dword_ptr(base + offset))?;
+                } else {
+                    a.andn(reg64(d), reg64(lhs), qword_ptr(base + offset))?;
+                }
+            }
             MOp::UnsignedLtMask { imm } => {
                 let dst = reg64(allocs[0].as_reg().unwrap());
                 let lhs = reg64(allocs[1].as_reg().unwrap());
@@ -1451,6 +1683,15 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     a.rorx(reg32(d), reg32(src), u32::from(imm))?;
                 } else {
                     a.rorx(reg64(d), reg64(src), u32::from(imm))?;
+                }
+            }
+            MOp::RorxMem { bits, imm, offset } => {
+                let d = allocs[0].as_reg().unwrap();
+                let base = reg64(allocs[1].as_reg().unwrap());
+                if bits == 32 {
+                    a.rorx(reg32(d), dword_ptr(base + offset), u32::from(imm))?;
+                } else {
+                    a.rorx(reg64(d), qword_ptr(base + offset), u32::from(imm))?;
                 }
             }
             MOp::VArg => {}

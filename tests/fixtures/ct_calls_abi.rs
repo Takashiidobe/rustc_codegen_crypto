@@ -386,13 +386,13 @@ fn main() {
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4mix8:
 // ASM-NEXT:      xor rsi, rcx
-// ASM-NEXT:      lea rax, [rdi+rdx]
+// ASM-NEXT:      add rdi, rdx
 // ASM-NEXT:      xor r9, rsi
+// ASM-NEXT:      add r8, rdi
 // ASM-NEXT:      mov rdx, qword ptr [rsp+0x10]
-// ASM-NEXT:      lea rax, [r8+rax]
 // ASM-NEXT:      xor rdx, r9
-// ASM-NEXT:      mov rcx, qword ptr [rsp+8]
-// ASM-NEXT:      lea rax, [rcx+rax]
+// ASM-NEXT:      mov rax, qword ptr [rsp+8]
+// ASM-NEXT:      add rax, r8
 // ASM-NEXT:      rol rdx, 0xd
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9call_mix8:
@@ -424,26 +424,25 @@ fn main() {
 // ASM-NEXT:      pop rbp
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9make_quad:
-// ASM-NEXT:      mov rcx, rsi
-// ASM-NEXT:      xor rcx, rdx
+// ASM-NEXT:      mov rax, rsi
+// ASM-NEXT:      xor rax, rdx
+// ASM-NEXT:      mov qword ptr [rdi], rax
 // ASM-NEXT:      lea rax, [rsi+rdx]
-// ASM-NEXT:      mov qword ptr [rdi], rcx
-// ASM-NEXT:      rol rsi, 0x11
 // ASM-NEXT:      mov qword ptr [rdi+8], rax
-// ASM-NEXT:      ror rdx, 9
+// ASM-NEXT:      rol rsi, 0x11
 // ASM-NEXT:      mov qword ptr [rdi+0x10], rsi
+// ASM-NEXT:      ror rdx, 9
 // ASM-NEXT:      mov qword ptr [rdi+0x18], rdx
 // ASM-NEXT:      mov rax, rdi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9vec10_xor:
-// ASM-NEXT:      vmovdqa xmm14, xmm5
-// ASM-NEXT:      vpxor xmm5, xmm6, xmm7
-// ASM-NEXT:      vpxor xmm4, xmm4, xmm14
-// ASM-NEXT:      vpxor xmm7, xmm2, xmm3
-// ASM-NEXT:      vpxor xmm9, xmm0, xmm1
-// ASM-NEXT:      vpxor xmm8, xmm4, xmm5
-// ASM-NEXT:      vpxor xmm12, xmm9, xmm7
-// ASM-NEXT:      vpxor xmm14, xmm12, xmm8
+// ASM-NEXT:      vpxor xmm0, xmm0, xmm1
+// ASM-NEXT:      vpxor xmm2, xmm2, xmm3
+// ASM-NEXT:      vpxor xmm8, xmm0, xmm2
+// ASM-NEXT:      vpxor xmm4, xmm4, xmm5
+// ASM-NEXT:      vpxor xmm6, xmm6, xmm7
+// ASM-NEXT:      vpxor xmm9, xmm4, xmm6
+// ASM-NEXT:      vpxor xmm14, xmm8, xmm9
 // ASM-NEXT:      vmovdqu xmm0, xmmword ptr [rsp+0x18]
 // ASM-NEXT:      vmovdqu xmm1, xmmword ptr [rsp+8]
 // ASM-NEXT:      vpaddd xmm0, xmm1, xmm0
@@ -533,11 +532,11 @@ fn main() {
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4mix8:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 900
-// MCA-NEXT:      Total Cycles: 185
+// MCA-NEXT:      Total Cycles: 183
 // MCA-NEXT:      Total uOps: 900
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 4.86
-// MCA-NEXT:      IPC: 4.86
+// MCA-NEXT:      uOps Per Cycle: 4.92
+// MCA-NEXT:      IPC: 4.92
 // MCA-NEXT:      Block RThroughput: 1.5
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9call_mix8:
 // MCA-NEXT:      Iterations: 100
@@ -559,13 +558,13 @@ fn main() {
 // MCA-NEXT:      Block RThroughput: 4.0
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9vec10_xor:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 1200
+// MCA-NEXT:      Instructions: 1100
 // MCA-NEXT:      Total Cycles: 408
-// MCA-NEXT:      Total uOps: 1200
+// MCA-NEXT:      Total uOps: 1100
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 2.94
-// MCA-NEXT:      IPC: 2.94
-// MCA-NEXT:      Block RThroughput: 3.3
+// MCA-NEXT:      uOps Per Cycle: 2.70
+// MCA-NEXT:      IPC: 2.70
+// MCA-NEXT:      Block RThroughput: 3.0
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
