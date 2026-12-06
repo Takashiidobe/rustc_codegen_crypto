@@ -54,6 +54,7 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Vpslld
             | Mnemonic::Vpsrld
             | Mnemonic::Vpshufb
+            | Mnemonic::Vzeroupper
     )
 }
 

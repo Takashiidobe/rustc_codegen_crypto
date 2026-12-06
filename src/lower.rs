@@ -43,6 +43,7 @@ struct Lowerer<'a, 'tcx> {
     body: &'a Body<'tcx>,
     ir: FuncIr,
     locals: Vec<Option<LocalVal>>,
+    splats: std::collections::HashMap<VReg, u64>,
 }
 
 pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
@@ -60,6 +61,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         body: &body,
         ir: FuncIr::new(),
         locals: vec![None; body.local_decls.len()],
+        splats: std::collections::HashMap::new(),
     };
     l.lower()?;
     ir::optimize(&mut l.ir)?;
@@ -83,10 +85,11 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 .tcx
                 .layout_of(TypingEnv::fully_monomorphized().as_query_input(ty))
                 .map_err(|_| CodegenError::UnsupportedType { span, ty: ty.to_string() })?;
-            if layout.size.bytes() == 16 {
-                return Ok(ir::VEC128);
+            match layout.size.bytes() {
+                16 => return Ok(ir::VEC128),
+                32 => return Ok(ir::VEC256),
+                _ => return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() }),
             }
-            return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() });
         }
         let (bits, signed, is_bool) = match ty.kind() {
             ty::Bool => (8, false, true),
@@ -235,7 +238,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         if vec_reg_idx >= MAX_VEC_ARGS {
                             return Err(CodegenError::StackArgsUnsupported { span: fn_span });
                         }
-                        let v = self.ir.push(ir::VEC128, Op::VArg { reg_idx: vec_reg_idx });
+                        let v = self.ir.push(kind, Op::VArg { reg_idx: vec_reg_idx });
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(v));
                         vec_reg_idx += 1;
                     } else if kind.bits == 128 {
@@ -297,7 +300,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                             ResolvedPlace::Mem { base, offset, kind } => {
                                 match self.rvalue_val(rvalue, kind, span)? {
                                     LocalVal::Scalar(val) if kind.is_vec => {
-                                        self.ir.push(ir::VEC128, Op::VStore { base, offset, val });
+                                        self.ir.push(kind, Op::VStore { base, offset, val });
                                     }
                                     LocalVal::Scalar(val) => {
                                         self.ir.push(kind, Op::Store { base, offset, val, kind });
@@ -403,42 +406,44 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         };
         let name = self.tcx.item_name(def_id);
         let op = match name.as_str() {
-            "_mm_add_epi32" if args.len() == 2 => {
+            "_mm_add_epi32" | "_mm256_add_epi32" | "simd_add" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VAdd32(a, b)
             }
-            "_mm_sub_epi32" if args.len() == 2 => {
+            "_mm_sub_epi32" | "_mm256_sub_epi32" | "simd_sub" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VSub32(a, b)
             }
-            "_mm_xor_si128" if args.len() == 2 => {
+            "_mm_xor_si128" | "_mm256_xor_si256" | "simd_xor" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VXor(a, b)
             }
-            "_mm_and_si128" if args.len() == 2 => {
+            "_mm_and_si128" | "_mm256_and_si256" | "simd_and" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VAnd(a, b)
             }
-            "_mm_andnot_si128" if args.len() == 2 => {
+            "_mm_andnot_si128" | "_mm256_andnot_si256" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VAndNot(a, b)
             }
-            "_mm_or_si128" if args.len() == 2 => {
+            "_mm_or_si128" | "_mm256_or_si256" | "simd_or" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VOr(a, b)
             }
-            "_mm_shuffle_epi8" if args.len() == 2 => {
+            "_mm_shuffle_epi8" | "_mm256_shuffle_epi8" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let b = self.load_scalar(&args[1].node, span)?;
                 Op::VPshufb { lhs: a, mask: b }
             }
-            "_mm_slli_epi32" | "_mm_srli_epi32" if args.len() == 1 => {
+            "_mm_slli_epi32" | "_mm256_slli_epi32" | "_mm_srli_epi32" | "_mm256_srli_epi32"
+                if args.len() == 1 =>
+            {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let imm_bits = generic_args
                     .skip_binder()
@@ -446,27 +451,68 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     .try_to_scalar()
                     .and_then(|s| s.to_u32().discard_err())
                     .ok_or(CodegenError::ConstEval { span })?;
-                let imm = (imm_bits as u32 & 31) as u8;
-                if name.as_str() == "_mm_slli_epi32" {
+                let imm = (imm_bits & 31) as u8;
+                if name.as_str().ends_with("_slli_epi32") {
                     Op::VShl32 { lhs: a, imm }
                 } else {
                     Op::VShr32 { lhs: a, imm }
                 }
             }
-            "_mm_loadu_si128" if args.len() == 1 => {
+            "_mm_loadu_si128" | "_mm256_loadu_si256" if args.len() == 1 => {
                 let base = self.load_scalar(&args[0].node, span)?;
                 Op::VLoad { base, offset: 0 }
             }
-            "_mm_storeu_si128" if args.len() == 2 => {
+            "_mm_storeu_si128" | "_mm256_storeu_si256" if args.len() == 2 => {
                 let base = self.load_scalar(&args[0].node, span)?;
                 let val = self.load_scalar(&args[1].node, span)?;
-                self.ir.push(ir::VEC128, Op::VStore { base, offset: 0, val });
+                let store_kind = if name.as_str().contains("256") { ir::VEC256 } else { ir::VEC128 };
+                self.ir.push(store_kind, Op::VStore { base, offset: 0, val });
+                return Ok(true);
+            }
+            "simd_shl" | "simd_shr" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let rhs = self.load_scalar(&args[1].node, span)?;
+                let k = self
+                    .splats
+                    .get(&rhs)
+                    .copied()
+                    .ok_or(CodegenError::ConstEval { span })?;
+                let imm = (k & 31) as u8;
+                if name.as_str() == "simd_shl" {
+                    Op::VShl32 { lhs: a, imm }
+                } else {
+                    Op::VShr32 { lhs: a, imm }
+                }
+            }
+            "splat" if args.len() == 1 => {
+                let val = self.load_scalar(&args[0].node, span)?;
+                let c = self
+                    .const_u64_of_vreg(val)
+                    .ok_or(CodegenError::ConstEval { span })?;
+                let dest = self.place_local(destination, span)?;
+                let dst_kind = self.local_kind(dest, span)?;
+                let c32 = c as u32 as u64;
+                let pair = (c32) | (c32 << 32);
+                let v = self.ir.push(dst_kind, Op::VConst([pair, pair]));
+                self.splats.insert(v, c);
+                self.locals[dest.as_usize()] = Some(LocalVal::Scalar(v));
+                return Ok(true);
+            }
+            _ if name.as_str().starts_with("as_") && args.len() == 1 => {
+                let v = self.load_scalar(&args[0].node, span)?;
+                let dest = self.place_local(destination, span)?;
+                let dst_kind = self.local_kind(dest, span)?;
+                if !dst_kind.is_vec {
+                    return Ok(false);
+                }
+                self.locals[dest.as_usize()] = Some(LocalVal::Scalar(v));
                 return Ok(true);
             }
             _ => return Ok(false),
         };
         let dest = self.place_local(destination, span)?;
-        let v = self.ir.push(ir::VEC128, op);
+        let dst_kind = self.local_kind(dest, span)?;
+        let v = self.ir.push(dst_kind, op);
         self.locals[dest.as_usize()] = Some(LocalVal::Scalar(v));
         Ok(true)
     }
@@ -499,7 +545,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 }
                 ResolvedPlace::Mem { base, offset, kind } => {
                     if kind.is_vec {
-                        Ok(LocalVal::Scalar(self.ir.push(ir::VEC128, Op::VLoad { base, offset })))
+                        Ok(LocalVal::Scalar(self.ir.push(kind, Op::VLoad { base, offset })))
                     } else if kind.bits == 128 {
                         let lo = self.ir.push(RAW_U64, Op::Load { base, offset, kind: RAW_U64 });
                         let hi = self
@@ -535,6 +581,14 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             Rvalue::Use(op, _)
             | Rvalue::Cast(CastKind::PtrToPtr | CastKind::PointerCoercion(..), op, _) => {
                 self.load_val(op, span)
+            }
+            Rvalue::Cast(CastKind::Transmute, op, _) => {
+                let src_kind = self.operand_kind(op, span)?;
+                if src_kind.is_vec && dst_kind.is_vec && src_kind.bits == dst_kind.bits {
+                    self.load_val(op, span)
+                } else {
+                    Err(CodegenError::UnsupportedRvalue { span })
+                }
             }
             Rvalue::Cast(CastKind::IntToInt, op, _) => {
                 let src_kind = self.operand_kind(op, span)?;

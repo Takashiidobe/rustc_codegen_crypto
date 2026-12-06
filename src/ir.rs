@@ -12,6 +12,7 @@ pub struct IntKind {
 }
 
 pub const VEC128: IntKind = IntKind { bits: 128, signed: false, is_bool: false, is_vec: true };
+pub const VEC256: IntKind = IntKind { bits: 256, signed: false, is_bool: false, is_vec: true };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmpCond {
