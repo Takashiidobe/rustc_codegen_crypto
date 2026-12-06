@@ -1,16 +1,18 @@
 use iced_x86::Instruction;
-use iced_x86::code_asm::*;
+use rustc_middle::mir::pretty::MirWriter;
 use rustc_middle::mir::{
     BinOp, Body, CastKind, Local, Operand, Place, Rvalue, START_BLOCK, StatementKind,
     TerminatorKind, UnOp,
 };
-use rustc_middle::mir::pretty::MirWriter;
 use rustc_middle::ty::print::with_no_trimmed_paths;
 use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
 use rustc_span::Span;
 use rustc_target::callconv::PassMode;
 
+use crate::egraph;
 use crate::error::{CodegenError, Result};
+use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, VReg};
+use crate::regalloc;
 
 pub struct LoweredFn {
     pub symbol: String,
@@ -19,26 +21,15 @@ pub struct LoweredFn {
     pub mir: String,
 }
 
-const ARG_REGS: [AsmRegister64; 6] = [rdi, rsi, rdx, rcx, r8, r9];
-
-macro_rules! x86 {
-    ($self:ident, $op:ident($($arg:expr),*)) => {
-        $self.a.$op($($arg),*)?
-    };
-}
-
-#[derive(Clone, Copy)]
-struct IntKind {
-    bits: u32,
-    signed: bool,
-    is_bool: bool,
-}
+const MAX_REG_ARGS: usize = 6;
+const RAW_U64: IntKind = IntKind { bits: 64, signed: false, is_bool: false };
 
 struct Lowerer<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     instance: Instance<'tcx>,
     body: &'a Body<'tcx>,
-    a: CodeAssembler,
+    ir: FuncIr,
+    locals: Vec<Option<VReg>>,
 }
 
 pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
@@ -50,10 +41,18 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     let mut mir = Vec::new();
     with_no_trimmed_paths!(MirWriter::new(tcx).write_mir_fn(&body, &mut mir))?;
 
-    let mut l = Lowerer { tcx, instance, body: &body, a: CodeAssembler::new(64)? };
+    let mut l = Lowerer {
+        tcx,
+        instance,
+        body: &body,
+        ir: FuncIr::new(),
+        locals: vec![None; body.local_decls.len()],
+    };
     l.lower()?;
-    let insts = l.a.instructions().to_vec();
-    let code = l.a.assemble(0)?;
+    ir::optimize(&mut l.ir)?;
+    egraph::optimize_with_egg(&mut l.ir)?;
+    let (code, insts) = regalloc::allocate_and_emit(&l.ir)?;
+
     Ok(LoweredFn {
         symbol: tcx.symbol_name(instance).name.to_string(),
         code,
@@ -80,10 +79,6 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         self.int_kind(self.body.local_decls[local].ty, span)
     }
 
-    fn slot(local: Local) -> AsmMemoryOperand {
-        qword_ptr(rbp - 8 * (local.as_u32() as i32 + 1))
-    }
-
     fn place_local(&self, place: &Place<'tcx>, span: Span) -> Result<Local> {
         place.as_local().ok_or(CodegenError::UnsupportedPlaceProjection { span })
     }
@@ -96,24 +91,20 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             .fn_abi_of_instance(typing_env.as_query_input((self.instance, ty::List::empty())))
             .map_err(|_| CodegenError::FnAbi { span: fn_span })?;
 
-        let frame = (8 * self.body.local_decls.len() as i32 + 15) & !15;
-        x86!(self, push(rbp));
-        x86!(self, mov(rbp, rsp));
-        x86!(self, sub(rsp, frame));
-
-        let mut regs = ARG_REGS.iter();
+        let mut reg_idx = 0;
         for (i, arg) in fn_abi.args.iter().enumerate() {
             let local = Local::from_usize(i + 1);
             match arg.mode {
                 PassMode::Ignore => {}
                 PassMode::Direct(_) => {
-                    let reg = *regs
-                        .next()
-                        .ok_or(CodegenError::StackArgsUnsupported { span: fn_span })?;
+                    if reg_idx >= MAX_REG_ARGS {
+                        return Err(CodegenError::StackArgsUnsupported { span: fn_span });
+                    }
                     let kind = self.local_kind(local, fn_span)?;
-                    x86!(self, mov(rax, reg));
-                    self.normalize(kind)?;
-                    x86!(self, mov(Self::slot(local), rax));
+                    let raw = self.ir.push(RAW_U64, Op::Arg { reg_idx });
+                    let norm = self.ir.push(kind, Op::Norm { src: raw, kind });
+                    self.locals[local.as_usize()] = Some(norm);
+                    reg_idx += 1;
                 }
                 _ => return Err(CodegenError::NonScalarArg { span: fn_span }),
             }
@@ -127,9 +118,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     let (place, rvalue) = &**assign;
                     let dest = self.place_local(place, span)?;
                     let kind = self.local_kind(dest, span)?;
-                    self.rvalue(rvalue, span)?;
-                    self.normalize(kind)?;
-                    x86!(self, mov(Self::slot(dest), rax));
+                    let val = self.rvalue(rvalue, kind, span)?;
+                    let norm = self.ir.push(kind, Op::Norm { src: val, kind });
+                    self.locals[dest.as_usize()] = Some(norm);
                 }
                 StatementKind::StorageLive(_) | StatementKind::StorageDead(_) | StatementKind::Nop => {}
                 _ => return Err(CodegenError::UnsupportedStatement { span }),
@@ -144,26 +135,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             });
         }
         match fn_abi.ret.mode {
-            PassMode::Ignore => {}
-            PassMode::Direct(_) => x86!(self, mov(rax, Self::slot(Local::ZERO))),
+            PassMode::Ignore => self.ir.ret = None,
+            PassMode::Direct(_) => self.ir.ret = self.locals[Local::ZERO.as_usize()],
             _ => return Err(CodegenError::NonScalarReturn { span: fn_span }),
-        }
-        x86!(self, mov(rsp, rbp));
-        x86!(self, pop(rbp));
-        x86!(self, ret());
-        Ok(())
-    }
-
-    fn normalize(&mut self, k: IntKind) -> Result<()> {
-        match (k.bits, k.signed) {
-            (64, _) => {}
-            (32, false) => x86!(self, mov(eax, eax)),
-            (32, true) => x86!(self, movsxd(rax, eax)),
-            (16, false) => x86!(self, movzx(rax, ax)),
-            (16, true) => x86!(self, movsx(rax, ax)),
-            (8, false) => x86!(self, movzx(rax, al)),
-            (8, true) => x86!(self, movsx(rax, al)),
-            (bits, _) => return Err(CodegenError::UnsupportedBitWidth { bits }),
         }
         Ok(())
     }
@@ -172,11 +146,11 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         self.int_kind(op.ty(&self.body.local_decls, self.tcx), span)
     }
 
-    fn load(&mut self, op: &Operand<'tcx>, reg: AsmRegister64, span: Span) -> Result<()> {
+    fn load(&mut self, op: &Operand<'tcx>, span: Span) -> Result<VReg> {
         match op {
             Operand::Copy(place) | Operand::Move(place) => {
                 let local = self.place_local(place, span)?;
-                x86!(self, mov(reg, Self::slot(local)));
+                Ok(self.locals[local.as_usize()].expect("use of uninitialized local"))
             }
             Operand::Constant(c) => {
                 let kind = self.int_kind(c.ty(), span)?;
@@ -184,88 +158,77 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     .const_
                     .try_eval_bits(self.tcx, TypingEnv::fully_monomorphized())
                     .ok_or(CodegenError::ConstEval { span })?;
-                let shift = 64 - kind.bits;
-                let value = if kind.signed {
-                    (((bits as u64) << shift) as i64 >> shift) as u64
-                } else {
-                    bits as u64
-                };
-                x86!(self, mov(reg, value));
+                let value = ir::normalize_imm(bits as u64, kind)?;
+                Ok(self.ir.push(kind, Op::Const(value)))
             }
-            Operand::RuntimeChecks(_) => return Err(CodegenError::RuntimeChecksUnsupported { span }),
+            Operand::RuntimeChecks(_) => Err(CodegenError::RuntimeChecksUnsupported { span }),
         }
-        Ok(())
     }
 
-    fn rvalue(&mut self, rvalue: &Rvalue<'tcx>, span: Span) -> Result<()> {
+    fn rvalue(&mut self, rvalue: &Rvalue<'tcx>, dst_kind: IntKind, span: Span) -> Result<VReg> {
         match rvalue {
-            Rvalue::Use(op, _) => self.load(op, rax, span),
-            Rvalue::Cast(CastKind::IntToInt, op, _) => self.load(op, rax, span),
+            Rvalue::Use(op, _) | Rvalue::Cast(CastKind::IntToInt, op, _) => self.load(op, span),
             Rvalue::UnaryOp(UnOp::Not, op) => {
                 let kind = self.operand_kind(op, span)?;
-                self.load(op, rax, span)?;
-                if kind.is_bool {
-                    x86!(self, xor(rax, 1));
-                } else {
-                    x86!(self, not(rax));
-                }
-                Ok(())
+                let src = self.load(op, span)?;
+                Ok(self.ir.push(dst_kind, Op::Not { src, is_bool: kind.is_bool }))
             }
             Rvalue::UnaryOp(UnOp::Neg, op) => {
-                self.load(op, rax, span)?;
-                x86!(self, neg(rax));
-                Ok(())
+                let src = self.load(op, span)?;
+                Ok(self.ir.push(dst_kind, Op::Neg(src)))
             }
             Rvalue::BinaryOp(op, operands) => {
                 let (lhs, rhs) = &**operands;
                 let kind = self.operand_kind(lhs, span)?;
-                self.load(lhs, rax, span)?;
-                self.load(rhs, rcx, span)?;
-                self.binop(*op, kind, span)
+                let l = self.load(lhs, span)?;
+                let r = self.load(rhs, span)?;
+                self.binop(*op, kind, dst_kind, l, r, span)
             }
             _ => Err(CodegenError::UnsupportedRvalue { span }),
         }
     }
 
-    fn binop(&mut self, op: BinOp, kind: IntKind, span: Span) -> Result<()> {
-        match op {
-            BinOp::Add | BinOp::AddUnchecked => x86!(self, add(rax, rcx)),
-            BinOp::Sub | BinOp::SubUnchecked => x86!(self, sub(rax, rcx)),
-            BinOp::Mul | BinOp::MulUnchecked => x86!(self, imul_2(rax, rcx)),
-            BinOp::BitAnd => x86!(self, and(rax, rcx)),
-            BinOp::BitOr => x86!(self, or(rax, rcx)),
-            BinOp::BitXor => x86!(self, xor(rax, rcx)),
+    fn binop(
+        &mut self,
+        op: BinOp,
+        op_kind: IntKind,
+        dst_kind: IntKind,
+        lhs: VReg,
+        rhs: VReg,
+        span: Span,
+    ) -> Result<VReg> {
+        let ir_op = match op {
+            BinOp::Add | BinOp::AddUnchecked => Op::Add(lhs, rhs),
+            BinOp::Sub | BinOp::SubUnchecked => Op::Sub(lhs, rhs),
+            BinOp::Mul | BinOp::MulUnchecked => Op::Mul(lhs, rhs),
+            BinOp::BitAnd => Op::And(lhs, rhs),
+            BinOp::BitOr => Op::Or(lhs, rhs),
+            BinOp::BitXor => Op::Xor(lhs, rhs),
             BinOp::Shl | BinOp::ShlUnchecked => {
-                x86!(self, and(ecx, kind.bits as i32 - 1));
-                x86!(self, shl(rax, cl));
+                let mask = self.ir.push(op_kind, Op::Const((op_kind.bits - 1) as u64));
+                let masked = self.ir.push(op_kind, Op::And(rhs, mask));
+                Op::Shl { lhs, rhs: masked, bits: op_kind.bits }
             }
             BinOp::Shr | BinOp::ShrUnchecked => {
-                x86!(self, and(ecx, kind.bits as i32 - 1));
-                if kind.signed {
-                    x86!(self, sar(rax, cl));
-                } else {
-                    x86!(self, shr(rax, cl));
-                }
+                let mask = self.ir.push(op_kind, Op::Const((op_kind.bits - 1) as u64));
+                let masked = self.ir.push(op_kind, Op::And(rhs, mask));
+                Op::Shr { lhs, rhs: masked, bits: op_kind.bits, signed: op_kind.signed }
             }
             BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                x86!(self, cmp(rax, rcx));
-                match (op, kind.signed) {
-                    (BinOp::Eq, _) => x86!(self, sete(al)),
-                    (BinOp::Ne, _) => x86!(self, setne(al)),
-                    (BinOp::Lt, true) => x86!(self, setl(al)),
-                    (BinOp::Le, true) => x86!(self, setle(al)),
-                    (BinOp::Gt, true) => x86!(self, setg(al)),
-                    (BinOp::Ge, true) => x86!(self, setge(al)),
-                    (BinOp::Lt, false) => x86!(self, setb(al)),
-                    (BinOp::Le, false) => x86!(self, setbe(al)),
-                    (BinOp::Gt, false) => x86!(self, seta(al)),
-                    (BinOp::Ge, false) => x86!(self, setae(al)),
+                let cond = match op {
+                    BinOp::Eq => CmpCond::Eq,
+                    BinOp::Ne => CmpCond::Ne,
+                    BinOp::Lt => CmpCond::Lt,
+                    BinOp::Le => CmpCond::Le,
+                    BinOp::Gt => CmpCond::Gt,
+                    BinOp::Ge => CmpCond::Ge,
                     _ => unreachable!(),
-                }
+                };
+                Op::Cmp { cond, signed: op_kind.signed, lhs, rhs }
             }
             BinOp::Div | BinOp::Rem => return Err(CodegenError::DivisionUnsupported { span }),
             _ => return Err(CodegenError::UnsupportedBinOp { span, op: format!("{op:?}") }),
-        }
-        Ok(())
+        };
+        Ok(self.ir.push(dst_kind, ir_op))
     }
 }

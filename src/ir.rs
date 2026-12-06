@@ -1,0 +1,289 @@
+use crate::error::{CodegenError, Result};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VReg(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntKind {
+    pub bits: u32,
+    pub signed: bool,
+    pub is_bool: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CmpCond {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Clone, Debug)]
+pub enum Op {
+    Arg { reg_idx: usize },
+    Const(u64),
+    Copy(VReg),
+    Norm { src: VReg, kind: IntKind },
+    Neg(VReg),
+    Not { src: VReg, is_bool: bool },
+    Add(VReg, VReg),
+    Sub(VReg, VReg),
+    Mul(VReg, VReg),
+    And(VReg, VReg),
+    Or(VReg, VReg),
+    Xor(VReg, VReg),
+    Shl { lhs: VReg, rhs: VReg, bits: u32 },
+    Shr { lhs: VReg, rhs: VReg, bits: u32, signed: bool },
+    Rol { lhs: VReg, rhs: VReg, bits: u32 },
+    Ror { lhs: VReg, rhs: VReg, bits: u32 },
+    Cmp { cond: CmpCond, signed: bool, lhs: VReg, rhs: VReg },
+}
+
+#[derive(Clone, Debug)]
+pub struct Inst {
+    pub dst: VReg,
+    pub kind: IntKind,
+    pub op: Op,
+}
+
+pub struct FuncIr {
+    pub insts: Vec<Inst>,
+    pub ret: Option<VReg>,
+    pub next_vreg: u32,
+}
+
+impl FuncIr {
+    pub fn new() -> Self {
+        Self { insts: Vec::new(), ret: None, next_vreg: 0 }
+    }
+
+    pub fn fresh(&mut self) -> VReg {
+        let v = VReg(self.next_vreg);
+        self.next_vreg += 1;
+        v
+    }
+
+    pub fn push(&mut self, kind: IntKind, op: Op) -> VReg {
+        let dst = self.fresh();
+        self.insts.push(Inst { dst, kind, op });
+        dst
+    }
+}
+
+impl Op {
+    fn remap(&mut self, map: &[VReg]) {
+        let r = |v: &mut VReg| *v = map[v.0 as usize];
+        match self {
+            Op::Arg { .. } | Op::Const(_) => {}
+            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } => r(v),
+            Op::Add(a, b)
+            | Op::Sub(a, b)
+            | Op::Mul(a, b)
+            | Op::And(a, b)
+            | Op::Or(a, b)
+            | Op::Xor(a, b)
+            | Op::Shl { lhs: a, rhs: b, .. }
+            | Op::Shr { lhs: a, rhs: b, .. }
+            | Op::Rol { lhs: a, rhs: b, .. }
+            | Op::Ror { lhs: a, rhs: b, .. }
+            | Op::Cmp { lhs: a, rhs: b, .. } => {
+                r(a);
+                r(b);
+            }
+        }
+    }
+
+    fn visit_uses(&self, mut f: impl FnMut(VReg)) {
+        match *self {
+            Op::Arg { .. } | Op::Const(_) => {}
+            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } => f(v),
+            Op::Add(a, b)
+            | Op::Sub(a, b)
+            | Op::Mul(a, b)
+            | Op::And(a, b)
+            | Op::Or(a, b)
+            | Op::Xor(a, b)
+            | Op::Shl { lhs: a, rhs: b, .. }
+            | Op::Shr { lhs: a, rhs: b, .. }
+            | Op::Rol { lhs: a, rhs: b, .. }
+            | Op::Ror { lhs: a, rhs: b, .. }
+            | Op::Cmp { lhs: a, rhs: b, .. } => {
+                f(a);
+                f(b);
+            }
+        }
+    }
+}
+
+pub fn normalize_imm(val: u64, k: IntKind) -> Result<u64> {
+    if k.bits == 0 || k.bits > 64 || !k.bits.is_power_of_two() || k.bits < 8 {
+        return Err(CodegenError::UnsupportedBitWidth { bits: k.bits });
+    }
+    if k.bits == 64 {
+        return Ok(val);
+    }
+    let shift = 64 - k.bits;
+    if k.signed {
+        Ok((((val << shift) as i64) >> shift) as u64)
+    } else {
+        Ok((val << shift) >> shift)
+    }
+}
+
+/// Runs constant-time-preserving SSA optimizations:
+/// copy propagation, constant/identity folding (`0 - x -> neg x`, etc.), and DCE.
+pub fn optimize(func: &mut FuncIr) -> Result<()> {
+    let n = func.next_vreg as usize;
+    let mut remap: Vec<VReg> = (0..func.next_vreg).map(VReg).collect();
+    let mut consts: Vec<Option<u64>> = vec![None; n];
+    let mut kinds: Vec<Option<IntKind>> = vec![None; n];
+    let mut defs: Vec<Option<usize>> = vec![None; n];
+
+    for i in 0..func.insts.len() {
+        func.insts[i].op.remap(&remap);
+        let kind = func.insts[i].kind;
+        let dst = func.insts[i].dst;
+        kinds[dst.0 as usize] = Some(kind);
+
+        let simplified = simplify_op(&func.insts[i].op, kind, &consts, &kinds, &defs, &func.insts)?;
+        func.insts[i].op = simplified;
+        defs[dst.0 as usize] = Some(i);
+
+        match func.insts[i].op {
+            Op::Copy(src) => remap[dst.0 as usize] = src,
+            Op::Const(c) => consts[dst.0 as usize] = Some(c),
+            _ => {}
+        }
+    }
+
+    if let Some(ret) = &mut func.ret {
+        *ret = remap[ret.0 as usize];
+    }
+
+    // Dead code elimination (reverse pass over SSA).
+    let mut used = vec![false; n];
+    if let Some(ret) = func.ret {
+        used[ret.0 as usize] = true;
+    }
+    let mut keep = vec![false; func.insts.len()];
+    for (i, inst) in func.insts.iter().enumerate().rev() {
+        if used[inst.dst.0 as usize] {
+            keep[i] = true;
+            inst.op.visit_uses(|v| used[v.0 as usize] = true);
+        }
+    }
+    let mut idx = 0;
+    func.insts.retain(|_| {
+        let k = keep[idx];
+        idx += 1;
+        k
+    });
+
+    Ok(())
+}
+
+fn simplify_op(
+    op: &Op,
+    kind: IntKind,
+    consts: &[Option<u64>],
+    kinds: &[Option<IntKind>],
+    defs: &[Option<usize>],
+    insts: &[Inst],
+) -> Result<Op> {
+    let c = |v: VReg| consts[v.0 as usize];
+    let def_op = |v: VReg| defs[v.0 as usize].map(|idx| &insts[idx].op);
+
+    let out = match *op {
+        Op::Norm { src, kind: target } => {
+            if let Some(val) = c(src) {
+                Op::Const(normalize_imm(val, target)?)
+            } else if kinds[src.0 as usize] == Some(target) {
+                Op::Copy(src)
+            } else {
+                Op::Norm { src, kind: target }
+            }
+        }
+        Op::Neg(v) => {
+            if let Some(val) = c(v) {
+                Op::Const(normalize_imm(val.wrapping_neg(), kind)?)
+            } else if let Some(Op::Neg(inner)) = def_op(v) {
+                Op::Copy(*inner)
+            } else {
+                Op::Neg(v)
+            }
+        }
+        Op::Not { src, is_bool } => {
+            if let Some(val) = c(src) {
+                let res = if is_bool { val ^ 1 } else { !val };
+                Op::Const(normalize_imm(res, kind)?)
+            } else if let Some(Op::Not { src: inner, is_bool: inner_bool }) = def_op(src)
+                && *inner_bool == is_bool
+            {
+                Op::Copy(*inner)
+            } else {
+                Op::Not { src, is_bool }
+            }
+        }
+        Op::Add(a, b) => match (c(a), c(b)) {
+            (Some(x), Some(y)) => Op::Const(normalize_imm(x.wrapping_add(y), kind)?),
+            (Some(0), _) => Op::Copy(b),
+            (_, Some(0)) => Op::Copy(a),
+            _ => Op::Add(a, b),
+        },
+        Op::Sub(a, b) => match (c(a), c(b)) {
+            (Some(x), Some(y)) => Op::Const(normalize_imm(x.wrapping_sub(y), kind)?),
+            (_, Some(0)) => Op::Copy(a),
+            (Some(0), _) => Op::Neg(b),
+            _ if a == b => Op::Const(0),
+            _ => Op::Sub(a, b),
+        },
+        Op::Mul(a, b) => match (c(a), c(b)) {
+            (Some(x), Some(y)) => Op::Const(normalize_imm(x.wrapping_mul(y), kind)?),
+            (Some(0), _) | (_, Some(0)) => Op::Const(0),
+            (Some(1), _) => Op::Copy(b),
+            (_, Some(1)) => Op::Copy(a),
+            _ => Op::Mul(a, b),
+        },
+        Op::And(a, b) => match (c(a), c(b)) {
+            (Some(x), Some(y)) => Op::Const(normalize_imm(x & y, kind)?),
+            (Some(0), _) | (_, Some(0)) => Op::Const(0),
+            _ if a == b => Op::Copy(a),
+            _ => Op::And(a, b),
+        },
+        Op::Or(a, b) => match (c(a), c(b)) {
+            (Some(x), Some(y)) => Op::Const(normalize_imm(x | y, kind)?),
+            (Some(0), _) => Op::Copy(b),
+            (_, Some(0)) => Op::Copy(a),
+            _ if a == b => Op::Copy(a),
+            _ => Op::Or(a, b),
+        },
+        Op::Xor(a, b) => match (c(a), c(b)) {
+            (Some(x), Some(y)) => Op::Const(normalize_imm(x ^ y, kind)?),
+            (Some(0), _) => Op::Copy(b),
+            (_, Some(0)) => Op::Copy(a),
+            _ if a == b => Op::Const(0),
+            _ => Op::Xor(a, b),
+        },
+        Op::Shl { lhs, rhs, bits } => match (c(lhs), c(rhs)) {
+            (Some(x), Some(y)) => {
+                let sh = (y as u32) & (bits - 1);
+                Op::Const(normalize_imm(x.wrapping_shl(sh), kind)?)
+            }
+            (_, Some(y)) if ((y as u32) & (bits - 1)) == 0 => Op::Copy(lhs),
+            _ => Op::Shl { lhs, rhs, bits },
+        },
+        Op::Shr { lhs, rhs, bits, signed } => match (c(lhs), c(rhs)) {
+            (Some(x), Some(y)) => {
+                let sh = (y as u32) & (bits - 1);
+                let res = if signed { ((x as i64).wrapping_shr(sh)) as u64 } else { x.wrapping_shr(sh) };
+                Op::Const(normalize_imm(res, kind)?)
+            }
+            (_, Some(y)) if ((y as u32) & (bits - 1)) == 0 => Op::Copy(lhs),
+            _ => Op::Shr { lhs, rhs, bits, signed },
+        },
+        _ => op.clone(),
+    };
+    Ok(out)
+}

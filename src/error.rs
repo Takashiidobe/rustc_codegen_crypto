@@ -91,6 +91,10 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::lower::assembler))]
     Assembler(#[from] iced_x86::IcedError),
 
+    #[error("register allocation failed: {0}")]
+    #[diagnostic(code(crypto::lower::regalloc))]
+    RegAlloc(#[from] regalloc2::RegAllocError),
+
     #[error("failed to format MIR: {0}")]
     #[diagnostic(code(crypto::lower::mir_write))]
     MirWrite(#[from] std::io::Error),
@@ -139,6 +143,7 @@ impl CodegenError {
             | Self::UnsupportedGlobalAsm
             | Self::UnsupportedBitWidth { .. }
             | Self::Assembler(_)
+            | Self::RegAlloc(_)
             | Self::MirWrite(_)
             | Self::MirUtf8(_)
             | Self::ObjectWrite(_)

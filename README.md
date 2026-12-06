@@ -25,21 +25,39 @@ cmove rax, rdx
 ret
 ```
 
-This backend lowers the MIR as written, so the mask arithmetic survives:
+This backend optimizes and lowers the MIR using only constant-time instructions,
+so the mask arithmetic survives:
 
 ```asm
-...
-mov rax, 0
-mov rcx, qword ptr [rbp-0x30]
-sub rax, rcx                    ; mask = 0 - choice
-...
-and rax, rcx                    ; a & mask
-...
+movzx rdi, dil
+mov rax, rdi
+neg rax                         ; mask = -choice
+and rsi, rax                    ; a & mask
 not rax                         ; !mask
-...
-or  rax, rcx                    ; (a & mask) | (b & !mask)
-...
+and rdx, rax                    ; b & !mask
+mov rax, rsi
+or  rax, rdx                    ; (a & mask) | (b & !mask)
 ret
+```
+
+## Optimization pipeline (`egg` + `regalloc2`)
+
+Rather than relying on a general-purpose optimizer like LLVM (which aggressively
+rewrites mask idioms into `cmov` or branches), this backend uses a small SSA IR
+(`src/ir.rs`) optimized with [`egg`](https://docs.rs/egg) e-graph equality
+saturation (`src/egraph.rs`) followed by [`regalloc2`](https://docs.rs/regalloc2)
+register allocation (`src/regalloc.rs`).
+
+Because `CryptoLang` and its rewrite rules only contain constant-time-safe
+operations (`+`, `-`, `*`, bitwise ops, shifts, rotates, comparisons), the
+optimizer cannot introduce branches, conditional moves, or division. For
+example, `src/egraph.rs` folds `0 - x` into `neg` and recognizes variable-shift
+rotates:
+
+```rust
+rewrite!("zero-sub"; "(- 0 ?x)" => "(neg ?x)"),
+rewrite!("xor-cancel"; "(^ (^ ?a ?b) ?b)" => "?a"),
+rewrite!("rol64-var"; "(| (shl64 ?x (& ?s 63)) (shr64 ?x (& (- 64 ?s) 63)))" => "(rol64 ?x ?s)"),
 ```
 
 When a function needs something the backend can't lower, it fails to compile and

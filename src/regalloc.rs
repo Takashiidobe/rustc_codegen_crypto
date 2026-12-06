@@ -1,0 +1,645 @@
+use iced_x86::code_asm::*;
+use iced_x86::Instruction;
+use regalloc2::{
+    Allocation, Block, Edit, Function as _, Inst as RInst, InstRange, MachineEnv, Operand, PReg,
+    PRegSet, ProgPoint, RegClass, RegallocOptions, SpillSlot, VReg as RVReg,
+};
+
+use crate::error::Result;
+use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, VReg};
+
+const RAX: PReg = PReg::new(0, RegClass::Int);
+const RCX: PReg = PReg::new(1, RegClass::Int);
+const RDX: PReg = PReg::new(2, RegClass::Int);
+const RSI: PReg = PReg::new(3, RegClass::Int);
+const RDI: PReg = PReg::new(4, RegClass::Int);
+const R8: PReg = PReg::new(5, RegClass::Int);
+const R9: PReg = PReg::new(6, RegClass::Int);
+const R10: PReg = PReg::new(7, RegClass::Int);
+const R11: PReg = PReg::new(8, RegClass::Int); // dedicated scratch
+const RBX: PReg = PReg::new(9, RegClass::Int);
+const R12: PReg = PReg::new(10, RegClass::Int);
+const R13: PReg = PReg::new(11, RegClass::Int);
+const R14: PReg = PReg::new(12, RegClass::Int);
+const R15: PReg = PReg::new(13, RegClass::Int);
+
+const ARG_PREGS: [PReg; 6] = [RDI, RSI, RDX, RCX, R8, R9];
+const CALLEE_SAVED: [PReg; 5] = [RBX, R12, R13, R14, R15];
+
+fn machine_env() -> MachineEnv {
+    MachineEnv {
+        preferred_regs_by_class: [
+            PRegSet::from_iter([RAX, RCX, RDX, RSI, RDI, R8, R9, R10]),
+            PRegSet::empty(),
+            PRegSet::empty(),
+        ],
+        non_preferred_regs_by_class: [
+            PRegSet::from_iter(CALLEE_SAVED),
+            PRegSet::empty(),
+            PRegSet::empty(),
+        ],
+        scratch_by_class: [Some(R11), None, None],
+        fixed_stack_slots: vec![],
+    }
+}
+
+fn reg64(p: PReg) -> AsmRegister64 {
+    match p.hw_enc() {
+        0 => rax,
+        1 => rcx,
+        2 => rdx,
+        3 => rsi,
+        4 => rdi,
+        5 => r8,
+        6 => r9,
+        7 => r10,
+        8 => r11,
+        9 => rbx,
+        10 => r12,
+        11 => r13,
+        12 => r14,
+        13 => r15,
+        _ => unreachable!("invalid PReg"),
+    }
+}
+
+fn reg32(p: PReg) -> AsmRegister32 {
+    match p.hw_enc() {
+        0 => eax,
+        1 => ecx,
+        2 => edx,
+        3 => esi,
+        4 => edi,
+        5 => r8d,
+        6 => r9d,
+        7 => r10d,
+        8 => r11d,
+        9 => ebx,
+        10 => r12d,
+        11 => r13d,
+        12 => r14d,
+        13 => r15d,
+        _ => unreachable!("invalid PReg"),
+    }
+}
+
+fn reg16(p: PReg) -> AsmRegister16 {
+    match p.hw_enc() {
+        0 => ax,
+        1 => cx,
+        2 => dx,
+        3 => si,
+        4 => di,
+        5 => r8w,
+        6 => r9w,
+        7 => r10w,
+        8 => r11w,
+        9 => bx,
+        10 => r12w,
+        11 => r13w,
+        12 => r14w,
+        13 => r15w,
+        _ => unreachable!("invalid PReg"),
+    }
+}
+
+fn reg8(p: PReg) -> AsmRegister8 {
+    match p.hw_enc() {
+        0 => al,
+        1 => cl,
+        2 => dl,
+        3 => sil,
+        4 => dil,
+        5 => r8b,
+        6 => r9b,
+        7 => r10b,
+        8 => r11b,
+        9 => bl,
+        10 => r12b,
+        11 => r13b,
+        12 => r14b,
+        13 => r15b,
+        _ => unreachable!("invalid PReg"),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BinAlu {
+    Add,
+    Sub,
+    Mul,
+    And,
+    Or,
+    Xor,
+}
+
+#[derive(Clone, Copy)]
+enum ShiftKind {
+    Shl,
+    Shr,
+    Sar,
+    Rol,
+    Ror,
+}
+
+enum MOp {
+    Arg,
+    MovImm(u64),
+    Copy,
+    Norm(IntKind),
+    Neg,
+    Not { is_bool: bool },
+    Bin(BinAlu),
+    BinImm(BinAlu, i32),
+    Shift { kind: ShiftKind, bits: u32 },
+    ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
+    Cmp { cond: CmpCond, signed: bool },
+    CmpImm { cond: CmpCond, signed: bool, imm: i32 },
+    Ret,
+}
+
+struct MInst {
+    op: MOp,
+    operands: Vec<Operand>,
+}
+
+struct MFunc {
+    insts: Vec<MInst>,
+    num_vregs: usize,
+}
+
+impl regalloc2::Function for MFunc {
+    fn num_insts(&self) -> usize {
+        self.insts.len()
+    }
+
+    fn num_blocks(&self) -> usize {
+        1
+    }
+
+    fn entry_block(&self) -> Block {
+        Block::new(0)
+    }
+
+    fn block_insns(&self, _block: Block) -> InstRange {
+        InstRange::new(RInst::new(0), RInst::new(self.insts.len()))
+    }
+
+    fn block_succs(&self, _block: Block) -> &[Block] {
+        &[]
+    }
+
+    fn block_preds(&self, _block: Block) -> &[Block] {
+        &[]
+    }
+
+    fn block_params(&self, _block: Block) -> &[RVReg] {
+        &[]
+    }
+
+    fn is_ret(&self, insn: RInst) -> bool {
+        matches!(self.insts[insn.index()].op, MOp::Ret { .. })
+    }
+
+    fn is_branch(&self, _insn: RInst) -> bool {
+        false
+    }
+
+    fn branch_blockparams(&self, _block: Block, _insn: RInst, _succ_idx: usize) -> &[RVReg] {
+        &[]
+    }
+
+    fn inst_operands(&self, insn: RInst) -> &[Operand] {
+        &self.insts[insn.index()].operands
+    }
+
+    fn inst_clobbers(&self, _insn: RInst) -> PRegSet {
+        PRegSet::empty()
+    }
+
+    fn num_vregs(&self) -> usize {
+        self.num_vregs
+    }
+
+    fn spillslot_size(&self, _regclass: RegClass) -> usize {
+        1
+    }
+}
+
+fn rv(v: VReg) -> RVReg {
+    RVReg::new(v.0 as usize, RegClass::Int)
+}
+
+fn legalize(func: &FuncIr) -> MFunc {
+    let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
+    for inst in &func.insts {
+        if let Op::Const(c) = inst.op {
+            consts[inst.dst.0 as usize] = Some(c);
+        }
+    }
+    let imm32_of = |v: VReg| -> Option<i32> {
+        consts[v.0 as usize].and_then(|c| i32::try_from(c as i64).ok())
+    };
+    let imm8_of = |v: VReg, bits: u32| -> Option<u8> {
+        consts[v.0 as usize].map(|c| ((c as u32) & (bits - 1)) as u8)
+    };
+
+    let mut insts = Vec::with_capacity(func.insts.len() + 1);
+    for inst in &func.insts {
+        let d = rv(inst.dst);
+        let (op, operands) = match inst.op {
+            Op::Arg { reg_idx } => {
+                (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
+            }
+            Op::Const(c) => (MOp::MovImm(c), vec![Operand::reg_def(d)]),
+            Op::Copy(s) => (MOp::Copy, vec![Operand::reg_def(d), Operand::reg_use(rv(s))]),
+            Op::Norm { src, kind } => {
+                (MOp::Norm(kind), vec![Operand::reg_def(d), Operand::reg_use(rv(src))])
+            }
+            Op::Neg(s) => (MOp::Neg, vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(s))]),
+            Op::Not { src, is_bool } => (
+                MOp::Not { is_bool },
+                vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(src))],
+            ),
+            Op::Add(a, b) => legal_bin(BinAlu::Add, d, a, b, &imm32_of, true),
+            Op::Sub(a, b) => legal_bin(BinAlu::Sub, d, a, b, &imm32_of, false),
+            Op::Mul(a, b) => (
+                MOp::Bin(BinAlu::Mul),
+                vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
+            ),
+            Op::And(a, b) => legal_bin(BinAlu::And, d, a, b, &imm32_of, true),
+            Op::Or(a, b) => legal_bin(BinAlu::Or, d, a, b, &imm32_of, true),
+            Op::Xor(a, b) => legal_bin(BinAlu::Xor, d, a, b, &imm32_of, true),
+            Op::Shl { lhs, rhs, bits } => {
+                if let Some(imm) = imm8_of(rhs, bits) {
+                    (
+                        MOp::ShiftImm { kind: ShiftKind::Shl, bits, imm },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))],
+                    )
+                } else {
+                    (
+                        MOp::Shift { kind: ShiftKind::Shl, bits },
+                        vec![
+                            Operand::reg_reuse_def(d, 1),
+                            Operand::reg_use(rv(lhs)),
+                            Operand::reg_fixed_use(rv(rhs), RCX),
+                        ],
+                    )
+                }
+            }
+            Op::Shr { lhs, rhs, bits, signed } => {
+                let kind = if signed { ShiftKind::Sar } else { ShiftKind::Shr };
+                if let Some(imm) = imm8_of(rhs, bits) {
+                    (
+                        MOp::ShiftImm { kind, bits, imm },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))],
+                    )
+                } else {
+                    (
+                        MOp::Shift { kind, bits },
+                        vec![
+                            Operand::reg_reuse_def(d, 1),
+                            Operand::reg_use(rv(lhs)),
+                            Operand::reg_fixed_use(rv(rhs), RCX),
+                        ],
+                    )
+                }
+            }
+            Op::Rol { lhs, rhs, bits } | Op::Ror { lhs, rhs, bits } => {
+                let kind = if matches!(inst.op, Op::Rol { .. }) {
+                    ShiftKind::Rol
+                } else {
+                    ShiftKind::Ror
+                };
+                if let Some(imm) = imm8_of(rhs, bits) {
+                    (
+                        MOp::ShiftImm { kind, bits, imm },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))],
+                    )
+                } else {
+                    (
+                        MOp::Shift { kind, bits },
+                        vec![
+                            Operand::reg_reuse_def(d, 1),
+                            Operand::reg_use(rv(lhs)),
+                            Operand::reg_fixed_use(rv(rhs), RCX),
+                        ],
+                    )
+                }
+            }
+            Op::Cmp { cond, signed, lhs, rhs } => {
+                if let Some(imm) = imm32_of(rhs) {
+                    (
+                        MOp::CmpImm { cond, signed, imm },
+                        vec![Operand::reg_def(d), Operand::reg_use(rv(lhs))],
+                    )
+                } else {
+                    (
+                        MOp::Cmp { cond, signed },
+                        vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
+                    )
+                }
+            }
+        };
+        insts.push(MInst { op, operands });
+    }
+
+    let ret_operands = match func.ret {
+        Some(v) => vec![Operand::reg_fixed_use(rv(v), RAX)],
+        None => vec![],
+    };
+    insts.push(MInst { op: MOp::Ret, operands: ret_operands });
+
+    // Drop MovImm instructions whose destination was only used as an immediate.
+    let mut reg_used = vec![false; func.next_vreg as usize];
+    for minst in &insts {
+        for op in &minst.operands {
+            if op.kind() == regalloc2::OperandKind::Use {
+                reg_used[op.vreg().vreg()] = true;
+            }
+        }
+    }
+    insts.retain(|minst| match minst.op {
+        MOp::MovImm(_) => reg_used[minst.operands[0].vreg().vreg()],
+        _ => true,
+    });
+
+    MFunc { insts, num_vregs: func.next_vreg as usize }
+}
+
+fn legal_bin(
+    alu: BinAlu,
+    d: RVReg,
+    a: VReg,
+    b: VReg,
+    imm32_of: &dyn Fn(VReg) -> Option<i32>,
+    commutative: bool,
+) -> (MOp, Vec<Operand>) {
+    if let Some(imm) = imm32_of(b) {
+        return (MOp::BinImm(alu, imm), vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a))]);
+    }
+    if commutative && let Some(imm) = imm32_of(a) {
+        return (MOp::BinImm(alu, imm), vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))]);
+    }
+    (
+        MOp::Bin(alu),
+        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
+    )
+}
+
+pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
+    let mfunc = legalize(func);
+    let env = machine_env();
+    let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
+
+    let mut used_callee_saved = Vec::new();
+    for &p in &CALLEE_SAVED {
+        let used = (0..mfunc.num_insts()).any(|i| {
+            out.inst_allocs(RInst::new(i))
+                .iter()
+                .any(|a| a.as_reg() == Some(p))
+        }) || out.edits.iter().any(|(_, e)| match *e {
+            Edit::Move { from, to } => from.as_reg() == Some(p) || to.as_reg() == Some(p),
+        });
+        if used {
+            used_callee_saved.push(p);
+        }
+    }
+
+    let spill_bytes = (out.num_spillslots as i32) * 8;
+    let frame = (spill_bytes + 15) & !15;
+    let has_frame = frame > 0 || !used_callee_saved.is_empty();
+
+    let mut a = CodeAssembler::new(64)?;
+    if has_frame {
+        a.push(rbp)?;
+        a.mov(rbp, rsp)?;
+        if frame > 0 {
+            a.sub(rsp, frame)?;
+        }
+        for &p in &used_callee_saved {
+            a.push(reg64(p))?;
+        }
+    }
+
+    let mut edit_idx = 0;
+    let edits = &out.edits;
+    let emit_edits_at = |a: &mut CodeAssembler, edit_idx: &mut usize, pos: ProgPoint| -> Result<()> {
+        while *edit_idx < edits.len() && edits[*edit_idx].0 == pos {
+            let (_, Edit::Move { from, to }) = edits[*edit_idx];
+            emit_move(a, from, to)?;
+            *edit_idx += 1;
+        }
+        Ok(())
+    };
+
+    for i in 0..mfunc.num_insts() {
+        let rinst = RInst::new(i);
+        emit_edits_at(&mut a, &mut edit_idx, ProgPoint::before(rinst))?;
+
+        let allocs = out.inst_allocs(rinst);
+        match mfunc.insts[i].op {
+            MOp::Arg => {}
+            MOp::MovImm(imm) => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                a.mov(dst, imm)?;
+            }
+            MOp::Copy => {
+                let dst = allocs[0].as_reg().unwrap();
+                let src = allocs[1].as_reg().unwrap();
+                if dst != src {
+                    a.mov(reg64(dst), reg64(src))?;
+                }
+            }
+            MOp::Norm(k) => {
+                let dst = allocs[0].as_reg().unwrap();
+                let src = allocs[1].as_reg().unwrap();
+                emit_norm(&mut a, dst, src, k)?;
+            }
+            MOp::Neg => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                a.neg(dst)?;
+            }
+            MOp::Not { is_bool } => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                if is_bool {
+                    a.xor(dst, 1)?;
+                } else {
+                    a.not(dst)?;
+                }
+            }
+            MOp::Bin(alu) => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                let rhs = reg64(allocs[2].as_reg().unwrap());
+                emit_bin(&mut a, alu, dst, rhs)?;
+            }
+            MOp::BinImm(alu, imm) => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                emit_bin_imm(&mut a, alu, dst, imm)?;
+            }
+            MOp::Shift { kind, bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                emit_shift_cl(&mut a, kind, bits, dst)?;
+            }
+            MOp::ShiftImm { kind, bits, imm } => {
+                let dst = allocs[0].as_reg().unwrap();
+                emit_shift_imm(&mut a, kind, bits, dst, imm)?;
+            }
+            MOp::Cmp { cond, signed } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let lhs = reg64(allocs[1].as_reg().unwrap());
+                let rhs = reg64(allocs[2].as_reg().unwrap());
+                a.cmp(lhs, rhs)?;
+                emit_setcc(&mut a, cond, signed, dst)?;
+            }
+            MOp::CmpImm { cond, signed, imm } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let lhs = reg64(allocs[1].as_reg().unwrap());
+                a.cmp(lhs, imm)?;
+                emit_setcc(&mut a, cond, signed, dst)?;
+            }
+            MOp::Ret => {
+                if has_frame {
+                    for &p in used_callee_saved.iter().rev() {
+                        a.pop(reg64(p))?;
+                    }
+                    a.mov(rsp, rbp)?;
+                    a.pop(rbp)?;
+                }
+                a.ret()?;
+            }
+        }
+
+        emit_edits_at(&mut a, &mut edit_idx, ProgPoint::after(rinst))?;
+    }
+
+    let insts = a.instructions().to_vec();
+    let code = a.assemble(0)?;
+    Ok((code, insts))
+}
+
+fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
+    qword_ptr(rbp - 8 * (slot.index() as i32 + 1))
+}
+
+fn emit_move(a: &mut CodeAssembler, from: Allocation, to: Allocation) -> Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    match (from.as_reg(), from.as_stack(), to.as_reg(), to.as_stack()) {
+        (Some(s), _, Some(d), _) => a.mov(reg64(d), reg64(s))?,
+        (Some(s), _, _, Some(slot)) => a.mov(spill_slot(slot), reg64(s))?,
+        (_, Some(slot), Some(d), _) => a.mov(reg64(d), spill_slot(slot))?,
+        (_, Some(s), _, Some(d)) => {
+            let scratch = reg64(R11);
+            a.mov(scratch, spill_slot(s))?;
+            a.mov(spill_slot(d), scratch)?;
+        }
+        _ => unreachable!("unsupported regalloc2 move"),
+    }
+    Ok(())
+}
+
+fn emit_norm(a: &mut CodeAssembler, dst: PReg, src: PReg, k: IntKind) -> Result<()> {
+    let _ = ir::normalize_imm(0, k)?;
+    match (k.bits, k.signed) {
+        (64, _) => {
+            if dst != src {
+                a.mov(reg64(dst), reg64(src))?;
+            }
+        }
+        (32, false) => a.mov(reg32(dst), reg32(src))?,
+        (32, true) => a.movsxd(reg64(dst), reg32(src))?,
+        (16, false) => a.movzx(reg64(dst), reg16(src))?,
+        (16, true) => a.movsx(reg64(dst), reg16(src))?,
+        (8, false) => a.movzx(reg64(dst), reg8(src))?,
+        (8, true) => a.movsx(reg64(dst), reg8(src))?,
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+fn emit_bin(a: &mut CodeAssembler, alu: BinAlu, dst: AsmRegister64, rhs: AsmRegister64) -> Result<()> {
+    match alu {
+        BinAlu::Add => a.add(dst, rhs)?,
+        BinAlu::Sub => a.sub(dst, rhs)?,
+        BinAlu::Mul => a.imul_2(dst, rhs)?,
+        BinAlu::And => a.and(dst, rhs)?,
+        BinAlu::Or => a.or(dst, rhs)?,
+        BinAlu::Xor => a.xor(dst, rhs)?,
+    }
+    Ok(())
+}
+
+fn emit_bin_imm(a: &mut CodeAssembler, alu: BinAlu, dst: AsmRegister64, imm: i32) -> Result<()> {
+    match alu {
+        BinAlu::Add => a.add(dst, imm)?,
+        BinAlu::Sub => a.sub(dst, imm)?,
+        BinAlu::Mul => a.imul_3(dst, dst, imm)?,
+        BinAlu::And => a.and(dst, imm)?,
+        BinAlu::Or => a.or(dst, imm)?,
+        BinAlu::Xor => a.xor(dst, imm)?,
+    }
+    Ok(())
+}
+
+fn emit_shift_cl(a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg) -> Result<()> {
+    match (kind, bits) {
+        (ShiftKind::Shl, _) => a.shl(reg64(dst), cl)?,
+        (ShiftKind::Shr, _) => a.shr(reg64(dst), cl)?,
+        (ShiftKind::Sar, _) => a.sar(reg64(dst), cl)?,
+        (ShiftKind::Rol, 64) => a.rol(reg64(dst), cl)?,
+        (ShiftKind::Rol, 32) => a.rol(reg32(dst), cl)?,
+        (ShiftKind::Rol, 16) => a.rol(reg16(dst), cl)?,
+        (ShiftKind::Rol, 8) => a.rol(reg8(dst), cl)?,
+        (ShiftKind::Ror, 64) => a.ror(reg64(dst), cl)?,
+        (ShiftKind::Ror, 32) => a.ror(reg32(dst), cl)?,
+        (ShiftKind::Ror, 16) => a.ror(reg16(dst), cl)?,
+        (ShiftKind::Ror, 8) => a.ror(reg8(dst), cl)?,
+        _ => unreachable!("unsupported rotate bit width"),
+    }
+    Ok(())
+}
+
+fn emit_shift_imm(
+    a: &mut CodeAssembler,
+    kind: ShiftKind,
+    bits: u32,
+    dst: PReg,
+    imm: u8,
+) -> Result<()> {
+    let imm = imm as i32;
+    match (kind, bits) {
+        (ShiftKind::Shl, _) => a.shl(reg64(dst), imm)?,
+        (ShiftKind::Shr, _) => a.shr(reg64(dst), imm)?,
+        (ShiftKind::Sar, _) => a.sar(reg64(dst), imm)?,
+        (ShiftKind::Rol, 64) => a.rol(reg64(dst), imm)?,
+        (ShiftKind::Rol, 32) => a.rol(reg32(dst), imm)?,
+        (ShiftKind::Rol, 16) => a.rol(reg16(dst), imm)?,
+        (ShiftKind::Rol, 8) => a.rol(reg8(dst), imm)?,
+        (ShiftKind::Ror, 64) => a.ror(reg64(dst), imm)?,
+        (ShiftKind::Ror, 32) => a.ror(reg32(dst), imm)?,
+        (ShiftKind::Ror, 16) => a.ror(reg16(dst), imm)?,
+        (ShiftKind::Ror, 8) => a.ror(reg8(dst), imm)?,
+        _ => unreachable!("unsupported rotate bit width"),
+    }
+    Ok(())
+}
+
+fn emit_setcc(a: &mut CodeAssembler, cond: CmpCond, signed: bool, dst: PReg) -> Result<()> {
+    let d8 = reg8(dst);
+    match (cond, signed) {
+        (CmpCond::Eq, _) => a.sete(d8)?,
+        (CmpCond::Ne, _) => a.setne(d8)?,
+        (CmpCond::Lt, true) => a.setl(d8)?,
+        (CmpCond::Le, true) => a.setle(d8)?,
+        (CmpCond::Gt, true) => a.setg(d8)?,
+        (CmpCond::Ge, true) => a.setge(d8)?,
+        (CmpCond::Lt, false) => a.setb(d8)?,
+        (CmpCond::Le, false) => a.setbe(d8)?,
+        (CmpCond::Gt, false) => a.seta(d8)?,
+        (CmpCond::Ge, false) => a.setae(d8)?,
+    }
+    a.movzx(reg64(dst), d8)?;
+    Ok(())
+}

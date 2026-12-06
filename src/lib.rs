@@ -12,9 +12,12 @@ extern crate rustc_target;
 #[allow(unused_extern_crates)]
 extern crate rustc_driver;
 
+mod egraph;
 mod emit;
 mod error;
+mod ir;
 mod lower;
+mod regalloc;
 
 use std::any::Any;
 use std::path::{Path, PathBuf};

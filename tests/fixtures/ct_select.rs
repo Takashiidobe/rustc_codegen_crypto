@@ -63,40 +63,14 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
-// ASM-NEXT:      push rbp
-// ASM-NEXT:      mov rbp, rsp
-// ASM-NEXT:      sub rsp, 0x50
-// ASM-NEXT:      mov rax, rdi
-// ASM-NEXT:      movzx rax, al
-// ASM-NEXT:      mov qword ptr [rbp-0x10], rax
+// ASM-NEXT:      movzx rdi, dil
+// ASM-NEXT:      neg rdi
+// ASM-NEXT:      mov r9, rdi
+// ASM-NEXT:      not r9
+// ASM-NEXT:      and rdx, r9
+// ASM-NEXT:      and rsi, rdi
 // ASM-NEXT:      mov rax, rsi
-// ASM-NEXT:      mov qword ptr [rbp-0x18], rax
-// ASM-NEXT:      mov rax, rdx
-// ASM-NEXT:      mov qword ptr [rbp-0x20], rax
-// ASM-NEXT:      mov rax, qword ptr [rbp-0x10]
-// ASM-NEXT:      mov qword ptr [rbp-0x30], rax
-// ASM-NEXT:      mov rax, 0
-// ASM-NEXT:      mov rcx, qword ptr [rbp-0x30]
-// ASM-NEXT:      sub rax, rcx
-// ASM-NEXT:      mov qword ptr [rbp-0x28], rax
-// ASM-NEXT:      mov rax, qword ptr [rbp-0x18]
-// ASM-NEXT:      mov rcx, qword ptr [rbp-0x28]
-// ASM-NEXT:      and rax, rcx
-// ASM-NEXT:      mov qword ptr [rbp-0x38], rax
-// ASM-NEXT:      mov rax, qword ptr [rbp-0x28]
-// ASM-NEXT:      not rax
-// ASM-NEXT:      mov qword ptr [rbp-0x48], rax
-// ASM-NEXT:      mov rax, qword ptr [rbp-0x20]
-// ASM-NEXT:      mov rcx, qword ptr [rbp-0x48]
-// ASM-NEXT:      and rax, rcx
-// ASM-NEXT:      mov qword ptr [rbp-0x40], rax
-// ASM-NEXT:      mov rax, qword ptr [rbp-0x38]
-// ASM-NEXT:      mov rcx, qword ptr [rbp-0x40]
-// ASM-NEXT:      or rax, rcx
-// ASM-NEXT:      mov qword ptr [rbp-8], rax
-// ASM-NEXT:      mov rax, qword ptr [rbp-8]
-// ASM-NEXT:      mov rsp, rbp
-// ASM-NEXT:      pop rbp
+// ASM-NEXT:      or rax, rdx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
