@@ -6,7 +6,24 @@ use egg::{
 };
 
 use crate::error::Result;
-use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, VReg};
+use crate::ir::{self, BasicBlock, CmpCond, FuncIr, IntKind, Op, Terminator, VReg};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExtVReg(pub u32);
+
+impl std::fmt::Display for ExtVReg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ext{}", self.0)
+    }
+}
+
+impl std::str::FromStr for ExtVReg {
+    type Err = std::num::ParseIntError;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let rest = s.strip_prefix("ext").unwrap_or(s);
+        Ok(Self(rest.parse()?))
+    }
+}
 
 define_language! {
     pub enum CryptoLang {
@@ -72,6 +89,7 @@ define_language! {
         "load" = Load([Id; 4]),
         "store" = Store([Id; 5]),
         "seq" = Seq([Id; 2]),
+        Ext(ExtVReg),
         // 128-bit SIMD
         "varg" = VArg(Id),
         "vconst" = VConst(Id),
@@ -696,6 +714,7 @@ impl CostFunction<CryptoLang> for CryptoCost {
     {
         let op_cost = match enode {
             CryptoLang::Mul(_) | CryptoLang::Mul32(_) => 4,
+            CryptoLang::Ext(_) | CryptoLang::Seq(_) | CryptoLang::Mem0 => 0,
             CryptoLang::LeaScale32_3(_)
             | CryptoLang::LeaScale32_5(_)
             | CryptoLang::LeaScale32_9(_)
@@ -726,11 +745,32 @@ fn unpack_kind(v: u64) -> IntKind {
 
 pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     if !func.is_single_block() {
-        return Ok(());
+        let mut ext_kinds = vec![None; func.next_vreg as usize];
+        for bb in &func.blocks {
+            for &(v, k) in &bb.params {
+                ext_kinds[v.0 as usize] = Some(k);
+            }
+            for inst in &bb.insts {
+                ext_kinds[inst.dst.0 as usize] = Some(inst.kind);
+            }
+        }
+        for bi in 0..func.blocks.len() {
+            let mut bb = std::mem::replace(
+                &mut func.blocks[bi],
+                BasicBlock {
+                    params: Vec::new(),
+                    insts: Vec::new(),
+                    term: Terminator::Return { ret: None, ret2: None },
+                },
+            );
+            optimize_block_with_egg(&mut bb, &mut func.next_vreg, &ext_kinds)?;
+            func.blocks[bi] = bb;
+        }
+        return ir::optimize(func);
     }
     let bb = &mut func.blocks[0];
     let (ret, ret2) = match bb.term {
-        crate::ir::Terminator::Return { ret, ret2 } => (ret, ret2),
+        Terminator::Return { ret, ret2 } => (ret, ret2),
         _ => return Ok(()),
     };
     if ret2.is_some() || bb.insts.iter().any(|i| i.dst2.is_some()) {
@@ -750,7 +790,122 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let mut vconsts: Vec<[u64; 2]> = Vec::new();
     let mut mem_id = egraph.add(CryptoLang::Mem0);
 
+    add_insts_to_egraph(&bb.insts, &mut egraph, &mut vreg_to_id, &mut vconsts, &mut mem_id)?;
+
+    let root = match (ret, has_mem) {
+        (Some(ret), false) => vreg_to_id[ret.0 as usize],
+        (Some(ret), true) => {
+            let r = vreg_to_id[ret.0 as usize];
+            egraph.add(CryptoLang::Seq([mem_id, r]))
+        }
+        (None, true) => mem_id,
+        (None, false) => unreachable!(),
+    };
+    let runner = Runner::default()
+        .with_egraph(egraph)
+        .with_iter_limit(10)
+        .with_node_limit(4_000)
+        .run(&rules());
+
+    let extractor = Extractor::new(&runner.egraph, CryptoCost);
+    let (_, best) = extractor.find_best(root);
+
+    *func = rebuild_ir(&best, ret.is_some(), &vconsts)?;
+    ir::optimize(func)
+}
+
+fn optimize_block_with_egg(
+    bb: &mut BasicBlock,
+    next_vreg: &mut u32,
+    _ext_kinds: &[Option<IntKind>],
+) -> Result<()> {
+    if bb.insts.is_empty() || bb.insts.iter().any(|i| i.dst2.is_some()) {
+        return Ok(());
+    }
+    let mut live_outs = Vec::new();
+    bb.term.visit_uses(|v| {
+        if !live_outs.contains(&v) {
+            live_outs.push(v);
+        }
+    });
+    let has_mem = bb
+        .insts
+        .iter()
+        .any(|i| matches!(i.op, Op::Load { .. } | Op::Store { .. } | Op::VLoad { .. } | Op::VStore { .. }));
+    if live_outs.is_empty() && !has_mem {
+        bb.insts.clear();
+        return Ok(());
+    }
+
+    let mut defined_here = vec![false; *next_vreg as usize];
     for inst in &bb.insts {
+        defined_here[inst.dst.0 as usize] = true;
+    }
+
+    let mut egraph = EGraph::<CryptoLang, ConstFold>::default();
+    let mut vreg_to_id = vec![Id::from(0); *next_vreg as usize];
+    for (v, &def) in defined_here.iter().enumerate() {
+        if !def {
+            vreg_to_id[v] = egraph.add(CryptoLang::Ext(ExtVReg(v as u32)));
+        }
+    }
+    let mut vconsts: Vec<[u64; 2]> = Vec::new();
+    let mut mem_id = egraph.add(CryptoLang::Mem0);
+
+    add_insts_to_egraph(&bb.insts, &mut egraph, &mut vreg_to_id, &mut vconsts, &mut mem_id)?;
+
+    let mut out_ids = Vec::with_capacity(live_outs.len() + usize::from(has_mem));
+    if has_mem {
+        out_ids.push(mem_id);
+    }
+    for &v in &live_outs {
+        out_ids.push(vreg_to_id[v.0 as usize]);
+    }
+    let root = if out_ids.len() == 1 {
+        out_ids[0]
+    } else {
+        let mut acc = out_ids[0];
+        for &id in &out_ids[1..] {
+            acc = egraph.add(CryptoLang::Seq([acc, id]));
+        }
+        acc
+    };
+
+    let runner = Runner::default()
+        .with_egraph(egraph)
+        .with_iter_limit(10)
+        .with_node_limit(4_000)
+        .run(&rules());
+    let extractor = Extractor::new(&runner.egraph, CryptoCost);
+    let (_, best) = extractor.find_best(root);
+
+    let mut new_ir = FuncIr {
+        blocks: vec![BasicBlock { params: vec![], insts: vec![], term: bb.term.clone() }],
+        next_vreg: *next_vreg,
+    };
+    let new_outs = rebuild_into(&best, &mut new_ir, &vconsts, out_ids.len())?;
+    *next_vreg = new_ir.next_vreg;
+    bb.insts = std::mem::take(&mut new_ir.blocks[0].insts);
+
+    let mut remap: Vec<VReg> = (0..*next_vreg).map(VReg).collect();
+    let offset = usize::from(has_mem);
+    for (i, &old_v) in live_outs.iter().enumerate() {
+        if let Some(new_v) = new_outs[offset + i] {
+            remap[old_v.0 as usize] = new_v;
+        }
+    }
+    bb.term.remap(&remap);
+    Ok(())
+}
+
+fn add_insts_to_egraph(
+    insts: &[crate::ir::Inst],
+    egraph: &mut EGraph<CryptoLang, ConstFold>,
+    vreg_to_id: &mut [Id],
+    vconsts: &mut Vec<[u64; 2]>,
+    mem_id: &mut Id,
+) -> Result<()> {
+    for inst in insts {
         let id = match inst.op {
             Op::Arg { reg_idx } => egraph.add(CryptoLang::Arg(reg_idx)),
             Op::Const(c) => egraph.add(CryptoLang::Num(c)),
@@ -803,15 +958,15 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                 let b = vreg_to_id[base.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
                 let k = egraph.add(CryptoLang::Num(pack_kind(kind)));
-                egraph.add(CryptoLang::Load([mem_id, b, off, k]))
+                egraph.add(CryptoLang::Load([*mem_id, b, off, k]))
             }
             Op::Store { base, offset, val, kind } => {
                 let b = vreg_to_id[base.0 as usize];
                 let v = vreg_to_id[val.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
                 let k = egraph.add(CryptoLang::Num(pack_kind(kind)));
-                mem_id = egraph.add(CryptoLang::Store([mem_id, b, v, off, k]));
-                mem_id
+                *mem_id = egraph.add(CryptoLang::Store([*mem_id, b, v, off, k]));
+                *mem_id
             }
             Op::Add128 { .. } | Op::Sub128 { .. } | Op::MulWide64(_, _) => unreachable!(),
             Op::VArg { reg_idx } => {
@@ -920,21 +1075,21 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                 let b = vreg_to_id[base.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
                 match inst.kind.bits {
-                    512 => egraph.add(CryptoLang::V512Load([mem_id, b, off])),
-                    256 => egraph.add(CryptoLang::V256Load([mem_id, b, off])),
-                    _ => egraph.add(CryptoLang::VLoad([mem_id, b, off])),
+                    512 => egraph.add(CryptoLang::V512Load([*mem_id, b, off])),
+                    256 => egraph.add(CryptoLang::V256Load([*mem_id, b, off])),
+                    _ => egraph.add(CryptoLang::VLoad([*mem_id, b, off])),
                 }
             }
             Op::VStore { base, offset, val } => {
                 let b = vreg_to_id[base.0 as usize];
                 let v = vreg_to_id[val.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
-                mem_id = match inst.kind.bits {
-                    512 => egraph.add(CryptoLang::V512Store([mem_id, b, v, off])),
-                    256 => egraph.add(CryptoLang::V256Store([mem_id, b, v, off])),
-                    _ => egraph.add(CryptoLang::VStore([mem_id, b, v, off])),
+                *mem_id = match inst.kind.bits {
+                    512 => egraph.add(CryptoLang::V512Store([*mem_id, b, v, off])),
+                    256 => egraph.add(CryptoLang::V256Store([*mem_id, b, v, off])),
+                    _ => egraph.add(CryptoLang::VStore([*mem_id, b, v, off])),
                 };
-                mem_id
+                *mem_id
             }
             Op::Add(a, b) => {
                 let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
@@ -1042,34 +1197,27 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
         };
         vreg_to_id[inst.dst.0 as usize] = id;
     }
-
-    let root = match (ret, has_mem) {
-        (Some(ret), false) => vreg_to_id[ret.0 as usize],
-        (Some(ret), true) => {
-            let r = vreg_to_id[ret.0 as usize];
-            egraph.add(CryptoLang::Seq([mem_id, r]))
-        }
-        (None, true) => mem_id,
-        (None, false) => unreachable!(),
-    };
-    let runner = Runner::default()
-        .with_egraph(egraph)
-        .with_iter_limit(10)
-        .with_node_limit(4_000)
-        .run(&rules());
-
-    let extractor = Extractor::new(&runner.egraph, CryptoCost);
-    let (_, best) = extractor.find_best(root);
-
-    *func = rebuild_ir(&best, ret.is_some(), &vconsts)?;
-    ir::optimize(func)
+    Ok(())
 }
 
 fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -> Result<FuncIr> {
     let mut out = FuncIr::new();
+    let outs = rebuild_into(expr, &mut out, vconsts, usize::from(has_ret))?;
+    let ret = if has_ret { outs.last().copied().flatten() } else { None };
+    out.blocks[0].term = Terminator::Return { ret, ret2: None };
+    Ok(out)
+}
+
+fn rebuild_into(
+    expr: &RecExpr<CryptoLang>,
+    out: &mut FuncIr,
+    vconsts: &[[u64; 2]],
+    out_count: usize,
+) -> Result<Vec<Option<VReg>>> {
     let mut node_to_vreg: Vec<Option<VReg>> = Vec::with_capacity(expr.as_ref().len());
     let mut consts: Vec<Option<u64>> = Vec::with_capacity(expr.as_ref().len());
     let mut cse: HashMap<CryptoLang, VReg> = HashMap::new();
+    let mut seq_outs: Vec<Option<VReg>> = Vec::new();
 
     // Emit all `Arg` definitions at the function entry so `regalloc2` knows
     // incoming ABI registers are live from instruction 0.
@@ -1120,9 +1268,13 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
         varg_vregs.insert((reg_idx, bits), v);
     }
 
-    let mut ret_vreg: Option<VReg> = None;
     for node in expr.as_ref() {
         match *node {
+            CryptoLang::Ext(ExtVReg(v)) => {
+                node_to_vreg.push(Some(VReg(v)));
+                consts.push(None);
+                continue;
+            }
             CryptoLang::Arg(reg_idx) => {
                 node_to_vreg.push(Some(arg_vregs[&reg_idx]));
                 consts.push(None);
@@ -1151,8 +1303,11 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
                 consts.push(None);
                 continue;
             }
-            CryptoLang::Seq([_, r]) => {
-                ret_vreg = node_to_vreg[usize::from(r)];
+            CryptoLang::Seq([l, r]) => {
+                if seq_outs.is_empty() {
+                    seq_outs.push(node_to_vreg[usize::from(l)]);
+                }
+                seq_outs.push(node_to_vreg[usize::from(r)]);
                 node_to_vreg.push(None);
                 consts.push(None);
                 continue;
@@ -1177,6 +1332,7 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
             | CryptoLang::V256Arg(_)
             | CryptoLang::V512Arg(_)
             | CryptoLang::Mem0
+            | CryptoLang::Ext(_)
             | CryptoLang::Seq(_) => unreachable!(),
             CryptoLang::VConst(id) => Op::VConst(vconsts[consts[usize::from(id)].unwrap() as usize]),
             CryptoLang::VAdd32([a, b])
@@ -1303,11 +1459,9 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
         consts.push(if let CryptoLang::Num(c) = *node { Some(c) } else { None });
     }
 
-    let ret = if has_ret {
-        ret_vreg.or_else(|| node_to_vreg.last().copied().flatten())
+    if seq_outs.is_empty() && out_count > 0 {
+        Ok(vec![node_to_vreg.last().copied().flatten()])
     } else {
-        None
-    };
-    out.blocks[0].term = crate::ir::Terminator::Return { ret, ret2: None };
-    Ok(out)
+        Ok(seq_outs)
+    }
 }
