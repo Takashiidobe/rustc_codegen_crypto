@@ -1,0 +1,28 @@
+[package]
+name = "rustc_codegen_crypto"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "encoder", "block_encoder", "code_asm", "intel"] }
+object = { version = "0.41.0", default-features = false, features = ["std", "write"] }
+
+[[test]]
+name = "filecheck"
+harness = false
+
+[[test]]
+name = "differential"
+harness = false
+
+[dev-dependencies]
+libtest-mimic = "0.8.2"
+tempfile = "3.27.0"
+
+[package.metadata.rust-analyzer]
+rustc_private = true
