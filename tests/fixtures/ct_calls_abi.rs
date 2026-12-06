@@ -76,6 +76,22 @@ fn main() {
     println!("quad={:#x} {:#x} {:#x} {:#x}", q.a, q.b, q.c, q.d);
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut input = (0xfedc_ba98_7654_3210, 0x0123_4567_89ab_cdef);
+    secret(&mut input);
+    observe(&mut fixture::call_mix8(input.0, input.1));
+    observe(&mut fixture::make_quad(input.0, input.1));
+    let x = unsafe { std::mem::transmute::<[u64; 2], std::arch::x86_64::__m128i>([input.0, input.1]) };
+    let y = unsafe { std::mem::transmute::<[u64; 2], std::arch::x86_64::__m128i>([input.1, input.0]) };
+    observe(&mut unsafe { fixture::call_vec10(x, y) });
+}
+
 // CT-LABEL: {{.*}}call_vec10:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|div|idiv|vpgather)[[:space:]]}}
 // CT: call

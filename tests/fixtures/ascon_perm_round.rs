@@ -43,6 +43,19 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = [0x0123_4567_89ab_cdef, u64::MAX, 2, 3, 4];
+    secret(&mut state);
+    fixture::ascon_round(&mut state, 0xf0);
+    observe(&mut state);
+}
+
 // CT-LABEL: {{.*}}ascon_round:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: ror

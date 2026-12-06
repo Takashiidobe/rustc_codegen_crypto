@@ -32,6 +32,18 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut input = (u8::MAX, -9, 0, u64::MAX);
+    secret(&mut input);
+    observe(&mut fixture::scalar_opt_demo(input.0, input.1, input.2, input.3));
+}
+
 // CT-LABEL: {{.*}}scalar_opt_demo:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: ret

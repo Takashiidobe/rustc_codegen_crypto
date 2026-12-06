@@ -53,6 +53,23 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = unsafe {
+        std::mem::transmute::<[[u32; 8]; 4], [std::arch::x86_64::__m256i; 4]>(
+            std::array::from_fn(|word| std::array::from_fn(|lane| (word * 8 + lane) as u32)),
+        )
+    };
+    secret(&mut state);
+    unsafe { fixture::chacha20_qr_x8(&mut state) };
+    observe(&mut state);
+}
+
 // CT-LABEL: {{.*}}chacha20_qr_x8:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
 // CT: vpaddd ymm

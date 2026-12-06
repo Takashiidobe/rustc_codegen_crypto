@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/timecop.rs"]
+mod timecop;
 
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -75,14 +77,24 @@ fn differential(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
 fn main() {
     let args = Arguments::from_args();
     let backend: PathBuf = support::backend();
-    let trials = support::fixtures()
-        .into_iter()
-        .map(|fixture| {
-            let backend = backend.clone();
-            let ignored = !fixture.has_driver();
-            Trial::test(fixture.name.clone(), move || differential(&fixture, &backend))
-                .with_ignored_flag(ignored)
-        })
-        .collect();
+    let mut trials = vec![Trial::test("timecop::secret_index_control", timecop::check_control)];
+    for fixture in support::fixtures() {
+        let name = fixture.name.clone();
+        let has_timecop = fixture.has_timecop_driver();
+        let has_driver = fixture.has_driver();
+        let backend = backend.clone();
+        trials.push(
+            Trial::test(name, move || {
+                if has_timecop {
+                    timecop::check_fixture(&fixture, &backend)?;
+                }
+                if has_driver {
+                    differential(&fixture, &backend)?;
+                }
+                Ok(())
+            })
+            .with_ignored_flag(!has_driver && !has_timecop),
+        );
+    }
     libtest_mimic::run(&args, trials).exit();
 }

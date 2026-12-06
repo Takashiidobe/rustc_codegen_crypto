@@ -9,13 +9,14 @@ use std::sync::OnceLock;
 pub const MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 pub const CRATE_NAME: &str = "fixture";
 pub const DRIVER_CFG: &str = "ct_driver";
+pub const TIMECOP_CFG: &str = "ct_timecop";
 
 pub const RUSTC_FLAGS: &[&str] = &[
     "--edition=2024",
     "-Copt-level=3",
     "-Ccodegen-units=1",
     "-Zcross-crate-inline-threshold=never",
-    "--check-cfg=cfg(ct_driver)",
+    "--check-cfg=cfg(ct_driver,ct_timecop)",
 ];
 
 pub struct Fixture {
@@ -30,6 +31,10 @@ impl Fixture {
 
     pub fn has_driver(&self) -> bool {
         self.source().contains(&format!("#[cfg({DRIVER_CFG})]"))
+    }
+
+    pub fn has_timecop_driver(&self) -> bool {
+        self.source().contains(&format!("#[cfg({TIMECOP_CFG})]"))
     }
 
     pub fn rustc(&self, out: &Path) -> Command {
@@ -65,16 +70,20 @@ impl Fixture {
         run(&mut cmd).map(drop)
     }
 
-    /// Links the fixture's `#[cfg(ct_driver)] fn main` against the rlib in `out`.
+    pub fn driver(&self, out: &Path, cfg: &str) -> Command {
+        let mut cmd = self.rustc(out);
+        let rlib = out.join(format!("lib{CRATE_NAME}.rlib"));
+        cmd.args(["--crate-type=bin", "--cfg", cfg, "-Adead_code", "--extern"])
+            .arg(format!("{CRATE_NAME}={}", rlib.display()));
+        cmd
+    }
+
     pub fn compile_driver(&self, out: &Path) -> Result<PathBuf, String> {
         let driver = out.join("driver");
         std::fs::create_dir_all(&driver).map_err(|e| e.to_string())?;
-        let rlib = out.join(format!("lib{CRATE_NAME}.rlib"));
-        run(self
-            .rustc(&driver)
-            .args(["--crate-type=bin", "--cfg", DRIVER_CFG, "-Adead_code", "--extern"])
-            .arg(format!("{CRATE_NAME}={}", rlib.display())))?;
-        Ok(driver.join(CRATE_NAME))
+        let exe = driver.join(CRATE_NAME);
+        run(self.driver(out, DRIVER_CFG).arg("-o").arg(&exe))?;
+        Ok(exe)
     }
 }
 

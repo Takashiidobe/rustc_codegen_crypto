@@ -31,6 +31,19 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = [0x0123_4567, u32::MAX, 2, 3, 4, 5];
+    secret(&mut state);
+    let [a, b, c, e, f, g] = state;
+    observe(&mut fixture::sha256_step(a, b, c, e, f, g));
+}
+
 // CT-LABEL: {{.*}}sha256_step:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: {{rol|ror}}

@@ -16,6 +16,21 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    for mut choice in [false, true] {
+        let mut values = (0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210);
+        secret(&mut choice);
+        secret(&mut values);
+        observe(&mut fixture::ct_select(choice, values.0, values.1));
+    }
+}
+
 // CT-LABEL: {{.*}}ct_select:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|set[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: ret

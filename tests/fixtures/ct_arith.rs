@@ -25,6 +25,18 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut input = (0x0123_4567_89ab_cdef, u64::MAX, 17);
+    secret(&mut input);
+    observe(&mut fixture::ct_mask_and_fold(input.0, input.1, input.2));
+}
+
 // CT-LABEL: {{.*}}ct_mask_and_fold:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: ret

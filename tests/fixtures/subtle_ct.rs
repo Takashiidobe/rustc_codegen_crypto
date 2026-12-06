@@ -39,6 +39,23 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    for mut pair in [(0, 0), (u64::MAX, 0), (1, u64::MAX)] {
+        secret(&mut pair);
+        let (a, b) = pair;
+        observe(&mut fixture::ct_eq_u64(a, b));
+        observe(&mut fixture::ct_lt_u64(a, b));
+        observe(&mut fixture::ct_min_u64(a, b));
+        observe(&mut fixture::ct_abs_i64(a as i64));
+    }
+}
+
 // CT-LABEL: {{.*}}ct_abs_i64:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: ret

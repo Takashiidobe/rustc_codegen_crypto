@@ -34,6 +34,19 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = [0x0123_4567_89ab_cdef, u64::MAX, 2, 3];
+    secret(&mut state);
+    let [a, b, c, d] = state;
+    observe(&mut fixture::sipround(a, b, c, d));
+}
+
 // CT-LABEL: {{.*}}sipround:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: rol

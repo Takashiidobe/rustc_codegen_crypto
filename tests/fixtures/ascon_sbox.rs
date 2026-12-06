@@ -36,6 +36,19 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = [0x0123_4567_89ab_cdef, u64::MAX, 2, 3, 4];
+    secret(&mut state);
+    let [a, b, c, d, e] = state;
+    observe(&mut fixture::ascon_sbox_diffuse(a, b, c, d, e));
+}
+
 // CT-LABEL: {{.*}}ascon_sbox_diffuse:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: {{rol|ror}}

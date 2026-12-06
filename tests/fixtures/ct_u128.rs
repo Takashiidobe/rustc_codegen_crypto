@@ -38,6 +38,22 @@ fn main() {
     }
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = [u128::MAX, 0];
+    let mut input = (0xfedc_ba98_7654_3210, 0x0123_4567_89ab_cdef);
+    secret(&mut state);
+    secret(&mut input);
+    observe(&mut fixture::widen_mac_44(state[0], input.0, input.1));
+    fixture::sub_u128_mem(&mut state, u128::from(input.0));
+    observe(&mut state);
+}
+
 // CT-LABEL: {{.*}}sub_u128_mem:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
 // CT: sbb

@@ -1,99 +1,13 @@
 # rustc_codegen_crypto
 
-A rustc backend for x86_64 that lowers MIR to machine code without adding
-branches, conditional moves, or variable-time instructions. Use it to compile
-constant-time crypto code so it stays constant time once compiled.
+A rustc backend for constant-time cryptographic kernels on x86-64 Linux. It
+lowers optimized rustc MIR to native code and emits an rlib and optional Intel
+assembly.
 
-## How it differs from rustc
+## Compile a crate
 
-Constant-time Rust code often selects between values with a mask instead of an
-`if`:
-
-```rust
-pub fn ct_select(choice: bool, a: u64, b: u64) -> u64 {
-    let mask = (choice as u64).wrapping_neg();
-    (a & mask) | (b & !mask)
-}
-```
-
-Stock rustc recognizes the idiom and compiles it to a conditional select:
-
-```asm
-mov   rax, rsi
-test  edi, edi
-cmove rax, rdx
-ret
-```
-
-This backend optimizes and lowers the MIR using only constant-time instructions,
-so the mask arithmetic survives:
-
-```asm
-movzx rdi, dil
-mov rax, rdi
-neg rax                         ; mask = -choice
-and rsi, rax                    ; a & mask
-not rax                         ; !mask
-and rdx, rax                    ; b & !mask
-mov rax, rsi
-or  rax, rdx                    ; (a & mask) | (b & !mask)
-ret
-```
-
-## Optimization pipeline (`egg` + `regalloc2`)
-
-Rather than relying on a general-purpose optimizer like LLVM (which aggressively
-rewrites mask idioms into `cmov` or branches), this backend uses a small SSA IR
-(`src/ir.rs`) optimized with [`egg`](https://docs.rs/egg) e-graph equality
-saturation (`src/egraph.rs`) followed by [`regalloc2`](https://docs.rs/regalloc2)
-register allocation (`src/regalloc.rs`).
-
-Because `CryptoLang` and its rewrite rules only contain constant-time-safe
-operations (`+`, `-`, `*`, bitwise ops, shifts, rotates, comparisons), the
-optimizer cannot introduce branches, conditional moves, or division. For
-example, `src/egraph.rs` folds `0 - x` into `neg` and recognizes variable-shift
-rotates:
-
-```rust
-rewrite!("zero-sub"; "(- 0 ?x)" => "(neg ?x)"),
-rewrite!("xor-cancel"; "(^ (^ ?a ?b) ?b)" => "?a"),
-rewrite!("rol64-var"; "(| (shl64 ?x (& ?s 63)) (shr64 ?x (& (- 64 ?s) 63)))" => "(rol64 ?x ?s)"),
-```
-
-When a function needs something the backend can't lower, it fails to compile and
-points at the source. Branches, division, and unsupported types all fail this
-way for now:
-
-```
-error: rustc_codegen_crypto: unsupported terminator `SwitchInt`: control flow is not lowered yet
- --> branchy.rs:1:60
-  |
-1 | pub fn ct_select(choice: bool, a: u64, b: u64) -> u64 { if choice { a } else { b } }
-  |                                                            ^^^^^^
-```
-
-## Scope
-
-The backend currently compiles:
-
-- rlibs for x86_64 Linux
-- straight-line functions (one basic block)
-- `bool` and integer types up to 64 bits, passed and returned in registers
-- `+`, `-`, `*`, `&`, `|`, `^`, `!`, shifts, comparisons, and integer casts
-
-It rejects everything else, including executables, statics, calls, loops,
-division, and incremental builds.
-
-## Requirements
-
-- the nightly toolchain pinned in `rust-toolchain.toml`, with `rustc-dev`;
-  rustup installs it on first build
-- LLVM's `FileCheck` on `PATH`, or set `FILECHECK` to its path
-- GNU `as`
-
-## Compile a crate with the backend
-
-Build the backend, then pass it to rustc:
+Build with the nightly toolchain pinned in `rust-toolchain.toml`. Then pass the
+backend to rustc:
 
 ```sh
 cargo build
@@ -103,63 +17,70 @@ rustc --crate-type=rlib -Copt-level=3 \
     --emit=link,asm src/lib.rs
 ```
 
-Pass `-Zcross-crate-inline-threshold=never`. Without it, rustc lets downstream
-crates inline small functions, and those crates compile their own copies with
-LLVM instead of linking yours.
+Use `-Zcross-crate-inline-threshold=never` to keep downstream crates from
+inlining and recompiling the kernels with their own backend. Add
+`-Cllvm-args=dump-mir=path` to save the MIR that this backend compiled.
 
-Backend options go through `-Cllvm-args`:
+## Supported code
 
-- `dump-mir=<path>`: write the MIR of every function the backend compiled to
-  `<path>`. Default: off.
+- Integer and boolean arithmetic, shifts, rotates, comparisons, and casts.
+- `u128` operations lowered to pairs of 64-bit registers, including addition,
+  subtraction, and widening multiplication.
+- Fixed-offset loads and stores, constant array indices, aggregate returns
+  through registers or a return pointer, and direct calls within a codegen
+  unit.
+- Straight-line kernels and supported loops with public branch conditions.
+- Selected 128-bit SIMD, AVX2, and AVX-512 integer intrinsics. The backend uses a
+  read-only constant pool for vector masks and broadcasts.
+- BMI1 `andn` and BMI2 `rorx` and `mulx` when the corresponding features are
+  enabled. Use `-Ctarget-feature=+bmi1,+bmi2` to enable both explicitly.
+
+The backend uses [egg](https://docs.rs/egg) for equality saturation and
+[regalloc2](https://docs.rs/regalloc2) for register allocation. It lowers
+mask-based selects with arithmetic and bitwise instructions. The machine-code
+audit rejects conditional moves and indexed memory operands. Unsupported MIR,
+including secret-dependent branches and division, produces a compiler error.
+Statically allocated Rust items, executable crate types, and incremental builds
+are outside the supported scope.
 
 ## Run the tests
 
+Install LLVM's `FileCheck`, GNU `as`, a C compiler, and Valgrind with its
+development headers. Use `FILECHECK`, `CC`, or `VALGRIND` to override tool paths.
+If Memcheck reports a missing dynamic-linker redirection at startup, install
+your distribution's matching glibc debug symbols.
+
 ```sh
 cargo test
+cargo test -- ct_select
 ```
 
-This runs two suites over every file in `tests/fixtures/`:
+- `filecheck` checks the emitted MIR and assembly and reassembles the output
+  with GNU `as`.
+- `differential` compares the backend's linked fixture output with stock rustc.
+  It also runs fixture leakage checks under Valgrind Memcheck. Those checks mark
+  inputs as secret and detect secret-dependent branches or memory addresses on
+  executed paths. A deliberately secret-indexed control checks that Memcheck
+  reports the leak.
+- The AVX-512 fixture runs through FileCheck and the native differential test.
+  Memcheck on AMD64 supports instructions through AVX2.
 
-- `filecheck` compiles the fixture with the backend and checks its MIR and
-  assembly against the `MIR`, `ASM`, and `CT` lines in the file.
-- `differential` builds the fixture's driver twice, once against this backend
-  and once against stock rustc, and fails if their output differs.
+## Add or update a fixture
 
-Run one fixture with `cargo test -- ct_select`.
+Add the Rust functions to `tests/fixtures/`. Put an optional differential
+driver in `#[cfg(ct_driver)] fn main()` and call the compiled functions through
+`fixture::`. For Memcheck coverage, add a `#[cfg(ct_timecop)] fn main()` using
+`tests/support/timecop/annotations.rs`. Call `secret` on the data before passing
+it to the kernel. Call `observe` on the result or mutated state to mark it public
+after the call.
 
-## Add a fixture
-
-A fixture is one `.rs` file. Put the functions under test at the top level, and
-put a driver that prints their results in `#[cfg(ct_driver)] fn main()`. Call
-the functions through `fixture::`, so the driver runs this backend's code:
-
-```rust
-#[cfg(ct_driver)]
-fn main() {
-    for a in [0, 1, u64::MAX] {
-        println!("{a:#x} -> {:#x}", fixture::my_fn(a));
-    }
-}
-```
-
-The driver is optional; without it the differential test is skipped.
-
-Add any hand-written checks, such as `CT-NOT` lines that forbid branches, then
-generate the rest:
+Add hand-written `CT` checks for instruction restrictions, then regenerate the
+snapshot blocks:
 
 ```sh
 tools/update_filecheck.py tests/fixtures/my_fn.rs
+tools/update_filecheck.py --check
 ```
 
-## Update checks
-
-After changing the backend, regenerate the checks in place:
-
-```sh
-tools/update_filecheck.py            # all fixtures
-tools/update_filecheck.py --check    # print a diff and exit 1 if out of date
-```
-
-The updater rewrites the `FILECHECK-BEGIN`/`FILECHECK-END` blocks and leaves
-hand-written checks alone. The `RUSTC-ASM` block shows stock rustc's assembly
-for comparison and is never checked.
+The updater preserves hand-written checks. Stock rustc assembly and the
+`llvm-mca` summaries are advisory fixture output.

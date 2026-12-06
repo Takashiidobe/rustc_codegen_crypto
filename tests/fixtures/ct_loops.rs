@@ -91,6 +91,23 @@ fn main() {
     println!("{:#x} {:#x} {:#x} {:#x}", st[0], st[5], st[10], st[15]);
 }
 
+#[cfg(ct_timecop)]
+#[path = "../support/timecop/annotations.rs"]
+mod timecop;
+
+#[cfg(ct_timecop)]
+fn main() {
+    use timecop::{observe, secret};
+    let mut state = std::array::from_fn(|word| word as u32);
+    let mut input = 0x1234_5678_9abc_def0;
+    secret(&mut state);
+    secret(&mut input);
+    observe(&mut fixture::sum_while(input));
+    observe(&mut fixture::sum_for(input as u32));
+    fixture::chacha20_20_rounds(&mut state);
+    observe(&mut state);
+}
+
 // CT-LABEL: {{.*}}chacha20_20_rounds:
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
 // CT: jne
