@@ -42,18 +42,47 @@ const XMM12: PReg = PReg::new(26, RegClass::Vector);
 const XMM13: PReg = PReg::new(27, RegClass::Vector);
 const XMM14: PReg = PReg::new(28, RegClass::Vector);
 const XMM15: PReg = PReg::new(29, RegClass::Vector); // dedicated vector scratch
+const XMM16: PReg = PReg::new(30, RegClass::Vector);
+const XMM17: PReg = PReg::new(31, RegClass::Vector);
+const XMM18: PReg = PReg::new(32, RegClass::Vector);
+const XMM19: PReg = PReg::new(33, RegClass::Vector);
+const XMM20: PReg = PReg::new(34, RegClass::Vector);
+const XMM21: PReg = PReg::new(35, RegClass::Vector);
+const XMM22: PReg = PReg::new(36, RegClass::Vector);
+const XMM23: PReg = PReg::new(37, RegClass::Vector);
+const XMM24: PReg = PReg::new(38, RegClass::Vector);
+const XMM25: PReg = PReg::new(39, RegClass::Vector);
+const XMM26: PReg = PReg::new(40, RegClass::Vector);
+const XMM27: PReg = PReg::new(41, RegClass::Vector);
+const XMM28: PReg = PReg::new(42, RegClass::Vector);
+const XMM29: PReg = PReg::new(43, RegClass::Vector);
+const XMM30: PReg = PReg::new(44, RegClass::Vector);
+const XMM31: PReg = PReg::new(45, RegClass::Vector);
 
 const VEC_ARG_PREGS: [PReg; 8] = [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7];
 
-fn machine_env() -> MachineEnv {
+fn is_evex(p: PReg) -> bool {
+    p.hw_enc() >= 30
+}
+
+fn machine_env(has_avx512: bool) -> MachineEnv {
+    let mut vec_regs = PRegSet::from_iter([
+        XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7, XMM8, XMM9, XMM10, XMM11, XMM12, XMM13,
+        XMM14,
+    ]);
+    if has_avx512 {
+        for r in [
+            XMM16, XMM17, XMM18, XMM19, XMM20, XMM21, XMM22, XMM23, XMM24, XMM25, XMM26, XMM27,
+            XMM28, XMM29, XMM30, XMM31,
+        ] {
+            vec_regs.add(r);
+        }
+    }
     MachineEnv {
         preferred_regs_by_class: [
             PRegSet::from_iter([RAX, RCX, RDX, RSI, RDI, R8, R9, R10]),
             PRegSet::empty(),
-            PRegSet::from_iter([
-                XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7, XMM8, XMM9, XMM10, XMM11, XMM12,
-                XMM13, XMM14,
-            ]),
+            vec_regs,
         ],
         non_preferred_regs_by_class: [
             PRegSet::from_iter(CALLEE_SAVED),
@@ -83,6 +112,22 @@ fn xmm(p: PReg) -> AsmRegisterXmm {
         27 => xmm13,
         28 => xmm14,
         29 => xmm15,
+        30 => xmm16,
+        31 => xmm17,
+        32 => xmm18,
+        33 => xmm19,
+        34 => xmm20,
+        35 => xmm21,
+        36 => xmm22,
+        37 => xmm23,
+        38 => xmm24,
+        39 => xmm25,
+        40 => xmm26,
+        41 => xmm27,
+        42 => xmm28,
+        43 => xmm29,
+        44 => xmm30,
+        45 => xmm31,
         _ => unreachable!("invalid XMM PReg"),
     }
 }
@@ -105,6 +150,22 @@ fn ymm(p: PReg) -> AsmRegisterYmm {
         27 => ymm13,
         28 => ymm14,
         29 => ymm15,
+        30 => ymm16,
+        31 => ymm17,
+        32 => ymm18,
+        33 => ymm19,
+        34 => ymm20,
+        35 => ymm21,
+        36 => ymm22,
+        37 => ymm23,
+        38 => ymm24,
+        39 => ymm25,
+        40 => ymm26,
+        41 => ymm27,
+        42 => ymm28,
+        43 => ymm29,
+        44 => ymm30,
+        45 => ymm31,
         _ => unreachable!("invalid YMM PReg"),
     }
 }
@@ -127,6 +188,22 @@ fn zmm(p: PReg) -> AsmRegisterZmm {
         27 => zmm13,
         28 => zmm14,
         29 => zmm15,
+        30 => zmm16,
+        31 => zmm17,
+        32 => zmm18,
+        33 => zmm19,
+        34 => zmm20,
+        35 => zmm21,
+        36 => zmm22,
+        37 => zmm23,
+        38 => zmm24,
+        39 => zmm25,
+        40 => zmm26,
+        41 => zmm27,
+        42 => zmm28,
+        43 => zmm29,
+        44 => zmm30,
+        45 => zmm31,
         _ => unreachable!("invalid ZMM PReg"),
     }
 }
@@ -695,7 +772,16 @@ fn legal_bin(
 
 pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
     let mfunc = legalize(func);
-    let env = machine_env();
+    let max_vec_bits = mfunc
+        .insts
+        .iter()
+        .rev()
+        .find_map(|i| match i.op {
+            MOp::Ret { max_vec_bits } => Some(max_vec_bits),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let env = machine_env(max_vec_bits == 512);
     let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
 
     let mut used_callee_saved = Vec::new();
@@ -766,9 +852,12 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let src = allocs[1].as_reg().unwrap();
                 if dst != src {
                     if dst.class() == RegClass::Vector {
+                        let evex = is_evex(dst) || is_evex(src);
                         match max_vec_bits {
                             512 => a.vmovdqa32(zmm(dst), zmm(src))?,
+                            256 if evex => a.vmovdqa32(ymm(dst), ymm(src))?,
                             256 => a.vmovdqa(ymm(dst), ymm(src))?,
+                            _ if evex => a.vmovdqa32(xmm(dst), xmm(src))?,
                             _ => a.vmovdqa(xmm(dst), xmm(src))?,
                         }
                     } else {
@@ -892,33 +981,45 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
             }
             MOp::VXor { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                let evex = is_evex(d) || is_evex(l) || is_evex(r);
                 match bits {
                     512 => a.vpxord(zmm(d), zmm(l), zmm(r))?,
+                    256 if evex => a.vpxord(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpxor(ymm(d), ymm(l), ymm(r))?,
+                    _ if evex => a.vpxord(xmm(d), xmm(l), xmm(r))?,
                     _ => a.vpxor(xmm(d), xmm(l), xmm(r))?,
                 }
             }
             MOp::VAnd { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                let evex = is_evex(d) || is_evex(l) || is_evex(r);
                 match bits {
                     512 => a.vpandd(zmm(d), zmm(l), zmm(r))?,
+                    256 if evex => a.vpandd(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpand(ymm(d), ymm(l), ymm(r))?,
+                    _ if evex => a.vpandd(xmm(d), xmm(l), xmm(r))?,
                     _ => a.vpand(xmm(d), xmm(l), xmm(r))?,
                 }
             }
             MOp::VAndNot { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                let evex = is_evex(d) || is_evex(l) || is_evex(r);
                 match bits {
                     512 => a.vpandnd(zmm(d), zmm(l), zmm(r))?,
+                    256 if evex => a.vpandnd(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpandn(ymm(d), ymm(l), ymm(r))?,
+                    _ if evex => a.vpandnd(xmm(d), xmm(l), xmm(r))?,
                     _ => a.vpandn(xmm(d), xmm(l), xmm(r))?,
                 }
             }
             MOp::VOr { bits } => {
                 let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                let evex = is_evex(d) || is_evex(l) || is_evex(r);
                 match bits {
                     512 => a.vpord(zmm(d), zmm(l), zmm(r))?,
+                    256 if evex => a.vpord(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpor(ymm(d), ymm(l), ymm(r))?,
+                    _ if evex => a.vpord(xmm(d), xmm(l), xmm(r))?,
                     _ => a.vpor(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -942,6 +1043,12 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let (d, l) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());
                 if bits == 512 {
                     a.vprold(zmm(d), zmm(l), imm as i32)?;
+                } else if is_evex(d) || is_evex(l) {
+                    if bits == 256 {
+                        a.vprold(ymm(d), ymm(l), imm as i32)?;
+                    } else {
+                        a.vprold(xmm(d), xmm(l), imm as i32)?;
+                    }
                 } else if bits == 256 {
                     let s = ymm(XMM15);
                     a.vpslld(s, ymm(l), imm as i32)?;
@@ -969,18 +1076,24 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
             MOp::VLoad { bits, offset } => {
                 let d = allocs[0].as_reg().unwrap();
                 let base = reg64(allocs[1].as_reg().unwrap());
+                let evex = is_evex(d);
                 match bits {
                     512 => a.vmovdqu32(zmm(d), zmmword_ptr(base + offset))?,
+                    256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(base + offset))?,
                     256 => a.vmovdqu(ymm(d), ymmword_ptr(base + offset))?,
+                    _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(base + offset))?,
                     _ => a.vmovdqu(xmm(d), xmmword_ptr(base + offset))?,
                 }
             }
             MOp::VStore { bits, offset } => {
                 let base = reg64(allocs[0].as_reg().unwrap());
                 let val = allocs[1].as_reg().unwrap();
+                let evex = is_evex(val);
                 match bits {
                     512 => a.vmovdqu32(zmmword_ptr(base + offset), zmm(val))?,
+                    256 if evex => a.vmovdqu32(ymmword_ptr(base + offset), ymm(val))?,
                     256 => a.vmovdqu(ymmword_ptr(base + offset), ymm(val))?,
+                    _ if evex => a.vmovdqu32(xmmword_ptr(base + offset), xmm(val))?,
                     _ => a.vmovdqu(xmmword_ptr(base + offset), xmm(val))?,
                 }
             }
@@ -1065,24 +1178,35 @@ fn emit_move(
     let is_vec = from.as_reg().is_some_and(|p| p.class() == RegClass::Vector)
         || to.as_reg().is_some_and(|p| p.class() == RegClass::Vector);
     match (is_vec, from.as_reg(), from.as_stack(), to.as_reg(), to.as_stack()) {
-        (true, Some(s), _, Some(d), _) => match max_vec_bits {
-            512 => a.vmovdqa32(zmm(d), zmm(s))?,
-            256 => a.vmovdqa(ymm(d), ymm(s))?,
-            _ => a.vmovdqa(xmm(d), xmm(s))?,
-        },
+        (true, Some(s), _, Some(d), _) => {
+            let evex = is_evex(s) || is_evex(d);
+            match max_vec_bits {
+                512 => a.vmovdqa32(zmm(d), zmm(s))?,
+                256 if evex => a.vmovdqa32(ymm(d), ymm(s))?,
+                256 => a.vmovdqa(ymm(d), ymm(s))?,
+                _ if evex => a.vmovdqa32(xmm(d), xmm(s))?,
+                _ => a.vmovdqa(xmm(d), xmm(s))?,
+            }
+        }
         (true, Some(s), _, _, Some(slot)) => {
             let mem = vec_spill_slot(slot, max_vec_bits);
+            let evex = is_evex(s);
             match max_vec_bits {
                 512 => a.vmovdqu32(mem, zmm(s))?,
+                256 if evex => a.vmovdqu32(mem, ymm(s))?,
                 256 => a.vmovdqu(mem, ymm(s))?,
+                _ if evex => a.vmovdqu32(mem, xmm(s))?,
                 _ => a.vmovdqu(mem, xmm(s))?,
             }
         }
         (true, _, Some(slot), Some(d), _) => {
             let mem = vec_spill_slot(slot, max_vec_bits);
+            let evex = is_evex(d);
             match max_vec_bits {
                 512 => a.vmovdqu32(zmm(d), mem)?,
+                256 if evex => a.vmovdqu32(ymm(d), mem)?,
                 256 => a.vmovdqu(ymm(d), mem)?,
+                _ if evex => a.vmovdqu32(xmm(d), mem)?,
                 _ => a.vmovdqu(xmm(d), mem)?,
             }
         }
