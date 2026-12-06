@@ -81,3 +81,27 @@ fn main() {
 // RUSTC-ASM-NEXT:      cmove rax, rdx
 // RUSTC-ASM-NEXT:      ret
 // FILECHECK-END RUSTC-ASM
+
+// FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
+// MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
+// MCA-NEXT:      Iterations: 100
+// MCA-NEXT:      Instructions: 800
+// MCA-NEXT:      Total Cycles: 207
+// MCA-NEXT:      Total uOps: 800
+// MCA-NEXT:      Dispatch Width: 6
+// MCA-NEXT:      uOps Per Cycle: 3.86
+// MCA-NEXT:      IPC: 3.86
+// MCA-NEXT:      Block RThroughput: 2.0
+// FILECHECK-END MCA
+
+// FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
+// RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
+// RUSTC-MCA-NEXT:      Iterations: 100
+// RUSTC-MCA-NEXT:      Instructions: 300
+// RUSTC-MCA-NEXT:      Total Cycles: 79
+// RUSTC-MCA-NEXT:      Total uOps: 300
+// RUSTC-MCA-NEXT:      Dispatch Width: 6
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 3.80
+// RUSTC-MCA-NEXT:      IPC: 3.80
+// RUSTC-MCA-NEXT:      Block RThroughput: 0.5
+// FILECHECK-END RUSTC-MCA

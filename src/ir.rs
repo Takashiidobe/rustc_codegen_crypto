@@ -28,6 +28,7 @@ pub enum Op {
     Norm { src: VReg, kind: IntKind },
     Neg(VReg),
     Not { src: VReg, is_bool: bool },
+    LeaScale { base: VReg, scale: u8 },
     Add(VReg, VReg),
     Sub(VReg, VReg),
     Mul(VReg, VReg),
@@ -77,7 +78,7 @@ impl Op {
         let r = |v: &mut VReg| *v = map[v.0 as usize];
         match self {
             Op::Arg { .. } | Op::Const(_) => {}
-            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } => r(v),
+            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } | Op::LeaScale { base: v, .. } => r(v),
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
@@ -98,7 +99,7 @@ impl Op {
     fn visit_uses(&self, mut f: impl FnMut(VReg)) {
         match *self {
             Op::Arg { .. } | Op::Const(_) => {}
-            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } => f(v),
+            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } | Op::LeaScale { base: v, .. } => f(v),
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)

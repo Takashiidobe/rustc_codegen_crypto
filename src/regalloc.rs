@@ -147,10 +147,11 @@ enum MOp {
     MovImm(u64),
     Copy,
     Norm(IntKind),
-    Neg,
-    Not { is_bool: bool },
-    Bin(BinAlu),
-    BinImm(BinAlu, i32),
+    Neg { bits: u32 },
+    Not { is_bool: bool, bits: u32 },
+    LeaScale { bits: u32, scale: u8 },
+    Bin { alu: BinAlu, bits: u32 },
+    BinImm { alu: BinAlu, bits: u32, imm: i32 },
     Shift { kind: ShiftKind, bits: u32 },
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool },
@@ -247,6 +248,7 @@ fn legalize(func: &FuncIr) -> MFunc {
     let mut insts = Vec::with_capacity(func.insts.len() + 1);
     for inst in &func.insts {
         let d = rv(inst.dst);
+        let bits = inst.kind.bits;
         let (op, operands) = match inst.op {
             Op::Arg { reg_idx } => {
                 (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
@@ -256,20 +258,27 @@ fn legalize(func: &FuncIr) -> MFunc {
             Op::Norm { src, kind } => {
                 (MOp::Norm(kind), vec![Operand::reg_def(d), Operand::reg_use(rv(src))])
             }
-            Op::Neg(s) => (MOp::Neg, vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(s))]),
+            Op::Neg(s) => (
+                MOp::Neg { bits },
+                vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(s))],
+            ),
             Op::Not { src, is_bool } => (
-                MOp::Not { is_bool },
+                MOp::Not { is_bool, bits },
                 vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(src))],
             ),
-            Op::Add(a, b) => legal_bin(BinAlu::Add, d, a, b, &imm32_of, true),
-            Op::Sub(a, b) => legal_bin(BinAlu::Sub, d, a, b, &imm32_of, false),
+            Op::LeaScale { base, scale } => (
+                MOp::LeaScale { bits, scale },
+                vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
+            ),
+            Op::Add(a, b) => legal_bin(BinAlu::Add, bits, d, a, b, &imm32_of, true),
+            Op::Sub(a, b) => legal_bin(BinAlu::Sub, bits, d, a, b, &imm32_of, false),
             Op::Mul(a, b) => (
-                MOp::Bin(BinAlu::Mul),
+                MOp::Bin { alu: BinAlu::Mul, bits },
                 vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
             ),
-            Op::And(a, b) => legal_bin(BinAlu::And, d, a, b, &imm32_of, true),
-            Op::Or(a, b) => legal_bin(BinAlu::Or, d, a, b, &imm32_of, true),
-            Op::Xor(a, b) => legal_bin(BinAlu::Xor, d, a, b, &imm32_of, true),
+            Op::And(a, b) => legal_bin(BinAlu::And, bits, d, a, b, &imm32_of, true),
+            Op::Or(a, b) => legal_bin(BinAlu::Or, bits, d, a, b, &imm32_of, true),
+            Op::Xor(a, b) => legal_bin(BinAlu::Xor, bits, d, a, b, &imm32_of, true),
             Op::Shl { lhs, rhs, bits } => {
                 if let Some(imm) = imm8_of(rhs, bits) {
                     (
@@ -369,6 +378,7 @@ fn legalize(func: &FuncIr) -> MFunc {
 
 fn legal_bin(
     alu: BinAlu,
+    bits: u32,
     d: RVReg,
     a: VReg,
     b: VReg,
@@ -376,13 +386,19 @@ fn legal_bin(
     commutative: bool,
 ) -> (MOp, Vec<Operand>) {
     if let Some(imm) = imm32_of(b) {
-        return (MOp::BinImm(alu, imm), vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a))]);
+        return (
+            MOp::BinImm { alu, bits, imm },
+            vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a))],
+        );
     }
     if commutative && let Some(imm) = imm32_of(a) {
-        return (MOp::BinImm(alu, imm), vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))]);
+        return (
+            MOp::BinImm { alu, bits, imm },
+            vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))],
+        );
     }
     (
-        MOp::Bin(alu),
+        MOp::Bin { alu, bits },
         vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
     )
 }
@@ -456,26 +472,42 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let src = allocs[1].as_reg().unwrap();
                 emit_norm(&mut a, dst, src, k)?;
             }
-            MOp::Neg => {
-                let dst = reg64(allocs[0].as_reg().unwrap());
-                a.neg(dst)?;
-            }
-            MOp::Not { is_bool } => {
-                let dst = reg64(allocs[0].as_reg().unwrap());
-                if is_bool {
-                    a.xor(dst, 1)?;
+            MOp::Neg { bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                if bits == 32 {
+                    a.neg(reg32(dst))?;
                 } else {
-                    a.not(dst)?;
+                    a.neg(reg64(dst))?;
                 }
             }
-            MOp::Bin(alu) => {
-                let dst = reg64(allocs[0].as_reg().unwrap());
-                let rhs = reg64(allocs[2].as_reg().unwrap());
-                emit_bin(&mut a, alu, dst, rhs)?;
+            MOp::Not { is_bool, bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                if is_bool {
+                    a.xor(reg64(dst), 1)?;
+                } else if bits == 32 {
+                    a.not(reg32(dst))?;
+                } else {
+                    a.not(reg64(dst))?;
+                }
             }
-            MOp::BinImm(alu, imm) => {
-                let dst = reg64(allocs[0].as_reg().unwrap());
-                emit_bin_imm(&mut a, alu, dst, imm)?;
+            MOp::LeaScale { bits, scale } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let base = reg64(allocs[1].as_reg().unwrap());
+                let mem = base + base * (scale as i32);
+                if bits == 32 {
+                    a.lea(reg32(dst), ptr(mem))?;
+                } else {
+                    a.lea(reg64(dst), ptr(mem))?;
+                }
+            }
+            MOp::Bin { alu, bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let rhs = allocs[2].as_reg().unwrap();
+                emit_bin(&mut a, alu, bits, dst, rhs)?;
+            }
+            MOp::BinImm { alu, bits, imm } => {
+                let dst = allocs[0].as_reg().unwrap();
+                emit_bin_imm(&mut a, alu, bits, dst, imm)?;
             }
             MOp::Shift { kind, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
@@ -495,7 +527,11 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
             MOp::CmpImm { cond, signed, imm } => {
                 let dst = allocs[0].as_reg().unwrap();
                 let lhs = reg64(allocs[1].as_reg().unwrap());
-                a.cmp(lhs, imm)?;
+                if imm == 0 && matches!(cond, CmpCond::Eq | CmpCond::Ne) {
+                    a.test(lhs, lhs)?;
+                } else {
+                    a.cmp(lhs, imm)?;
+                }
                 emit_setcc(&mut a, cond, signed, dst)?;
             }
             MOp::Ret => {
@@ -559,32 +595,61 @@ fn emit_norm(a: &mut CodeAssembler, dst: PReg, src: PReg, k: IntKind) -> Result<
     Ok(())
 }
 
-fn emit_bin(a: &mut CodeAssembler, alu: BinAlu, dst: AsmRegister64, rhs: AsmRegister64) -> Result<()> {
-    match alu {
-        BinAlu::Add => a.add(dst, rhs)?,
-        BinAlu::Sub => a.sub(dst, rhs)?,
-        BinAlu::Mul => a.imul_2(dst, rhs)?,
-        BinAlu::And => a.and(dst, rhs)?,
-        BinAlu::Or => a.or(dst, rhs)?,
-        BinAlu::Xor => a.xor(dst, rhs)?,
+fn emit_bin(a: &mut CodeAssembler, alu: BinAlu, bits: u32, dst: PReg, rhs: PReg) -> Result<()> {
+    if bits == 32 {
+        let (d, r) = (reg32(dst), reg32(rhs));
+        match alu {
+            BinAlu::Add => a.add(d, r)?,
+            BinAlu::Sub => a.sub(d, r)?,
+            BinAlu::Mul => a.imul_2(d, r)?,
+            BinAlu::And => a.and(d, r)?,
+            BinAlu::Or => a.or(d, r)?,
+            BinAlu::Xor => a.xor(d, r)?,
+        }
+    } else {
+        let (d, r) = (reg64(dst), reg64(rhs));
+        match alu {
+            BinAlu::Add => a.add(d, r)?,
+            BinAlu::Sub => a.sub(d, r)?,
+            BinAlu::Mul => a.imul_2(d, r)?,
+            BinAlu::And => a.and(d, r)?,
+            BinAlu::Or => a.or(d, r)?,
+            BinAlu::Xor => a.xor(d, r)?,
+        }
     }
     Ok(())
 }
 
-fn emit_bin_imm(a: &mut CodeAssembler, alu: BinAlu, dst: AsmRegister64, imm: i32) -> Result<()> {
-    match alu {
-        BinAlu::Add => a.add(dst, imm)?,
-        BinAlu::Sub => a.sub(dst, imm)?,
-        BinAlu::Mul => a.imul_3(dst, dst, imm)?,
-        BinAlu::And => a.and(dst, imm)?,
-        BinAlu::Or => a.or(dst, imm)?,
-        BinAlu::Xor => a.xor(dst, imm)?,
+fn emit_bin_imm(a: &mut CodeAssembler, alu: BinAlu, bits: u32, dst: PReg, imm: i32) -> Result<()> {
+    if bits == 32 {
+        let d = reg32(dst);
+        match alu {
+            BinAlu::Add => a.add(d, imm)?,
+            BinAlu::Sub => a.sub(d, imm)?,
+            BinAlu::Mul => a.imul_3(d, d, imm)?,
+            BinAlu::And => a.and(d, imm)?,
+            BinAlu::Or => a.or(d, imm)?,
+            BinAlu::Xor => a.xor(d, imm)?,
+        }
+    } else {
+        let d = reg64(dst);
+        match alu {
+            BinAlu::Add => a.add(d, imm)?,
+            BinAlu::Sub => a.sub(d, imm)?,
+            BinAlu::Mul => a.imul_3(d, d, imm)?,
+            BinAlu::And => a.and(d, imm)?,
+            BinAlu::Or => a.or(d, imm)?,
+            BinAlu::Xor => a.xor(d, imm)?,
+        }
     }
     Ok(())
 }
 
 fn emit_shift_cl(a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg) -> Result<()> {
     match (kind, bits) {
+        (ShiftKind::Shl, 32) => a.shl(reg32(dst), cl)?,
+        (ShiftKind::Shr, 32) => a.shr(reg32(dst), cl)?,
+        (ShiftKind::Sar, 32) => a.sar(reg32(dst), cl)?,
         (ShiftKind::Shl, _) => a.shl(reg64(dst), cl)?,
         (ShiftKind::Shr, _) => a.shr(reg64(dst), cl)?,
         (ShiftKind::Sar, _) => a.sar(reg64(dst), cl)?,
@@ -610,6 +675,9 @@ fn emit_shift_imm(
 ) -> Result<()> {
     let imm = imm as i32;
     match (kind, bits) {
+        (ShiftKind::Shl, 32) => a.shl(reg32(dst), imm)?,
+        (ShiftKind::Shr, 32) => a.shr(reg32(dst), imm)?,
+        (ShiftKind::Sar, 32) => a.sar(reg32(dst), imm)?,
         (ShiftKind::Shl, _) => a.shl(reg64(dst), imm)?,
         (ShiftKind::Shr, _) => a.shr(reg64(dst), imm)?,
         (ShiftKind::Sar, _) => a.sar(reg64(dst), imm)?,

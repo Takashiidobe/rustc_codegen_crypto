@@ -10,6 +10,7 @@ import argparse
 import difflib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,26 @@ def asm_functions(text):
         elif stripped and not stripped.startswith(("#", ".")):
             current.append(ASM_INDENT + stripped)
     return funcs
+
+
+def mca_functions(funcs, llvm_mca, mcpu):
+    """Run llvm-mca loop simulation on each function's instruction body (excluding `ret`)."""
+    out = []
+    for body in funcs:
+        insts = [line.strip() for line in body[1:] if line.strip() and line.strip() != "ret"]
+        if not insts:
+            continue
+        asm = ".intel_syntax noprefix\n" + "\n".join(insts) + "\n"
+        res = subprocess.run(
+            [llvm_mca, f"-mcpu={mcpu}", "-all-views=false", "-summary-view"],
+            input=asm,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        summary = [ASM_INDENT + line for line in res.stdout.splitlines() if line.strip()]
+        out.append([body[0], *summary])
+    return out
 
 
 def normalize(line):
@@ -102,8 +123,10 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fixtures", nargs="*", type=Path, help="fixtures to update (default: all)")
     parser.add_argument("--check", action="store_true", help="print a diff and fail instead of writing")
+    parser.add_argument("--mcpu", default="skylake", help="CPU model for llvm-mca (default: skylake)")
     args = parser.parse_args(argv)
 
+    llvm_mca = os.environ.get("LLVM_MCA") or shutil.which("llvm-mca")
     fixtures = [p.resolve() for p in args.fixtures] or sorted(FIXTURES.glob("*.rs"))
     stale = False
     with tempfile.TemporaryDirectory() as dump:
@@ -111,18 +134,39 @@ def main(argv):
         dump_outputs(dump)
         for fixture in fixtures:
             name = fixture.stem
+            our_asm = asm_functions((dump / f"{name}.s").read_text())
+            rustc_asm = asm_functions((dump / f"{name}.rustc.s").read_text())
             blocks = [
                 ("MIR", render("MIR", mir_functions((dump / f"{name}.mir").read_text()))),
-                ("ASM", render("ASM", asm_functions((dump / f"{name}.s").read_text()))),
+                ("ASM", render("ASM", our_asm)),
                 (
                     "RUSTC-ASM",
                     render(
                         "RUSTC-ASM",
-                        asm_functions((dump / f"{name}.rustc.s").read_text()),
+                        rustc_asm,
                         " (advisory: stock rustc/LLVM output, not checked)",
                     ),
                 ),
             ]
+            if llvm_mca:
+                blocks.extend([
+                    (
+                        "MCA",
+                        render(
+                            "MCA",
+                            mca_functions(our_asm, llvm_mca, args.mcpu),
+                            f" (advisory: llvm-mca -mcpu={args.mcpu}, not checked)",
+                        ),
+                    ),
+                    (
+                        "RUSTC-MCA",
+                        render(
+                            "RUSTC-MCA",
+                            mca_functions(rustc_asm, llvm_mca, args.mcpu),
+                            f" (advisory: stock rustc/LLVM llvm-mca -mcpu={args.mcpu}, not checked)",
+                        ),
+                    ),
+                ])
             old = fixture.read_text()
             new = update(old, blocks)
             if old == new:

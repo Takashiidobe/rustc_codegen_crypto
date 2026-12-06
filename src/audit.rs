@@ -27,6 +27,7 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Rol
             | Mnemonic::Ror
             | Mnemonic::Cmp
+            | Mnemonic::Test
             | Mnemonic::Sete
             | Mnemonic::Setne
             | Mnemonic::Setl
@@ -58,15 +59,17 @@ pub fn verify_ct(symbol: &str, insts: &[Instruction]) -> Result<()> {
             });
         }
 
-        for i in 0..inst.op_count() {
-            if inst.op_kind(i) == OpKind::Memory {
-                let index_ok = inst.memory_index() == Register::None;
-                let base_ok = matches!(inst.memory_base(), Register::RBP | Register::RSP);
-                if !index_ok || !base_ok {
-                    return Err(CodegenError::UnsafeMemoryOperand {
-                        symbol: symbol.to_string(),
-                        inst: format_inst(inst),
-                    });
+        if inst.mnemonic() != Mnemonic::Lea {
+            for i in 0..inst.op_count() {
+                if inst.op_kind(i) == OpKind::Memory {
+                    let index_ok = inst.memory_index() == Register::None;
+                    let base_ok = matches!(inst.memory_base(), Register::RBP | Register::RSP);
+                    if !index_ok || !base_ok {
+                        return Err(CodegenError::UnsafeMemoryOperand {
+                            symbol: symbol.to_string(),
+                            inst: format_inst(inst),
+                        });
+                    }
                 }
             }
         }

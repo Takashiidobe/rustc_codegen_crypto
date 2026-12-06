@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use egg::{
-    Analysis, Applier, ConditionalApplier, DidMerge, EGraph, Extractor, Id, Language, Pattern,
-    RecExpr, Rewrite, Runner, Subst, Var, define_language, rewrite,
+    Analysis, Applier, ConditionalApplier, CostFunction, DidMerge, EGraph, Extractor, Id,
+    Language, Pattern, RecExpr, Rewrite, Runner, Subst, Var, define_language, rewrite,
 };
 
 use crate::error::Result;
@@ -13,14 +13,28 @@ define_language! {
         Num(u64),
         Arg(usize),
         "neg" = Neg(Id),
+        "neg32" = Neg32(Id),
         "not" = Not(Id),
+        "not32" = Not32(Id),
         "bnot" = BoolNot(Id),
+        "lea32_3" = LeaScale32_3(Id),
+        "lea32_5" = LeaScale32_5(Id),
+        "lea32_9" = LeaScale32_9(Id),
+        "lea64_3" = LeaScale64_3(Id),
+        "lea64_5" = LeaScale64_5(Id),
+        "lea64_9" = LeaScale64_9(Id),
         "+" = Add([Id; 2]),
+        "+32" = Add32([Id; 2]),
         "-" = Sub([Id; 2]),
+        "-32" = Sub32([Id; 2]),
         "*" = Mul([Id; 2]),
+        "*32" = Mul32([Id; 2]),
         "&" = And([Id; 2]),
+        "&32" = And32([Id; 2]),
         "|" = Or([Id; 2]),
+        "|32" = Or32([Id; 2]),
         "^" = Xor([Id; 2]),
+        "^32" = Xor32([Id; 2]),
         "shl64" = Shl64([Id; 2]),
         "shl32" = Shl32([Id; 2]),
         "shl16" = Shl16([Id; 2]),
@@ -68,14 +82,28 @@ impl Analysis<CryptoLang> for ConstFold {
         match enode {
             CryptoLang::Num(n) => Some(*n),
             CryptoLang::Neg(a) => x(a).map(|a| a.wrapping_neg()),
+            CryptoLang::Neg32(a) => x(a).map(|a| (a as u32).wrapping_neg() as u64),
             CryptoLang::Not(a) => x(a).map(|a| !a),
+            CryptoLang::Not32(a) => x(a).map(|a| (!(a as u32)) as u64),
             CryptoLang::BoolNot(a) => x(a).map(|a| a ^ 1),
+            CryptoLang::LeaScale32_3(a) => x(a).map(|a| (a as u32).wrapping_mul(3) as u64),
+            CryptoLang::LeaScale32_5(a) => x(a).map(|a| (a as u32).wrapping_mul(5) as u64),
+            CryptoLang::LeaScale32_9(a) => x(a).map(|a| (a as u32).wrapping_mul(9) as u64),
+            CryptoLang::LeaScale64_3(a) => x(a).map(|a| a.wrapping_mul(3)),
+            CryptoLang::LeaScale64_5(a) => x(a).map(|a| a.wrapping_mul(5)),
+            CryptoLang::LeaScale64_9(a) => x(a).map(|a| a.wrapping_mul(9)),
             CryptoLang::Add([a, b]) => Some(x(a)?.wrapping_add(x(b)?)),
+            CryptoLang::Add32([a, b]) => Some((x(a)? as u32).wrapping_add(x(b)? as u32) as u64),
             CryptoLang::Sub([a, b]) => Some(x(a)?.wrapping_sub(x(b)?)),
+            CryptoLang::Sub32([a, b]) => Some((x(a)? as u32).wrapping_sub(x(b)? as u32) as u64),
             CryptoLang::Mul([a, b]) => Some(x(a)?.wrapping_mul(x(b)?)),
+            CryptoLang::Mul32([a, b]) => Some((x(a)? as u32).wrapping_mul(x(b)? as u32) as u64),
             CryptoLang::And([a, b]) => Some(x(a)? & x(b)?),
+            CryptoLang::And32([a, b]) => Some(((x(a)? as u32) & (x(b)? as u32)) as u64),
             CryptoLang::Or([a, b]) => Some(x(a)? | x(b)?),
+            CryptoLang::Or32([a, b]) => Some(((x(a)? as u32) | (x(b)? as u32)) as u64),
             CryptoLang::Xor([a, b]) => Some(x(a)? ^ x(b)?),
+            CryptoLang::Xor32([a, b]) => Some(((x(a)? as u32) ^ (x(b)? as u32)) as u64),
             CryptoLang::Shl64([a, b]) => Some(x(a)?.wrapping_shl((x(b)? as u32) & 63)),
             CryptoLang::Shl32([a, b]) => Some((x(a)? as u32).wrapping_shl((x(b)? as u32) & 31) as u64),
             CryptoLang::Shr64([a, b]) => Some(x(a)?.wrapping_shr((x(b)? as u32) & 63)),
@@ -159,8 +187,82 @@ impl Applier<CryptoLang, ConstFold> for Pow2MulApplier {
     }
 }
 
+struct MulLeaApplier {
+    x: Var,
+    c: Var,
+    is_64: bool,
+}
+
+impl Applier<CryptoLang, ConstFold> for MulLeaApplier {
+    fn apply_one(
+        &self,
+        egraph: &mut EGraph<CryptoLang, ConstFold>,
+        eclass: Id,
+        subst: &Subst,
+        _searcher_ast: Option<&egg::PatternAst<CryptoLang>>,
+        _rule_name: egg::Symbol,
+    ) -> Vec<Id> {
+        let Some(c) = egraph[subst[self.c]].data else {
+            return vec![];
+        };
+        let x_id = subst[self.x];
+        let node = match (self.is_64, c) {
+            (true, 3) => CryptoLang::LeaScale64_3(x_id),
+            (true, 5) => CryptoLang::LeaScale64_5(x_id),
+            (true, 9) => CryptoLang::LeaScale64_9(x_id),
+            (false, 3) => CryptoLang::LeaScale32_3(x_id),
+            (false, 5) => CryptoLang::LeaScale32_5(x_id),
+            (false, 9) => CryptoLang::LeaScale32_9(x_id),
+            _ => return vec![],
+        };
+        let new_id = egraph.add(node);
+        if egraph.union(eclass, new_id) { vec![eclass] } else { vec![] }
+    }
+}
+
+struct RotFuseApplier {
+    x: Var,
+    k1: Var,
+    k2: Var,
+    width: u64,
+    first_left: bool,
+    second_left: bool,
+}
+
+impl Applier<CryptoLang, ConstFold> for RotFuseApplier {
+    fn apply_one(
+        &self,
+        egraph: &mut EGraph<CryptoLang, ConstFold>,
+        eclass: Id,
+        subst: &Subst,
+        _searcher_ast: Option<&egg::PatternAst<CryptoLang>>,
+        _rule_name: egg::Symbol,
+    ) -> Vec<Id> {
+        let (Some(a), Some(b)) = (egraph[subst[self.k1]].data, egraph[subst[self.k2]].data) else {
+            return vec![];
+        };
+        let mask = self.width - 1;
+        let d1 = if self.first_left { a & mask } else { (self.width - (a & mask)) & mask };
+        let d2 = if self.second_left { b & mask } else { (self.width - (b & mask)) & mask };
+        let total = (d1 + d2) & mask;
+        let x_id = subst[self.x];
+        let new_id = if total == 0 {
+            x_id
+        } else {
+            let k_id = egraph.add(CryptoLang::Num(total));
+            let node = if self.width == 64 {
+                CryptoLang::Rol64([x_id, k_id])
+            } else {
+                CryptoLang::Rol32([x_id, k_id])
+            };
+            egraph.add(node)
+        };
+        if egraph.union(eclass, new_id) { vec![eclass] } else { vec![] }
+    }
+}
+
 fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
-    vec![
+    let mut r = vec![
         // Algebraic identities
         rewrite!("add-0"; "(+ ?x 0)" => "?x"),
         rewrite!("sub-0"; "(- ?x 0)" => "?x"),
@@ -200,11 +302,68 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("demorgan-and"; "(& (not ?a) (not ?b))" => "(not (| ?a ?b))"),
         rewrite!("demorgan-or"; "(| (not ?a) (not ?b))" => "(not (& ?a ?b))"),
         rewrite!("select-same"; "(| (& ?a ?m) (& ?a (not ?m)))" => "?a"),
+        // 32-bit identities & hardware zero-extension (`norm_u32` elimination)
+        rewrite!("add32-0"; "(+32 ?x 0)" => "?x"),
+        rewrite!("sub32-0"; "(-32 ?x 0)" => "?x"),
+        rewrite!("sub32-self"; "(-32 ?x ?x)" => "0"),
+        rewrite!("zero-sub32"; "(-32 0 ?x)" => "(neg32 ?x)"),
+        rewrite!("mul32-0"; "(*32 ?x 0)" => "0"),
+        rewrite!("mul32-1"; "(*32 ?x 1)" => "?x"),
+        rewrite!("and32-0"; "(&32 ?x 0)" => "0"),
+        rewrite!("and32-self"; "(&32 ?x ?x)" => "?x"),
+        rewrite!("or32-0"; "(|32 ?x 0)" => "?x"),
+        rewrite!("or32-self"; "(|32 ?x ?x)" => "?x"),
+        rewrite!("xor32-0"; "(^32 ?x 0)" => "?x"),
+        rewrite!("xor32-self"; "(^32 ?x ?x)" => "0"),
+        rewrite!("neg32-neg32"; "(neg32 (neg32 ?x))" => "?x"),
+        rewrite!("not32-not32"; "(not32 (not32 ?x))" => "?x"),
+        rewrite!("add32-comm"; "(+32 ?a ?b)" => "(+32 ?b ?a)"),
+        rewrite!("mul32-comm"; "(*32 ?a ?b)" => "(*32 ?b ?a)"),
+        rewrite!("and32-comm"; "(&32 ?a ?b)" => "(&32 ?b ?a)"),
+        rewrite!("or32-comm"; "(|32 ?a ?b)" => "(|32 ?b ?a)"),
+        rewrite!("xor32-comm"; "(^32 ?a ?b)" => "(^32 ?b ?a)"),
+        rewrite!("xor32-cancel"; "(^32 (^32 ?a ?b) ?b)" => "?a"),
+        rewrite!("norm-add32"; "(norm_u32 (+32 ?a ?b))" => "(+32 ?a ?b)"),
+        rewrite!("norm-sub32"; "(norm_u32 (-32 ?a ?b))" => "(-32 ?a ?b)"),
+        rewrite!("norm-mul32"; "(norm_u32 (*32 ?a ?b))" => "(*32 ?a ?b)"),
+        rewrite!("norm-and32"; "(norm_u32 (&32 ?a ?b))" => "(&32 ?a ?b)"),
+        rewrite!("norm-or32"; "(norm_u32 (|32 ?a ?b))" => "(|32 ?a ?b)"),
+        rewrite!("norm-xor32"; "(norm_u32 (^32 ?a ?b))" => "(^32 ?a ?b)"),
+        rewrite!("norm-neg32"; "(norm_u32 (neg32 ?a))" => "(neg32 ?a)"),
+        rewrite!("norm-not32"; "(norm_u32 (not32 ?a))" => "(not32 ?a)"),
+        rewrite!("norm-shl32"; "(norm_u32 (shl32 ?a ?b))" => "(shl32 ?a ?b)"),
+        rewrite!("norm-shr32"; "(norm_u32 (shr32 ?a ?b))" => "(shr32 ?a ?b)"),
+        rewrite!("norm-sar32"; "(norm_u32 (sar32 ?a ?b))" => "(sar32 ?a ?b)"),
+        rewrite!("norm-rol32"; "(norm_u32 (rol32 ?a ?b))" => "(rol32 ?a ?b)"),
+        rewrite!("norm-ror32"; "(norm_u32 (ror32 ?a ?b))" => "(ror32 ?a ?b)"),
+        rewrite!("add32-norm-l"; "(+32 (norm_u32 ?a) ?b)" => "(+32 ?a ?b)"),
+        rewrite!("sub32-norm-l"; "(-32 (norm_u32 ?a) ?b)" => "(-32 ?a ?b)"),
+        rewrite!("sub32-norm-r"; "(-32 ?a (norm_u32 ?b))" => "(-32 ?a ?b)"),
+        rewrite!("mul32-norm-l"; "(*32 (norm_u32 ?a) ?b)" => "(*32 ?a ?b)"),
+        rewrite!("and32-norm-l"; "(&32 (norm_u32 ?a) ?b)" => "(&32 ?a ?b)"),
+        rewrite!("or32-norm-l"; "(|32 (norm_u32 ?a) ?b)" => "(|32 ?a ?b)"),
+        rewrite!("xor32-norm-l"; "(^32 (norm_u32 ?a) ?b)" => "(^32 ?a ?b)"),
+        rewrite!("neg32-norm"; "(neg32 (norm_u32 ?a))" => "(neg32 ?a)"),
+        rewrite!("not32-norm"; "(not32 (norm_u32 ?a))" => "(not32 ?a)"),
+        rewrite!("shl32-norm-l"; "(shl32 (norm_u32 ?a) ?b)" => "(shl32 ?a ?b)"),
+        rewrite!("shl32-norm-r"; "(shl32 ?a (norm_u32 ?b))" => "(shl32 ?a ?b)"),
+        rewrite!("shr32-norm-l"; "(shr32 (norm_u32 ?a) ?b)" => "(shr32 ?a ?b)"),
+        rewrite!("shr32-norm-r"; "(shr32 ?a (norm_u32 ?b))" => "(shr32 ?a ?b)"),
+        rewrite!("rol32-norm-l"; "(rol32 (norm_u32 ?a) ?b)" => "(rol32 ?a ?b)"),
+        rewrite!("rol32-norm-r"; "(rol32 ?a (norm_u32 ?b))" => "(rol32 ?a ?b)"),
+        rewrite!("ror32-norm-l"; "(ror32 (norm_u32 ?a) ?b)" => "(ror32 ?a ?b)"),
+        rewrite!("ror32-norm-r"; "(ror32 ?a (norm_u32 ?b))" => "(ror32 ?a ?b)"),
         // Strength reduction: multiply by power of 2 -> shift
         Rewrite::new(
             "mul-pow2-64",
             "(* ?x ?c)".parse::<Pattern<CryptoLang>>().unwrap(),
             Pow2MulApplier { x: "?x".parse().unwrap(), c: "?c".parse().unwrap(), is_64: true },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "mul-pow2-32",
+            "(*32 ?x ?c)".parse::<Pattern<CryptoLang>>().unwrap(),
+            Pow2MulApplier { x: "?x".parse().unwrap(), c: "?c".parse().unwrap(), is_64: false },
         )
         .unwrap(),
         // Rotate recognition (constant shifts)
@@ -228,7 +387,7 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         .unwrap(),
         Rewrite::new(
             "rol32-const",
-            "(| (shl32 ?x ?k1) (shr32 ?x ?k2))".parse::<Pattern<CryptoLang>>().unwrap(),
+            "(|32 (shl32 ?x ?k1) (shr32 ?x ?k2))".parse::<Pattern<CryptoLang>>().unwrap(),
             ConditionalApplier {
                 condition: is_rot_pair("?k1", "?k2", 32),
                 applier: "(rol32 ?x ?k1)".parse::<Pattern<CryptoLang>>().unwrap(),
@@ -237,7 +396,7 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         .unwrap(),
         Rewrite::new(
             "ror32-const",
-            "(| (shr32 ?x ?k1) (shl32 ?x ?k2))".parse::<Pattern<CryptoLang>>().unwrap(),
+            "(|32 (shr32 ?x ?k1) (shl32 ?x ?k2))".parse::<Pattern<CryptoLang>>().unwrap(),
             ConditionalApplier {
                 condition: is_rot_pair("?k1", "?k2", 32),
                 applier: "(ror32 ?x ?k1)".parse::<Pattern<CryptoLang>>().unwrap(),
@@ -247,8 +406,99 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         // Rotate recognition (variable shifts)
         rewrite!("and-norm-u32-63"; "(& (norm_u32 ?x) 63)" => "(& ?x 63)"),
         rewrite!("rol64-var"; "(| (shl64 ?x (& ?s 63)) (shr64 ?x (& (- 64 ?s) 63)))" => "(rol64 ?x ?s)"),
-        rewrite!("rol32-var"; "(| (shl32 ?x (& ?s 31)) (shr32 ?x (& (- 32 ?s) 31)))" => "(rol32 ?x ?s)"),
-    ]
+        rewrite!("rol64-var-u32"; "(| (shl64 ?x (& ?s 63)) (shr64 ?x (& (-32 64 ?s) 63)))" => "(rol64 ?x ?s)"),
+        rewrite!("rol32-var"; "(|32 (shl32 ?x (&32 ?s 31)) (shr32 ?x (&32 (-32 32 ?s) 31)))" => "(rol32 ?x ?s)"),
+        // Normalization (zext/sext) idempotence, dominance, and mask equivalence
+        rewrite!("norm-bool-idem"; "(norm_bool (norm_bool ?x))" => "(norm_bool ?x)"),
+        rewrite!("norm-u8-idem"; "(norm_u8 (norm_u8 ?x))" => "(norm_u8 ?x)"),
+        rewrite!("norm-i8-idem"; "(norm_i8 (norm_i8 ?x))" => "(norm_i8 ?x)"),
+        rewrite!("norm-u16-idem"; "(norm_u16 (norm_u16 ?x))" => "(norm_u16 ?x)"),
+        rewrite!("norm-i16-idem"; "(norm_i16 (norm_i16 ?x))" => "(norm_i16 ?x)"),
+        rewrite!("norm-u32-idem"; "(norm_u32 (norm_u32 ?x))" => "(norm_u32 ?x)"),
+        rewrite!("norm-i32-idem"; "(norm_i32 (norm_i32 ?x))" => "(norm_i32 ?x)"),
+        rewrite!("norm-u32-bool"; "(norm_u32 (norm_bool ?x))" => "(norm_bool ?x)"),
+        rewrite!("norm-u32-u8"; "(norm_u32 (norm_u8 ?x))" => "(norm_u8 ?x)"),
+        rewrite!("norm-u32-u16"; "(norm_u32 (norm_u16 ?x))" => "(norm_u16 ?x)"),
+        rewrite!("norm-i32-i8"; "(norm_i32 (norm_i8 ?x))" => "(norm_i8 ?x)"),
+        rewrite!("norm-i32-i16"; "(norm_i32 (norm_i16 ?x))" => "(norm_i16 ?x)"),
+        rewrite!("and64-255"; "(& ?x 255)" => "(norm_u8 ?x)"),
+        rewrite!("and32-255"; "(&32 ?x 255)" => "(norm_u8 ?x)"),
+        rewrite!("and64-65535"; "(& ?x 65535)" => "(norm_u16 ?x)"),
+        rewrite!("and32-65535"; "(&32 ?x 65535)" => "(norm_u16 ?x)"),
+        rewrite!("and64-norm-bool-1"; "(& (norm_bool ?x) 1)" => "(norm_bool ?x)"),
+        rewrite!("and32-norm-bool-1"; "(&32 (norm_bool ?x) 1)" => "(norm_bool ?x)"),
+        rewrite!("shl64-32-norm-u32"; "(shl64 (norm_u32 ?x) 32)" => "(shl64 ?x 32)"),
+        // Multiply by 3, 5, 9 -> 1-cycle lea
+        Rewrite::new(
+            "mul-lea-64",
+            "(* ?x ?c)".parse::<Pattern<CryptoLang>>().unwrap(),
+            MulLeaApplier { x: "?x".parse().unwrap(), c: "?c".parse().unwrap(), is_64: true },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "mul-lea-32",
+            "(*32 ?x ?c)".parse::<Pattern<CryptoLang>>().unwrap(),
+            MulLeaApplier { x: "?x".parse().unwrap(), c: "?c".parse().unwrap(), is_64: false },
+        )
+        .unwrap(),
+        // Rotate fusion: (rol (rol x k1) k2) -> (rol x (k1 + k2))
+        Rewrite::new(
+            "fuse-rol64-rol64",
+            "(rol64 (rol64 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 64, first_left: true, second_left: true },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-rol64-ror64",
+            "(rol64 (ror64 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 64, first_left: false, second_left: true },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-ror64-rol64",
+            "(ror64 (rol64 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 64, first_left: true, second_left: false },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-ror64-ror64",
+            "(ror64 (ror64 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 64, first_left: false, second_left: false },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-rol32-rol32",
+            "(rol32 (rol32 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 32, first_left: true, second_left: true },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-rol32-ror32",
+            "(rol32 (ror32 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 32, first_left: false, second_left: true },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-ror32-rol32",
+            "(ror32 (rol32 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 32, first_left: true, second_left: false },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "fuse-ror32-ror32",
+            "(ror32 (ror32 ?x ?k1) ?k2)".parse::<Pattern<CryptoLang>>().unwrap(),
+            RotFuseApplier { x: "?x".parse().unwrap(), k1: "?k1".parse().unwrap(), k2: "?k2".parse().unwrap(), width: 32, first_left: false, second_left: false },
+        )
+        .unwrap(),
+    ];
+    for cmp in ["eq", "ne", "lts", "ltu", "les", "leu", "gts", "gtu", "ges", "geu"] {
+        for norm in ["norm_bool", "norm_u8", "norm_u16", "norm_u32"] {
+            let lhs: Pattern<CryptoLang> = format!("({norm} ({cmp} ?a ?b))").parse().unwrap();
+            let rhs: Pattern<CryptoLang> = format!("({cmp} ?a ?b)").parse().unwrap();
+            r.push(Rewrite::new(format!("{norm}-{cmp}"), lhs, rhs).unwrap());
+        }
+    }
+    r
 }
 
 const RAW_U64: IntKind = IntKind { bits: 64, signed: false, is_bool: false };
@@ -272,6 +522,17 @@ fn kind_of(node: &CryptoLang) -> IntKind {
         CryptoLang::NormU16(_) => IntKind { bits: 16, signed: false, is_bool: false },
         CryptoLang::NormI16(_) => IntKind { bits: 16, signed: true, is_bool: false },
         CryptoLang::NormU32(_)
+        | CryptoLang::Neg32(_)
+        | CryptoLang::Not32(_)
+        | CryptoLang::LeaScale32_3(_)
+        | CryptoLang::LeaScale32_5(_)
+        | CryptoLang::LeaScale32_9(_)
+        | CryptoLang::Add32(_)
+        | CryptoLang::Sub32(_)
+        | CryptoLang::Mul32(_)
+        | CryptoLang::And32(_)
+        | CryptoLang::Or32(_)
+        | CryptoLang::Xor32(_)
         | CryptoLang::Shl32(_)
         | CryptoLang::Shr32(_)
         | CryptoLang::Sar32(_)
@@ -285,6 +546,29 @@ fn kind_of(node: &CryptoLang) -> IntKind {
             IntKind { bits: 8, signed: false, is_bool: false }
         }
         _ => RAW_U64,
+    }
+}
+
+struct CryptoCost;
+
+impl CostFunction<CryptoLang> for CryptoCost {
+    type Cost = usize;
+
+    fn cost<C>(&mut self, enode: &CryptoLang, mut costs: C) -> Self::Cost
+    where
+        C: FnMut(Id) -> Self::Cost,
+    {
+        let op_cost = match enode {
+            CryptoLang::Mul(_) | CryptoLang::Mul32(_) => 4,
+            CryptoLang::LeaScale32_3(_)
+            | CryptoLang::LeaScale32_5(_)
+            | CryptoLang::LeaScale32_9(_)
+            | CryptoLang::LeaScale64_3(_)
+            | CryptoLang::LeaScale64_5(_)
+            | CryptoLang::LeaScale64_9(_) => 2,
+            _ => 1,
+        };
+        enode.fold(op_cost, |sum, id| sum.saturating_add(costs(id)))
     }
 }
 
@@ -316,21 +600,84 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                     _ => return Err(crate::error::CodegenError::UnsupportedBitWidth { bits: kind.bits }),
                 }
             }
-            Op::Neg(s) => egraph.add(CryptoLang::Neg(vreg_to_id[s.0 as usize])),
+            Op::Neg(s) => {
+                let s = vreg_to_id[s.0 as usize];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Neg32(s))
+                } else {
+                    egraph.add(CryptoLang::Neg(s))
+                }
+            }
             Op::Not { src, is_bool } => {
                 let s = vreg_to_id[src.0 as usize];
                 if is_bool {
                     egraph.add(CryptoLang::BoolNot(s))
+                } else if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Not32(s))
                 } else {
                     egraph.add(CryptoLang::Not(s))
                 }
             }
-            Op::Add(a, b) => egraph.add(CryptoLang::Add([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
-            Op::Sub(a, b) => egraph.add(CryptoLang::Sub([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
-            Op::Mul(a, b) => egraph.add(CryptoLang::Mul([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
-            Op::And(a, b) => egraph.add(CryptoLang::And([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
-            Op::Or(a, b) => egraph.add(CryptoLang::Or([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
-            Op::Xor(a, b) => egraph.add(CryptoLang::Xor([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::LeaScale { base, scale } => {
+                let b = vreg_to_id[base.0 as usize];
+                match (matches!(inst.kind.bits, 8 | 16 | 32), scale) {
+                    (true, 2) => egraph.add(CryptoLang::LeaScale32_3(b)),
+                    (true, 4) => egraph.add(CryptoLang::LeaScale32_5(b)),
+                    (true, 8) => egraph.add(CryptoLang::LeaScale32_9(b)),
+                    (false, 2) => egraph.add(CryptoLang::LeaScale64_3(b)),
+                    (false, 4) => egraph.add(CryptoLang::LeaScale64_5(b)),
+                    (false, 8) => egraph.add(CryptoLang::LeaScale64_9(b)),
+                    _ => unreachable!("invalid LeaScale"),
+                }
+            }
+            Op::Add(a, b) => {
+                let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Add32(pair))
+                } else {
+                    egraph.add(CryptoLang::Add(pair))
+                }
+            }
+            Op::Sub(a, b) => {
+                let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Sub32(pair))
+                } else {
+                    egraph.add(CryptoLang::Sub(pair))
+                }
+            }
+            Op::Mul(a, b) => {
+                let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Mul32(pair))
+                } else {
+                    egraph.add(CryptoLang::Mul(pair))
+                }
+            }
+            Op::And(a, b) => {
+                let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::And32(pair))
+                } else {
+                    egraph.add(CryptoLang::And(pair))
+                }
+            }
+            Op::Or(a, b) => {
+                let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Or32(pair))
+                } else {
+                    egraph.add(CryptoLang::Or(pair))
+                }
+            }
+            Op::Xor(a, b) => {
+                let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
+                if matches!(inst.kind.bits, 8 | 16 | 32) {
+                    egraph.add(CryptoLang::Xor32(pair))
+                } else {
+                    egraph.add(CryptoLang::Xor(pair))
+                }
+            }
             Op::Shl { lhs, rhs, bits } => {
                 let pair = [vreg_to_id[lhs.0 as usize], vreg_to_id[rhs.0 as usize]];
                 match bits {
@@ -397,7 +744,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
         .with_node_limit(4_000)
         .run(&rules());
 
-    let extractor = Extractor::new(&runner.egraph, egg::AstSize);
+    let extractor = Extractor::new(&runner.egraph, CryptoCost);
     let (_, best) = extractor.find_best(root);
 
     *func = rebuild_ir(&best)?;
@@ -442,15 +789,18 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>) -> Result<FuncIr> {
         let op = match *node {
             CryptoLang::Num(c) => Op::Const(c),
             CryptoLang::Arg(_) => unreachable!(),
-            CryptoLang::Neg(a) => Op::Neg(g(a)),
-            CryptoLang::Not(a) => Op::Not { src: g(a), is_bool: false },
+            CryptoLang::Neg(a) | CryptoLang::Neg32(a) => Op::Neg(g(a)),
+            CryptoLang::Not(a) | CryptoLang::Not32(a) => Op::Not { src: g(a), is_bool: false },
             CryptoLang::BoolNot(a) => Op::Not { src: g(a), is_bool: true },
-            CryptoLang::Add([a, b]) => Op::Add(g(a), g(b)),
-            CryptoLang::Sub([a, b]) => Op::Sub(g(a), g(b)),
-            CryptoLang::Mul([a, b]) => Op::Mul(g(a), g(b)),
-            CryptoLang::And([a, b]) => Op::And(g(a), g(b)),
-            CryptoLang::Or([a, b]) => Op::Or(g(a), g(b)),
-            CryptoLang::Xor([a, b]) => Op::Xor(g(a), g(b)),
+            CryptoLang::LeaScale32_3(a) | CryptoLang::LeaScale64_3(a) => Op::LeaScale { base: g(a), scale: 2 },
+            CryptoLang::LeaScale32_5(a) | CryptoLang::LeaScale64_5(a) => Op::LeaScale { base: g(a), scale: 4 },
+            CryptoLang::LeaScale32_9(a) | CryptoLang::LeaScale64_9(a) => Op::LeaScale { base: g(a), scale: 8 },
+            CryptoLang::Add([a, b]) | CryptoLang::Add32([a, b]) => Op::Add(g(a), g(b)),
+            CryptoLang::Sub([a, b]) | CryptoLang::Sub32([a, b]) => Op::Sub(g(a), g(b)),
+            CryptoLang::Mul([a, b]) | CryptoLang::Mul32([a, b]) => Op::Mul(g(a), g(b)),
+            CryptoLang::And([a, b]) | CryptoLang::And32([a, b]) => Op::And(g(a), g(b)),
+            CryptoLang::Or([a, b]) | CryptoLang::Or32([a, b]) => Op::Or(g(a), g(b)),
+            CryptoLang::Xor([a, b]) | CryptoLang::Xor32([a, b]) => Op::Xor(g(a), g(b)),
             CryptoLang::Shl64([a, b]) => Op::Shl { lhs: g(a), rhs: g(b), bits: 64 },
             CryptoLang::Shl32([a, b]) => Op::Shl { lhs: g(a), rhs: g(b), bits: 32 },
             CryptoLang::Shl16([a, b]) => Op::Shl { lhs: g(a), rhs: g(b), bits: 16 },
