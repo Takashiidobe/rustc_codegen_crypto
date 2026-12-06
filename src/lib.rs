@@ -12,6 +12,7 @@ extern crate rustc_target;
 #[allow(unused_extern_crates)]
 extern crate rustc_driver;
 
+mod audit;
 mod egraph;
 mod emit;
 mod error;

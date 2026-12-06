@@ -1,0 +1,75 @@
+use iced_x86::{Formatter, Instruction, IntelFormatter, Mnemonic, OpKind, Register};
+
+use crate::error::{CodegenError, Result};
+
+fn is_ct_mnemonic(m: Mnemonic) -> bool {
+    matches!(
+        m,
+        Mnemonic::Mov
+            | Mnemonic::Movzx
+            | Mnemonic::Movsx
+            | Mnemonic::Movsxd
+            | Mnemonic::Push
+            | Mnemonic::Pop
+            | Mnemonic::Ret
+            | Mnemonic::Lea
+            | Mnemonic::Add
+            | Mnemonic::Sub
+            | Mnemonic::Imul
+            | Mnemonic::Neg
+            | Mnemonic::Not
+            | Mnemonic::And
+            | Mnemonic::Or
+            | Mnemonic::Xor
+            | Mnemonic::Shl
+            | Mnemonic::Shr
+            | Mnemonic::Sar
+            | Mnemonic::Rol
+            | Mnemonic::Ror
+            | Mnemonic::Cmp
+            | Mnemonic::Sete
+            | Mnemonic::Setne
+            | Mnemonic::Setl
+            | Mnemonic::Setle
+            | Mnemonic::Setg
+            | Mnemonic::Setge
+            | Mnemonic::Setb
+            | Mnemonic::Setbe
+            | Mnemonic::Seta
+            | Mnemonic::Setae
+    )
+}
+
+fn format_inst(inst: &Instruction) -> String {
+    let mut formatter = IntelFormatter::new();
+    let mut s = String::new();
+    formatter.format(inst, &mut s);
+    s
+}
+
+/// Verifies that every emitted instruction is in the constant-time allowlist
+/// and that any memory operands are fixed-offset stack/spill accesses on `rbp`/`rsp`.
+pub fn verify_ct(symbol: &str, insts: &[Instruction]) -> Result<()> {
+    for inst in insts {
+        if !is_ct_mnemonic(inst.mnemonic()) {
+            return Err(CodegenError::NonConstantTimeInstruction {
+                symbol: symbol.to_string(),
+                inst: format_inst(inst),
+            });
+        }
+
+        for i in 0..inst.op_count() {
+            if inst.op_kind(i) == OpKind::Memory {
+                let index_ok = inst.memory_index() == Register::None;
+                let base_ok = matches!(inst.memory_base(), Register::RBP | Register::RSP);
+                if !index_ok || !base_ok {
+                    return Err(CodegenError::UnsafeMemoryOperand {
+                        symbol: symbol.to_string(),
+                        inst: format_inst(inst),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}

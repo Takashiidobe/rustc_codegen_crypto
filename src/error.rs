@@ -95,6 +95,20 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::lower::regalloc))]
     RegAlloc(#[from] regalloc2::RegAllocError),
 
+    #[error("non-constant-time instruction in `{symbol}`: `{inst}`")]
+    #[diagnostic(
+        code(crypto::audit::non_constant_time_instruction),
+        help("only fixed-latency, non-branching instructions are permitted")
+    )]
+    NonConstantTimeInstruction { symbol: String, inst: String },
+
+    #[error("unsafe memory operand in `{symbol}`: `{inst}`")]
+    #[diagnostic(
+        code(crypto::audit::unsafe_memory_operand),
+        help("only fixed-offset stack/spill memory operands on rbp/rsp are permitted")
+    )]
+    UnsafeMemoryOperand { symbol: String, inst: String },
+
     #[error("failed to format MIR: {0}")]
     #[diagnostic(code(crypto::lower::mir_write))]
     MirWrite(#[from] std::io::Error),
@@ -144,6 +158,8 @@ impl CodegenError {
             | Self::UnsupportedBitWidth { .. }
             | Self::Assembler(_)
             | Self::RegAlloc(_)
+            | Self::NonConstantTimeInstruction { .. }
+            | Self::UnsafeMemoryOperand { .. }
             | Self::MirWrite(_)
             | Self::MirUtf8(_)
             | Self::ObjectWrite(_)

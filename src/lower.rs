@@ -9,6 +9,7 @@ use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
 use rustc_span::Span;
 use rustc_target::callconv::PassMode;
 
+use crate::audit;
 use crate::egraph;
 use crate::error::{CodegenError, Result};
 use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, VReg};
@@ -52,9 +53,11 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     ir::optimize(&mut l.ir)?;
     egraph::optimize_with_egg(&mut l.ir)?;
     let (code, insts) = regalloc::allocate_and_emit(&l.ir)?;
+    let symbol = tcx.symbol_name(instance).name.to_string();
+    audit::verify_ct(&symbol, &insts)?;
 
     Ok(LoweredFn {
-        symbol: tcx.symbol_name(instance).name.to_string(),
+        symbol,
         code,
         insts,
         mir: String::from_utf8(mir)?,
