@@ -153,6 +153,9 @@ enum MOp {
     LeaAdd { bits: u32 },
     Load { offset: i32, kind: IntKind },
     Store { offset: i32, kind: IntKind },
+    Add128,
+    Sub128,
+    MulWide64,
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
     Shift { kind: ShiftKind, bits: u32 },
@@ -281,6 +284,46 @@ fn legalize(func: &FuncIr) -> MFunc {
                 MOp::Store { offset, kind },
                 vec![Operand::reg_use(rv(base)), Operand::reg_use(rv(val))],
             ),
+            Op::Add128 { lo1, hi1, lo2, hi2 } => {
+                let d2 = rv(inst.dst2.expect("Add128 missing dst2"));
+                (
+                    MOp::Add128,
+                    vec![
+                        Operand::reg_reuse_def(d, 2),
+                        Operand::reg_reuse_def(d2, 3),
+                        Operand::reg_use(rv(lo1)),
+                        Operand::reg_use(rv(hi1)),
+                        Operand::reg_use(rv(lo2)),
+                        Operand::reg_use(rv(hi2)),
+                    ],
+                )
+            }
+            Op::Sub128 { lo1, hi1, lo2, hi2 } => {
+                let d2 = rv(inst.dst2.expect("Sub128 missing dst2"));
+                (
+                    MOp::Sub128,
+                    vec![
+                        Operand::reg_reuse_def(d, 2),
+                        Operand::reg_reuse_def(d2, 3),
+                        Operand::reg_use(rv(lo1)),
+                        Operand::reg_use(rv(hi1)),
+                        Operand::reg_use(rv(lo2)),
+                        Operand::reg_use(rv(hi2)),
+                    ],
+                )
+            }
+            Op::MulWide64(a_v, b_v) => {
+                let d2 = rv(inst.dst2.expect("MulWide64 missing dst2"));
+                (
+                    MOp::MulWide64,
+                    vec![
+                        Operand::reg_fixed_def(d, RAX),
+                        Operand::reg_fixed_def(d2, RDX),
+                        Operand::reg_fixed_use(rv(a_v), RAX),
+                        Operand::reg_use(rv(b_v)),
+                    ],
+                )
+            }
             Op::Add(a, b) => {
                 if let Some(imm) = imm32_of(b) {
                     (
@@ -381,10 +424,13 @@ fn legalize(func: &FuncIr) -> MFunc {
         insts.push(MInst { op, operands });
     }
 
-    let ret_operands = match func.ret {
-        Some(v) => vec![Operand::reg_fixed_use(rv(v), RAX)],
-        None => vec![],
-    };
+    let mut ret_operands = Vec::new();
+    if let Some(v) = func.ret {
+        ret_operands.push(Operand::reg_fixed_use(rv(v), RAX));
+    }
+    if let Some(v2) = func.ret2 {
+        ret_operands.push(Operand::reg_fixed_use(rv(v2), RDX));
+    }
     insts.push(MInst { op: MOp::Ret, operands: ret_operands });
 
     // Drop MovImm instructions whose destination was only used as an immediate.
@@ -548,6 +594,40 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let base = reg64(allocs[0].as_reg().unwrap());
                 let val = allocs[1].as_reg().unwrap();
                 emit_store(&mut a, base, offset, val, kind)?;
+            }
+            MOp::Add128 => {
+                let d_lo = allocs[0].as_reg().unwrap();
+                let d_hi = allocs[1].as_reg().unwrap();
+                let lo2 = allocs[4].as_reg().unwrap();
+                let hi2 = allocs[5].as_reg().unwrap();
+                if d_lo == hi2 {
+                    let scratch = reg64(R11);
+                    a.mov(scratch, reg64(hi2))?;
+                    a.add(reg64(d_lo), reg64(lo2))?;
+                    a.adc(reg64(d_hi), scratch)?;
+                } else {
+                    a.add(reg64(d_lo), reg64(lo2))?;
+                    a.adc(reg64(d_hi), reg64(hi2))?;
+                }
+            }
+            MOp::Sub128 => {
+                let d_lo = allocs[0].as_reg().unwrap();
+                let d_hi = allocs[1].as_reg().unwrap();
+                let lo2 = allocs[4].as_reg().unwrap();
+                let hi2 = allocs[5].as_reg().unwrap();
+                if d_lo == hi2 {
+                    let scratch = reg64(R11);
+                    a.mov(scratch, reg64(hi2))?;
+                    a.sub(reg64(d_lo), reg64(lo2))?;
+                    a.sbb(reg64(d_hi), scratch)?;
+                } else {
+                    a.sub(reg64(d_lo), reg64(lo2))?;
+                    a.sbb(reg64(d_hi), reg64(hi2))?;
+                }
+            }
+            MOp::MulWide64 => {
+                let rhs = reg64(allocs[3].as_reg().unwrap());
+                a.mul(rhs)?;
             }
             MOp::Bin { alu, bits } => {
                 let dst = allocs[0].as_reg().unwrap();

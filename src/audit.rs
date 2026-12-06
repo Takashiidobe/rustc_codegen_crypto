@@ -14,8 +14,11 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Ret
             | Mnemonic::Lea
             | Mnemonic::Add
+            | Mnemonic::Adc
             | Mnemonic::Sub
+            | Mnemonic::Sbb
             | Mnemonic::Imul
+            | Mnemonic::Mul
             | Mnemonic::Neg
             | Mnemonic::Not
             | Mnemonic::And

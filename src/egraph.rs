@@ -589,6 +589,9 @@ fn unpack_kind(v: u64) -> IntKind {
 }
 
 pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
+    if func.ret2.is_some() || func.insts.iter().any(|i| i.dst2.is_some()) {
+        return Ok(());
+    }
     let has_mem = func.insts.iter().any(|i| matches!(i.op, Op::Load { .. } | Op::Store { .. }));
     if func.ret.is_none() && !has_mem {
         func.insts.clear();
@@ -662,6 +665,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                 mem_id = egraph.add(CryptoLang::Store([mem_id, b, v, off, k]));
                 mem_id
             }
+            Op::Add128 { .. } | Op::Sub128 { .. } | Op::MulWide64(_, _) => unreachable!(),
             Op::Add(a, b) => {
                 let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
                 if matches!(inst.kind.bits, 8 | 16 | 32) {

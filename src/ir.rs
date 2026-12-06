@@ -31,6 +31,9 @@ pub enum Op {
     LeaScale { base: VReg, scale: u8 },
     Load { base: VReg, offset: i32, kind: IntKind },
     Store { base: VReg, offset: i32, val: VReg, kind: IntKind },
+    Add128 { lo1: VReg, hi1: VReg, lo2: VReg, hi2: VReg },
+    Sub128 { lo1: VReg, hi1: VReg, lo2: VReg, hi2: VReg },
+    MulWide64(VReg, VReg),
     Add(VReg, VReg),
     Sub(VReg, VReg),
     Mul(VReg, VReg),
@@ -47,6 +50,7 @@ pub enum Op {
 #[derive(Clone, Debug)]
 pub struct Inst {
     pub dst: VReg,
+    pub dst2: Option<VReg>,
     pub kind: IntKind,
     pub op: Op,
 }
@@ -54,12 +58,13 @@ pub struct Inst {
 pub struct FuncIr {
     pub insts: Vec<Inst>,
     pub ret: Option<VReg>,
+    pub ret2: Option<VReg>,
     pub next_vreg: u32,
 }
 
 impl FuncIr {
     pub fn new() -> Self {
-        Self { insts: Vec::new(), ret: None, next_vreg: 0 }
+        Self { insts: Vec::new(), ret: None, ret2: None, next_vreg: 0 }
     }
 
     pub fn fresh(&mut self) -> VReg {
@@ -70,8 +75,15 @@ impl FuncIr {
 
     pub fn push(&mut self, kind: IntKind, op: Op) -> VReg {
         let dst = self.fresh();
-        self.insts.push(Inst { dst, kind, op });
+        self.insts.push(Inst { dst, dst2: None, kind, op });
         dst
+    }
+
+    pub fn push2(&mut self, kind: IntKind, op: Op) -> (VReg, VReg) {
+        let dst = self.fresh();
+        let dst2 = self.fresh();
+        self.insts.push(Inst { dst, dst2: Some(dst2), kind, op });
+        (dst, dst2)
     }
 }
 
@@ -86,9 +98,15 @@ impl Op {
             | Op::Not { src: v, .. }
             | Op::LeaScale { base: v, .. }
             | Op::Load { base: v, .. } => r(v),
-            Op::Store { base: a, val: b, .. } => {
+            Op::Store { base: a, val: b, .. } | Op::MulWide64(a, b) => {
                 r(a);
                 r(b);
+            }
+            Op::Add128 { lo1, hi1, lo2, hi2 } | Op::Sub128 { lo1, hi1, lo2, hi2 } => {
+                r(lo1);
+                r(hi1);
+                r(lo2);
+                r(hi2);
             }
             Op::Add(a, b)
             | Op::Sub(a, b)
@@ -116,9 +134,15 @@ impl Op {
             | Op::Not { src: v, .. }
             | Op::LeaScale { base: v, .. }
             | Op::Load { base: v, .. } => f(v),
-            Op::Store { base: a, val: b, .. } => {
+            Op::Store { base: a, val: b, .. } | Op::MulWide64(a, b) => {
                 f(a);
                 f(b);
+            }
+            Op::Add128 { lo1, hi1, lo2, hi2 } | Op::Sub128 { lo1, hi1, lo2, hi2 } => {
+                f(lo1);
+                f(hi1);
+                f(lo2);
+                f(hi2);
             }
             Op::Add(a, b)
             | Op::Sub(a, b)
@@ -182,15 +206,22 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
     if let Some(ret) = &mut func.ret {
         *ret = remap[ret.0 as usize];
     }
+    if let Some(ret2) = &mut func.ret2 {
+        *ret2 = remap[ret2.0 as usize];
+    }
 
     // Dead code elimination (reverse pass over SSA).
     let mut used = vec![false; n];
     if let Some(ret) = func.ret {
         used[ret.0 as usize] = true;
     }
+    if let Some(ret2) = func.ret2 {
+        used[ret2.0 as usize] = true;
+    }
     let mut keep = vec![false; func.insts.len()];
     for (i, inst) in func.insts.iter().enumerate().rev() {
-        if used[inst.dst.0 as usize] || matches!(inst.op, Op::Store { .. }) {
+        let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
+        if used[inst.dst.0 as usize] || dst2_used || matches!(inst.op, Op::Store { .. }) {
             keep[i] = true;
             inst.op.visit_uses(|v| used[v.0 as usize] = true);
         }
@@ -209,7 +240,7 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
 fn op_latency(op: &Op) -> u32 {
     match op {
         Op::Arg { .. } | Op::Const(_) | Op::Copy(_) => 0,
-        Op::Mul(_, _) => 3,
+        Op::Mul(_, _) | Op::MulWide64(_, _) => 3,
         Op::Load { .. } => 4,
         _ => 1,
     }
@@ -223,6 +254,9 @@ fn schedule(func: &mut FuncIr) {
     let mut def_inst = vec![usize::MAX; func.next_vreg as usize];
     for (i, inst) in func.insts.iter().enumerate() {
         def_inst[inst.dst.0 as usize] = i;
+        if let Some(d2) = inst.dst2 {
+            def_inst[d2.0 as usize] = i;
+        }
     }
 
     let mut succs: Vec<Vec<usize>> = vec![Vec::new(); m];

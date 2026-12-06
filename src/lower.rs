@@ -30,12 +30,18 @@ enum ResolvedPlace {
     Mem { base: VReg, offset: i32, kind: IntKind },
 }
 
+#[derive(Clone, Copy)]
+enum LocalVal {
+    Scalar(VReg),
+    Pair(VReg, VReg),
+}
+
 struct Lowerer<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     instance: Instance<'tcx>,
     body: &'a Body<'tcx>,
     ir: FuncIr,
-    locals: Vec<Option<VReg>>,
+    locals: Vec<Option<LocalVal>>,
 }
 
 pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
@@ -82,7 +88,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             }
             _ => return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() }),
         };
-        if bits > 64 {
+        if bits > 128 {
             return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() });
         }
         Ok(IntKind { bits, signed, is_bool })
@@ -121,7 +127,15 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             match elem {
                 PlaceElem::Deref => {
                     let ptr_vreg = match mem {
-                        None => self.locals[place.local.as_usize()].expect("use of uninitialized local"),
+                        None => match self.locals[place.local.as_usize()]
+                            .as_ref()
+                            .expect("use of uninitialized local")
+                        {
+                            LocalVal::Scalar(v) => *v,
+                            LocalVal::Pair(..) => {
+                                return Err(CodegenError::UnsupportedPlaceProjection { span });
+                            }
+                        },
                         Some((base, off)) => {
                             let offset = i32::try_from(off)
                                 .map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
@@ -161,8 +175,10 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 PlaceElem::Index(idx_local) => {
                     let (base, off) =
                         mem.ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
-                    let idx_vreg = self.locals[idx_local.as_usize()]
-                        .ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    let idx_vreg = match self.locals[idx_local.as_usize()] {
+                        Some(LocalVal::Scalar(v)) => v,
+                        _ => return Err(CodegenError::UnsupportedPlaceProjection { span }),
+                    };
                     let idx = self
                         .const_u64_of_vreg(idx_vreg)
                         .ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
@@ -202,14 +218,24 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             match arg.mode {
                 PassMode::Ignore => {}
                 PassMode::Direct(_) => {
-                    if reg_idx >= MAX_REG_ARGS {
-                        return Err(CodegenError::StackArgsUnsupported { span: fn_span });
-                    }
                     let kind = self.local_kind(local, fn_span)?;
-                    let raw = self.ir.push(RAW_U64, Op::Arg { reg_idx });
-                    let norm = self.ir.push(kind, Op::Norm { src: raw, kind });
-                    self.locals[local.as_usize()] = Some(norm);
-                    reg_idx += 1;
+                    if kind.bits == 128 {
+                        if reg_idx + 1 >= MAX_REG_ARGS {
+                            return Err(CodegenError::StackArgsUnsupported { span: fn_span });
+                        }
+                        let lo = self.ir.push(RAW_U64, Op::Arg { reg_idx });
+                        let hi = self.ir.push(RAW_U64, Op::Arg { reg_idx: reg_idx + 1 });
+                        self.locals[local.as_usize()] = Some(LocalVal::Pair(lo, hi));
+                        reg_idx += 2;
+                    } else {
+                        if reg_idx >= MAX_REG_ARGS {
+                            return Err(CodegenError::StackArgsUnsupported { span: fn_span });
+                        }
+                        let raw = self.ir.push(RAW_U64, Op::Arg { reg_idx });
+                        let norm = self.ir.push(kind, Op::Norm { src: raw, kind });
+                        self.locals[local.as_usize()] = Some(LocalVal::Scalar(norm));
+                        reg_idx += 1;
+                    }
                 }
                 _ => return Err(CodegenError::NonScalarArg { span: fn_span }),
             }
@@ -239,13 +265,25 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         match self.resolve_place(place, span)? {
                             ResolvedPlace::Local(dest) => {
                                 let kind = self.local_kind(dest, span)?;
-                                let val = self.rvalue(rvalue, kind, span)?;
-                                let norm = self.ir.push(kind, Op::Norm { src: val, kind });
-                                self.locals[dest.as_usize()] = Some(norm);
+                                let val = self.rvalue_val(rvalue, kind, span)?;
+                                let stored = match val {
+                                    LocalVal::Scalar(v) => {
+                                        LocalVal::Scalar(self.ir.push(kind, Op::Norm { src: v, kind }))
+                                    }
+                                    LocalVal::Pair(lo, hi) => LocalVal::Pair(lo, hi),
+                                };
+                                self.locals[dest.as_usize()] = Some(stored);
                             }
                             ResolvedPlace::Mem { base, offset, kind } => {
-                                let val = self.rvalue(rvalue, kind, span)?;
-                                self.ir.push(kind, Op::Store { base, offset, val, kind });
+                                match self.rvalue_val(rvalue, kind, span)? {
+                                    LocalVal::Scalar(val) => {
+                                        self.ir.push(kind, Op::Store { base, offset, val, kind });
+                                    }
+                                    LocalVal::Pair(lo, hi) => {
+                                        self.ir.push(RAW_U64, Op::Store { base, offset, val: lo, kind: RAW_U64 });
+                                        self.ir.push(RAW_U64, Op::Store { base, offset: offset + 8, val: hi, kind: RAW_U64 });
+                                    }
+                                }
                             }
                         }
                     }
@@ -269,8 +307,8 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     {
                         let dest = self.place_local(destination, span)?;
                         let kind = self.local_kind(dest, span)?;
-                        let lhs = self.load(&args[0].node, span)?;
-                        let rhs = self.load(&args[1].node, span)?;
+                        let lhs = self.load_scalar(&args[0].node, span)?;
+                        let rhs = self.load_scalar(&args[1].node, span)?;
                         let op = if is_left {
                             Op::Rol { lhs, rhs, bits: kind.bits }
                         } else {
@@ -278,7 +316,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         };
                         let val = self.ir.push(kind, op);
                         let norm = self.ir.push(kind, Op::Norm { src: val, kind });
-                        self.locals[dest.as_usize()] = Some(norm);
+                        self.locals[dest.as_usize()] = Some(LocalVal::Scalar(norm));
                         bb = *next;
                     } else {
                         return Err(CodegenError::UnsupportedTerminator {
@@ -297,7 +335,14 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         }
         match fn_abi.ret.mode {
             PassMode::Ignore => self.ir.ret = None,
-            PassMode::Direct(_) => self.ir.ret = self.locals[Local::ZERO.as_usize()],
+            PassMode::Direct(_) => match self.locals[Local::ZERO.as_usize()] {
+                Some(LocalVal::Scalar(v)) => self.ir.ret = Some(v),
+                Some(LocalVal::Pair(lo, hi)) => {
+                    self.ir.ret = Some(lo);
+                    self.ir.ret2 = Some(hi);
+                }
+                None => {}
+            },
             _ => return Err(CodegenError::NonScalarReturn { span: fn_span }),
         }
         Ok(())
@@ -322,14 +367,38 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         self.int_kind(op.ty(&self.body.local_decls, self.tcx), span)
     }
 
-    fn load(&mut self, op: &Operand<'tcx>, span: Span) -> Result<VReg> {
+    fn load_scalar(&mut self, op: &Operand<'tcx>, span: Span) -> Result<VReg> {
+        match self.load_val(op, span)? {
+            LocalVal::Scalar(v) => Ok(v),
+            LocalVal::Pair(..) => Err(CodegenError::UnsupportedType {
+                span,
+                ty: op.ty(&self.body.local_decls, self.tcx).to_string(),
+            }),
+        }
+    }
+
+    fn load_val(&mut self, op: &Operand<'tcx>, span: Span) -> Result<LocalVal> {
         match op {
             Operand::Copy(place) | Operand::Move(place) => match self.resolve_place(place, span)? {
                 ResolvedPlace::Local(local) => {
-                    Ok(self.locals[local.as_usize()].expect("use of uninitialized local"))
+                    Ok(self.locals[local.as_usize()]
+                        .as_ref()
+                        .map(|v| match *v {
+                            LocalVal::Scalar(x) => LocalVal::Scalar(x),
+                            LocalVal::Pair(lo, hi) => LocalVal::Pair(lo, hi),
+                        })
+                        .expect("use of uninitialized local"))
                 }
                 ResolvedPlace::Mem { base, offset, kind } => {
-                    Ok(self.ir.push(kind, Op::Load { base, offset, kind }))
+                    if kind.bits == 128 {
+                        let lo = self.ir.push(RAW_U64, Op::Load { base, offset, kind: RAW_U64 });
+                        let hi = self
+                            .ir
+                            .push(RAW_U64, Op::Load { base, offset: offset + 8, kind: RAW_U64 });
+                        Ok(LocalVal::Pair(lo, hi))
+                    } else {
+                        Ok(LocalVal::Scalar(self.ir.push(kind, Op::Load { base, offset, kind })))
+                    }
                 }
             },
             Operand::Constant(c) => {
@@ -338,36 +407,202 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     .const_
                     .try_eval_bits(self.tcx, TypingEnv::fully_monomorphized())
                     .ok_or(CodegenError::ConstEval { span })?;
-                let value = ir::normalize_imm(bits as u64, kind)?;
-                Ok(self.ir.push(kind, Op::Const(value)))
+                if kind.bits == 128 {
+                    let lo = self.ir.push(RAW_U64, Op::Const(bits as u64));
+                    let hi = self.ir.push(RAW_U64, Op::Const((bits >> 64) as u64));
+                    Ok(LocalVal::Pair(lo, hi))
+                } else {
+                    let value = ir::normalize_imm(bits as u64, kind)?;
+                    Ok(LocalVal::Scalar(self.ir.push(kind, Op::Const(value))))
+                }
             }
             Operand::RuntimeChecks(_) => Err(CodegenError::RuntimeChecksUnsupported { span }),
         }
     }
 
-    fn rvalue(&mut self, rvalue: &Rvalue<'tcx>, dst_kind: IntKind, span: Span) -> Result<VReg> {
+    fn rvalue_val(&mut self, rvalue: &Rvalue<'tcx>, dst_kind: IntKind, span: Span) -> Result<LocalVal> {
         match rvalue {
             Rvalue::Use(op, _)
-            | Rvalue::Cast(CastKind::IntToInt | CastKind::PtrToPtr | CastKind::PointerCoercion(..), op, _) => {
-                self.load(op, span)
+            | Rvalue::Cast(CastKind::PtrToPtr | CastKind::PointerCoercion(..), op, _) => {
+                self.load_val(op, span)
+            }
+            Rvalue::Cast(CastKind::IntToInt, op, _) => {
+                let src_kind = self.operand_kind(op, span)?;
+                match (self.load_val(op, span)?, dst_kind.bits) {
+                    (LocalVal::Scalar(v), 128) => {
+                        let hi = if src_kind.signed {
+                            let s63 = self.ir.push(RAW_U64, Op::Const(63));
+                            self.ir.push(RAW_U64, Op::Shr { lhs: v, rhs: s63, bits: 64, signed: true })
+                        } else {
+                            self.ir.push(RAW_U64, Op::Const(0))
+                        };
+                        Ok(LocalVal::Pair(v, hi))
+                    }
+                    (LocalVal::Pair(lo, _), b) if b <= 64 => Ok(LocalVal::Scalar(lo)),
+                    (other, _) => Ok(other),
+                }
             }
             Rvalue::UnaryOp(UnOp::Not, op) => {
                 let kind = self.operand_kind(op, span)?;
-                let src = self.load(op, span)?;
-                Ok(self.ir.push(dst_kind, Op::Not { src, is_bool: kind.is_bool }))
+                match self.load_val(op, span)? {
+                    LocalVal::Scalar(src) => {
+                        Ok(LocalVal::Scalar(self.ir.push(dst_kind, Op::Not { src, is_bool: kind.is_bool })))
+                    }
+                    LocalVal::Pair(lo, hi) => {
+                        let nlo = self.ir.push(RAW_U64, Op::Not { src: lo, is_bool: false });
+                        let nhi = self.ir.push(RAW_U64, Op::Not { src: hi, is_bool: false });
+                        Ok(LocalVal::Pair(nlo, nhi))
+                    }
+                }
             }
-            Rvalue::UnaryOp(UnOp::Neg, op) => {
-                let src = self.load(op, span)?;
-                Ok(self.ir.push(dst_kind, Op::Neg(src)))
-            }
+            Rvalue::UnaryOp(UnOp::Neg, op) => match self.load_val(op, span)? {
+                LocalVal::Scalar(src) => Ok(LocalVal::Scalar(self.ir.push(dst_kind, Op::Neg(src)))),
+                LocalVal::Pair(lo, hi) => {
+                    let z1 = self.ir.push(RAW_U64, Op::Const(0));
+                    let z2 = self.ir.push(RAW_U64, Op::Const(0));
+                    let (nlo, nhi) = self.ir.push2(RAW_U64, Op::Sub128 { lo1: z1, hi1: z2, lo2: lo, hi2: hi });
+                    Ok(LocalVal::Pair(nlo, nhi))
+                }
+            },
             Rvalue::BinaryOp(op, operands) => {
                 let (lhs, rhs) = &**operands;
                 let kind = self.operand_kind(lhs, span)?;
-                let l = self.load(lhs, span)?;
-                let r = self.load(rhs, span)?;
-                self.binop(*op, kind, dst_kind, l, r, span)
+                if kind.bits == 128 {
+                    let l = self.load_val(lhs, span)?;
+                    let r = self.load_val(rhs, span)?;
+                    self.binop128(*op, kind, l, r, span)
+                } else {
+                    let l = self.load_scalar(lhs, span)?;
+                    let r = self.load_scalar(rhs, span)?;
+                    Ok(LocalVal::Scalar(self.binop(*op, kind, dst_kind, l, r, span)?))
+                }
             }
             _ => Err(CodegenError::UnsupportedRvalue { span }),
+        }
+    }
+
+    fn binop128(
+        &mut self,
+        op: BinOp,
+        op_kind: IntKind,
+        lhs: LocalVal,
+        rhs: LocalVal,
+        span: Span,
+    ) -> Result<LocalVal> {
+        let LocalVal::Pair(lo1, hi1) = lhs else {
+            return Err(CodegenError::UnsupportedRvalue { span });
+        };
+        match op {
+            BinOp::Add | BinOp::AddUnchecked => {
+                let LocalVal::Pair(lo2, hi2) = rhs else {
+                    return Err(CodegenError::UnsupportedRvalue { span });
+                };
+                let (lo, hi) = self.ir.push2(RAW_U64, Op::Add128 { lo1, hi1, lo2, hi2 });
+                Ok(LocalVal::Pair(lo, hi))
+            }
+            BinOp::Sub | BinOp::SubUnchecked => {
+                let LocalVal::Pair(lo2, hi2) = rhs else {
+                    return Err(CodegenError::UnsupportedRvalue { span });
+                };
+                let (lo, hi) = self.ir.push2(RAW_U64, Op::Sub128 { lo1, hi1, lo2, hi2 });
+                Ok(LocalVal::Pair(lo, hi))
+            }
+            BinOp::Mul | BinOp::MulUnchecked => {
+                let LocalVal::Pair(lo2, hi2) = rhs else {
+                    return Err(CodegenError::UnsupportedRvalue { span });
+                };
+                let (lo, hi_base) = self.ir.push2(RAW_U64, Op::MulWide64(lo1, lo2));
+                let p1 = self.ir.push(RAW_U64, Op::Mul(lo1, hi2));
+                let p2 = self.ir.push(RAW_U64, Op::Mul(hi1, lo2));
+                let cross = self.ir.push(RAW_U64, Op::Add(p1, p2));
+                let hi = self.ir.push(RAW_U64, Op::Add(hi_base, cross));
+                Ok(LocalVal::Pair(lo, hi))
+            }
+            BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => {
+                let LocalVal::Pair(lo2, hi2) = rhs else {
+                    return Err(CodegenError::UnsupportedRvalue { span });
+                };
+                let (lo_op, hi_op) = match op {
+                    BinOp::BitAnd => (Op::And(lo1, lo2), Op::And(hi1, hi2)),
+                    BinOp::BitOr => (Op::Or(lo1, lo2), Op::Or(hi1, hi2)),
+                    BinOp::BitXor => (Op::Xor(lo1, lo2), Op::Xor(hi1, hi2)),
+                    _ => unreachable!(),
+                };
+                Ok(LocalVal::Pair(self.ir.push(RAW_U64, lo_op), self.ir.push(RAW_U64, hi_op)))
+            }
+            BinOp::Shl | BinOp::ShlUnchecked | BinOp::Shr | BinOp::ShrUnchecked => {
+                let rhs_v = match rhs {
+                    LocalVal::Scalar(v) => v,
+                    LocalVal::Pair(lo, _) => lo,
+                };
+                let k = self
+                    .const_u64_of_vreg(rhs_v)
+                    .ok_or_else(|| CodegenError::UnsupportedBinOp { span, op: format!("{op:?}") })?
+                    & 127;
+                let is_shl = matches!(op, BinOp::Shl | BinOp::ShlUnchecked);
+                if k == 0 {
+                    return Ok(LocalVal::Pair(lo1, hi1));
+                }
+                if k == 64 {
+                    return if is_shl {
+                        let z = self.ir.push(RAW_U64, Op::Const(0));
+                        Ok(LocalVal::Pair(z, lo1))
+                    } else if op_kind.signed {
+                        let c63 = self.ir.push(RAW_U64, Op::Const(63));
+                        let sign = self
+                            .ir
+                            .push(RAW_U64, Op::Shr { lhs: hi1, rhs: c63, bits: 64, signed: true });
+                        Ok(LocalVal::Pair(hi1, sign))
+                    } else {
+                        let z = self.ir.push(RAW_U64, Op::Const(0));
+                        Ok(LocalVal::Pair(hi1, z))
+                    };
+                }
+                if k < 64 {
+                    let ck = self.ir.push(RAW_U64, Op::Const(k));
+                    let c_inv = self.ir.push(RAW_U64, Op::Const(64 - k));
+                    if is_shl {
+                        let lo = self.ir.push(RAW_U64, Op::Shl { lhs: lo1, rhs: ck, bits: 64 });
+                        let h1 = self.ir.push(RAW_U64, Op::Shl { lhs: hi1, rhs: ck, bits: 64 });
+                        let h2 = self
+                            .ir
+                            .push(RAW_U64, Op::Shr { lhs: lo1, rhs: c_inv, bits: 64, signed: false });
+                        let hi = self.ir.push(RAW_U64, Op::Or(h1, h2));
+                        Ok(LocalVal::Pair(lo, hi))
+                    } else {
+                        let l1 = self
+                            .ir
+                            .push(RAW_U64, Op::Shr { lhs: lo1, rhs: ck, bits: 64, signed: false });
+                        let l2 = self.ir.push(RAW_U64, Op::Shl { lhs: hi1, rhs: c_inv, bits: 64 });
+                        let lo = self.ir.push(RAW_U64, Op::Or(l1, l2));
+                        let hi = self.ir.push(
+                            RAW_U64,
+                            Op::Shr { lhs: hi1, rhs: ck, bits: 64, signed: op_kind.signed },
+                        );
+                        Ok(LocalVal::Pair(lo, hi))
+                    }
+                } else {
+                    let ck = self.ir.push(RAW_U64, Op::Const(k - 64));
+                    if is_shl {
+                        let z = self.ir.push(RAW_U64, Op::Const(0));
+                        let hi = self.ir.push(RAW_U64, Op::Shl { lhs: lo1, rhs: ck, bits: 64 });
+                        Ok(LocalVal::Pair(z, hi))
+                    } else {
+                        let lo = self.ir.push(
+                            RAW_U64,
+                            Op::Shr { lhs: hi1, rhs: ck, bits: 64, signed: op_kind.signed },
+                        );
+                        let hi = if op_kind.signed {
+                            let c63 = self.ir.push(RAW_U64, Op::Const(63));
+                            self.ir.push(RAW_U64, Op::Shr { lhs: hi1, rhs: c63, bits: 64, signed: true })
+                        } else {
+                            self.ir.push(RAW_U64, Op::Const(0))
+                        };
+                        Ok(LocalVal::Pair(lo, hi))
+                    }
+                }
+            }
+            _ => Err(CodegenError::UnsupportedBinOp { span, op: format!("{op:?}") }),
         }
     }
 
