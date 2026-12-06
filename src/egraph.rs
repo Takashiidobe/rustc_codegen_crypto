@@ -25,6 +25,40 @@ impl std::str::FromStr for ExtVReg {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RolMask128(pub u8);
+
+impl std::fmt::Display for RolMask128 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "vrmask128_{}", self.0)
+    }
+}
+
+impl std::str::FromStr for RolMask128 {
+    type Err = std::num::ParseIntError;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let rest = s.strip_prefix("vrmask128_").ok_or_else(|| "".parse::<u8>().unwrap_err())?;
+        Ok(Self(rest.parse()?))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RolMask256(pub u8);
+
+impl std::fmt::Display for RolMask256 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "vrmask256_{}", self.0)
+    }
+}
+
+impl std::str::FromStr for RolMask256 {
+    type Err = std::num::ParseIntError;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let rest = s.strip_prefix("vrmask256_").ok_or_else(|| "".parse::<u8>().unwrap_err())?;
+        Ok(Self(rest.parse()?))
+    }
+}
+
 define_language! {
     pub enum CryptoLang {
         Num(u64),
@@ -90,6 +124,8 @@ define_language! {
         "store" = Store([Id; 5]),
         "seq" = Seq([Id; 2]),
         Ext(ExtVReg),
+        VRolMask128(RolMask128),
+        VRolMask256(RolMask256),
         // 128-bit SIMD
         "varg" = VArg(Id),
         "stack_arg" = StackArg(Id),
@@ -571,6 +607,9 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
             },
         )
         .unwrap(),
+        rewrite!("vrol32-16"; "(vrol32 ?x 16)" => "(vpshufb ?x vrmask128_16)"),
+        rewrite!("vrol32-8"; "(vrol32 ?x 8)" => "(vpshufb ?x vrmask128_8)"),
+        rewrite!("vrol32-24"; "(vrol32 ?x 24)" => "(vpshufb ?x vrmask128_24)"),
         // 256-bit SIMD commutativity & rotate recognition
         rewrite!("v256_add32-comm"; "(v256_add32 ?a ?b)" => "(v256_add32 ?b ?a)"),
         rewrite!("v256_xor-comm"; "(v256_xor ?a ?b)" => "(v256_xor ?b ?a)"),
@@ -586,6 +625,9 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
             },
         )
         .unwrap(),
+        rewrite!("v256_rol32-16"; "(v256_rol32 ?x 16)" => "(v256_pshufb ?x vrmask256_16)"),
+        rewrite!("v256_rol32-8"; "(v256_rol32 ?x 8)" => "(v256_pshufb ?x vrmask256_8)"),
+        rewrite!("v256_rol32-24"; "(v256_rol32 ?x 24)" => "(v256_pshufb ?x vrmask256_24)"),
         // 512-bit SIMD (AVX-512): vprold + vpternlogd (Ch / Maj)
         rewrite!("v512_add32-comm"; "(v512_add32 ?a ?b)" => "(v512_add32 ?b ?a)"),
         rewrite!("v512_xor-comm"; "(v512_xor ?a ?b)" => "(v512_xor ?b ?a)"),
@@ -632,6 +674,7 @@ fn kind_of(node: &CryptoLang) -> IntKind {
         | CryptoLang::VShr32(_)
         | CryptoLang::VRol32(_)
         | CryptoLang::VPshufb(_)
+        | CryptoLang::VRolMask128(_)
         | CryptoLang::VLoad(_)
         | CryptoLang::VStore(_) => ir::VEC128,
         CryptoLang::V256Arg(_)
@@ -645,6 +688,7 @@ fn kind_of(node: &CryptoLang) -> IntKind {
         | CryptoLang::V256Shr32(_)
         | CryptoLang::V256Rol32(_)
         | CryptoLang::V256Pshufb(_)
+        | CryptoLang::VRolMask256(_)
         | CryptoLang::V256Load(_)
         | CryptoLang::V256Store(_) => ir::VEC256,
         CryptoLang::V512Arg(_)
@@ -715,6 +759,7 @@ impl CostFunction<CryptoLang> for CryptoCost {
     {
         let op_cost = match enode {
             CryptoLang::Mul(_) | CryptoLang::Mul32(_) => 4,
+            CryptoLang::VRol32(_) | CryptoLang::V256Rol32(_) => 4,
             CryptoLang::Ext(_) | CryptoLang::Seq(_) | CryptoLang::Mem0 => 0,
             CryptoLang::LeaScale32_3(_)
             | CryptoLang::LeaScale32_5(_)
@@ -1363,6 +1408,9 @@ fn rebuild_into(
             | CryptoLang::StackArg(_)
             | CryptoLang::Seq(_) => unreachable!(),
             CryptoLang::VConst(id) => Op::VConst(vconsts[consts[usize::from(id)].unwrap() as usize]),
+            CryptoLang::VRolMask128(RolMask128(k)) | CryptoLang::VRolMask256(RolMask256(k)) => {
+                Op::VConst(rol_mask_128(k))
+            }
             CryptoLang::VAdd32([a, b])
             | CryptoLang::V256Add32([a, b])
             | CryptoLang::V512Add32([a, b]) => Op::VAdd32(g(a), g(b)),
@@ -1492,4 +1540,14 @@ fn rebuild_into(
     } else {
         Ok(seq_outs)
     }
+}
+
+fn rol_mask_128(k: u8) -> [u64; 2] {
+    let lo = match k {
+        8 => 0x0605_0407_0201_0003,
+        16 => 0x0504_0706_0100_0302,
+        24 => 0x0407_0605_0003_0201,
+        _ => unreachable!("invalid byte-aligned rotate mask"),
+    };
+    [lo, lo + 0x0808_0808_0808_0808]
 }

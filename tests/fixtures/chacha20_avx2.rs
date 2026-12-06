@@ -672,28 +672,34 @@ fn main() {
 // ASM-NEXT:      vmovdqu ymm2, ymmword ptr [rdi+0x20]
 // ASM-NEXT:      vpaddd ymm1, ymm2, ymmword ptr [rdi]
 // ASM-NEXT:      vpxor ymm0, ymm1, ymmword ptr [rdi+0x60]
-// ASM-NEXT:      vpslld ymm15, ymm0, 0x10
-// ASM-NEXT:      vpsrld ymm4, ymm0, 0x10
-// ASM-NEXT:      vpor ymm4, ymm4, ymm15
+// ASM-NEXT:      mov r11, 0x504070601000302
+// ASM-NEXT:      vmovq xmm3, r11
+// ASM-NEXT:      mov r11, 0xd0c0f0e09080b0a
+// ASM-NEXT:      vpinsrq xmm3, xmm3, r11, 1
+// ASM-NEXT:      vinserti128 ymm3, ymm3, xmm3, 1
+// ASM-NEXT:      vpshufb ymm4, ymm0, ymm3
 // ASM-NEXT:      vpaddd ymm0, ymm4, ymmword ptr [rdi+0x40]
 // ASM-NEXT:      vpxor ymm2, ymm2, ymm0
 // ASM-NEXT:      vpslld ymm15, ymm2, 0xc
 // ASM-NEXT:      vpsrld ymm3, ymm2, 0x14
 // ASM-NEXT:      vpor ymm3, ymm3, ymm15
-// ASM-NEXT:      vpaddd ymm2, ymm1, ymm3
-// ASM-NEXT:      vpxor ymm4, ymm4, ymm2
-// ASM-NEXT:      vpslld ymm15, ymm4, 8
-// ASM-NEXT:      vpsrld ymm6, ymm4, 0x18
-// ASM-NEXT:      vpor ymm6, ymm6, ymm15
-// ASM-NEXT:      vpaddd ymm8, ymm0, ymm6
-// ASM-NEXT:      vpxor ymm10, ymm3, ymm8
-// ASM-NEXT:      vpslld ymm15, ymm10, 7
-// ASM-NEXT:      vpsrld ymm12, ymm10, 0x19
-// ASM-NEXT:      vpor ymm12, ymm12, ymm15
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi], ymm2
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x20], ymm12
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x40], ymm8
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x60], ymm6
+// ASM-NEXT:      vpaddd ymm5, ymm1, ymm3
+// ASM-NEXT:      vpxor ymm7, ymm4, ymm5
+// ASM-NEXT:      mov r11, 0x605040702010003
+// ASM-NEXT:      vmovq xmm1, r11
+// ASM-NEXT:      mov r11, 0xe0d0c0f0a09080b
+// ASM-NEXT:      vpinsrq xmm1, xmm1, r11, 1
+// ASM-NEXT:      vinserti128 ymm1, ymm1, xmm1, 1
+// ASM-NEXT:      vpshufb ymm10, ymm7, ymm1
+// ASM-NEXT:      vpaddd ymm12, ymm0, ymm10
+// ASM-NEXT:      vpxor ymm14, ymm3, ymm12
+// ASM-NEXT:      vpslld ymm15, ymm14, 7
+// ASM-NEXT:      vpsrld ymm0, ymm14, 0x19
+// ASM-NEXT:      vpor ymm0, ymm0, ymm15
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi], ymm5
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x20], ymm0
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x40], ymm12
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x60], ymm10
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
@@ -730,13 +736,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14chacha20_qr_x8:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 2600
-// MCA-NEXT:      Total Cycles: 905
-// MCA-NEXT:      Total uOps: 3600
+// MCA-NEXT:      Instructions: 3200
+// MCA-NEXT:      Total Cycles: 1023
+// MCA-NEXT:      Total uOps: 4400
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.98
-// MCA-NEXT:      IPC: 2.87
-// MCA-NEXT:      Block RThroughput: 6.0
+// MCA-NEXT:      uOps Per Cycle: 4.30
+// MCA-NEXT:      IPC: 3.13
+// MCA-NEXT:      Block RThroughput: 10.0
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

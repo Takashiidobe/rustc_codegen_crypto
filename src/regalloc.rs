@@ -341,7 +341,7 @@ enum MOp {
     Cmp { cond: CmpCond, signed: bool },
     CmpImm { cond: CmpCond, signed: bool, imm: i32 },
     VArg,
-    VConst([u64; 2]),
+    VConst { bits: u32, val: [u64; 2] },
     VAdd32 { bits: u32 },
     VSub32 { bits: u32 },
     VXor { bits: u32 },
@@ -771,7 +771,10 @@ fn legalize(func: &FuncIr) -> MFunc {
                 MOp::VArg,
                 vec![Operand::reg_fixed_def(rvv(inst.dst), VEC_ARG_PREGS[reg_idx])],
             ),
-            Op::VConst(val) => (MOp::VConst(val), vec![Operand::reg_def(rvv(inst.dst))]),
+            Op::VConst(val) => (
+                MOp::VConst { bits, val },
+                vec![Operand::reg_def(rvv(inst.dst))],
+            ),
             Op::VAdd32(a, b) => (
                 MOp::VAdd32 { bits },
                 vec![
@@ -1272,7 +1275,7 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
                 a.mul(rhs)?;
             }
             MOp::VArg => {}
-            MOp::VConst([lo, hi]) => {
+            MOp::VConst { bits, val: [lo, hi] } => {
                 let dst_p = allocs[0].as_reg().unwrap();
                 let dst = xmm(dst_p);
                 if lo == 0 && hi == 0 {
@@ -1287,6 +1290,9 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
                     if hi != 0 {
                         a.mov(reg64(R11), hi)?;
                         a.vpinsrq(dst, dst, reg64(R11), 1)?;
+                    }
+                    if bits == 256 {
+                        a.vinserti128(ymm(dst_p), ymm(dst_p), dst, 1)?;
                     }
                 }
             }

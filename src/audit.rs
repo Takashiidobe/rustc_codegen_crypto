@@ -63,6 +63,7 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Vprold
             | Mnemonic::Vpternlogd
             | Mnemonic::Vpshufb
+            | Mnemonic::Vinserti128
             | Mnemonic::Vzeroupper
     )
 }
