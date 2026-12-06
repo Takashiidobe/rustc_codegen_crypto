@@ -26,20 +26,64 @@ const R15: PReg = PReg::new(13, RegClass::Int);
 const ARG_PREGS: [PReg; 6] = [RDI, RSI, RDX, RCX, R8, R9];
 const CALLEE_SAVED: [PReg; 5] = [RBX, R12, R13, R14, R15];
 
+const XMM0: PReg = PReg::new(14, RegClass::Vector);
+const XMM1: PReg = PReg::new(15, RegClass::Vector);
+const XMM2: PReg = PReg::new(16, RegClass::Vector);
+const XMM3: PReg = PReg::new(17, RegClass::Vector);
+const XMM4: PReg = PReg::new(18, RegClass::Vector);
+const XMM5: PReg = PReg::new(19, RegClass::Vector);
+const XMM6: PReg = PReg::new(20, RegClass::Vector);
+const XMM7: PReg = PReg::new(21, RegClass::Vector);
+const XMM8: PReg = PReg::new(22, RegClass::Vector);
+const XMM9: PReg = PReg::new(23, RegClass::Vector);
+const XMM10: PReg = PReg::new(24, RegClass::Vector);
+const XMM11: PReg = PReg::new(25, RegClass::Vector);
+const XMM12: PReg = PReg::new(26, RegClass::Vector);
+const XMM13: PReg = PReg::new(27, RegClass::Vector);
+const XMM14: PReg = PReg::new(28, RegClass::Vector);
+const XMM15: PReg = PReg::new(29, RegClass::Vector); // dedicated vector scratch
+
+const VEC_ARG_PREGS: [PReg; 8] = [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7];
+
 fn machine_env() -> MachineEnv {
     MachineEnv {
         preferred_regs_by_class: [
             PRegSet::from_iter([RAX, RCX, RDX, RSI, RDI, R8, R9, R10]),
             PRegSet::empty(),
-            PRegSet::empty(),
+            PRegSet::from_iter([
+                XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7, XMM8, XMM9, XMM10, XMM11, XMM12,
+                XMM13, XMM14,
+            ]),
         ],
         non_preferred_regs_by_class: [
             PRegSet::from_iter(CALLEE_SAVED),
             PRegSet::empty(),
             PRegSet::empty(),
         ],
-        scratch_by_class: [Some(R11), None, None],
+        scratch_by_class: [Some(R11), None, Some(XMM15)],
         fixed_stack_slots: vec![],
+    }
+}
+
+fn xmm(p: PReg) -> AsmRegisterXmm {
+    match p.hw_enc() {
+        14 => xmm0,
+        15 => xmm1,
+        16 => xmm2,
+        17 => xmm3,
+        18 => xmm4,
+        19 => xmm5,
+        20 => xmm6,
+        21 => xmm7,
+        22 => xmm8,
+        23 => xmm9,
+        24 => xmm10,
+        25 => xmm11,
+        26 => xmm12,
+        27 => xmm13,
+        28 => xmm14,
+        29 => xmm15,
+        _ => unreachable!("invalid XMM PReg"),
     }
 }
 
@@ -162,6 +206,20 @@ enum MOp {
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool },
     CmpImm { cond: CmpCond, signed: bool, imm: i32 },
+    VArg,
+    VConst([u64; 2]),
+    VAdd32,
+    VSub32,
+    VXor,
+    VAnd,
+    VAndNot,
+    VOr,
+    VShl32(u8),
+    VShr32(u8),
+    VRol32(u8),
+    VPshufb,
+    VLoad(i32),
+    VStore(i32),
     Ret,
 }
 
@@ -228,8 +286,11 @@ impl regalloc2::Function for MFunc {
         self.num_vregs
     }
 
-    fn spillslot_size(&self, _regclass: RegClass) -> usize {
-        1
+    fn spillslot_size(&self, regclass: RegClass) -> usize {
+        match regclass {
+            RegClass::Vector => 2,
+            _ => 1,
+        }
     }
 }
 
@@ -237,12 +298,18 @@ fn rv(v: VReg) -> RVReg {
     RVReg::new(v.0 as usize, RegClass::Int)
 }
 
+fn rvv(v: VReg) -> RVReg {
+    RVReg::new(v.0 as usize, RegClass::Vector)
+}
+
 fn legalize(func: &FuncIr) -> MFunc {
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
+    let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
     for inst in &func.insts {
         if let Op::Const(c) = inst.op {
             consts[inst.dst.0 as usize] = Some(c);
         }
+        is_vec[inst.dst.0 as usize] = inst.kind.is_vec;
     }
     let imm32_of = |v: VReg| -> Option<i32> {
         consts[v.0 as usize].and_then(|c| i32::try_from(c as i64).ok())
@@ -260,7 +327,13 @@ fn legalize(func: &FuncIr) -> MFunc {
                 (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
             }
             Op::Const(c) => (MOp::MovImm(c), vec![Operand::reg_def(d)]),
-            Op::Copy(s) => (MOp::Copy, vec![Operand::reg_def(d), Operand::reg_use(rv(s))]),
+            Op::Copy(s) => {
+                if inst.kind.is_vec {
+                    (MOp::Copy, vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(s))])
+                } else {
+                    (MOp::Copy, vec![Operand::reg_def(d), Operand::reg_use(rv(s))])
+                }
+            }
             Op::Norm { src, kind } => {
                 (MOp::Norm(kind), vec![Operand::reg_def(d), Operand::reg_use(rv(src))])
             }
@@ -324,6 +397,87 @@ fn legalize(func: &FuncIr) -> MFunc {
                     ],
                 )
             }
+            Op::VArg { reg_idx } => (
+                MOp::VArg,
+                vec![Operand::reg_fixed_def(rvv(inst.dst), VEC_ARG_PREGS[reg_idx])],
+            ),
+            Op::VConst(val) => (MOp::VConst(val), vec![Operand::reg_def(rvv(inst.dst))]),
+            Op::VAdd32(a, b) => (
+                MOp::VAdd32,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VSub32(a, b) => (
+                MOp::VSub32,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VXor(a, b) => (
+                MOp::VXor,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VAnd(a, b) => (
+                MOp::VAnd,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VAndNot(a, b) => (
+                MOp::VAndNot,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VOr(a, b) => (
+                MOp::VOr,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VShl32 { lhs, imm } => (
+                MOp::VShl32(imm),
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs))],
+            ),
+            Op::VShr32 { lhs, imm } => (
+                MOp::VShr32(imm),
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs))],
+            ),
+            Op::VRol32 { lhs, imm } => (
+                MOp::VRol32(imm),
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs))],
+            ),
+            Op::VPshufb { lhs, mask } => (
+                MOp::VPshufb,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(lhs)),
+                    Operand::reg_use(rvv(mask)),
+                ],
+            ),
+            Op::VLoad { base, offset } => (
+                MOp::VLoad(offset),
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rv(base))],
+            ),
+            Op::VStore { base, offset, val } => (
+                MOp::VStore(offset),
+                vec![Operand::reg_use(rv(base)), Operand::reg_use(rvv(val))],
+            ),
             Op::Add(a, b) => {
                 if let Some(imm) = imm32_of(b) {
                     (
@@ -426,7 +580,11 @@ fn legalize(func: &FuncIr) -> MFunc {
 
     let mut ret_operands = Vec::new();
     if let Some(v) = func.ret {
-        ret_operands.push(Operand::reg_fixed_use(rv(v), RAX));
+        if is_vec[v.0 as usize] {
+            ret_operands.push(Operand::reg_fixed_use(rvv(v), XMM0));
+        } else {
+            ret_operands.push(Operand::reg_fixed_use(rv(v), RAX));
+        }
     }
     if let Some(v2) = func.ret2 {
         ret_operands.push(Operand::reg_fixed_use(rv(v2), RDX));
@@ -538,7 +696,11 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let dst = allocs[0].as_reg().unwrap();
                 let src = allocs[1].as_reg().unwrap();
                 if dst != src {
-                    a.mov(reg64(dst), reg64(src))?;
+                    if dst.class() == RegClass::Vector {
+                        a.vmovdqa(xmm(dst), xmm(src))?;
+                    } else {
+                        a.mov(reg64(dst), reg64(src))?;
+                    }
                 }
             }
             MOp::Norm(k) => {
@@ -629,6 +791,86 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let rhs = reg64(allocs[3].as_reg().unwrap());
                 a.mul(rhs)?;
             }
+            MOp::VArg => {}
+            MOp::VConst([lo, hi]) => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                a.mov(reg64(R11), lo)?;
+                a.vmovq(dst, reg64(R11))?;
+                if hi != 0 {
+                    a.mov(reg64(R11), hi)?;
+                    a.vpinsrq(dst, dst, reg64(R11), 1)?;
+                }
+            }
+            MOp::VAdd32 => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let rhs = xmm(allocs[2].as_reg().unwrap());
+                a.vpaddd(dst, lhs, rhs)?;
+            }
+            MOp::VSub32 => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let rhs = xmm(allocs[2].as_reg().unwrap());
+                a.vpsubd(dst, lhs, rhs)?;
+            }
+            MOp::VXor => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let rhs = xmm(allocs[2].as_reg().unwrap());
+                a.vpxor(dst, lhs, rhs)?;
+            }
+            MOp::VAnd => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let rhs = xmm(allocs[2].as_reg().unwrap());
+                a.vpand(dst, lhs, rhs)?;
+            }
+            MOp::VAndNot => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let rhs = xmm(allocs[2].as_reg().unwrap());
+                a.vpandn(dst, lhs, rhs)?;
+            }
+            MOp::VOr => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let rhs = xmm(allocs[2].as_reg().unwrap());
+                a.vpor(dst, lhs, rhs)?;
+            }
+            MOp::VShl32(imm) => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                a.vpslld(dst, lhs, imm as i32)?;
+            }
+            MOp::VShr32(imm) => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                a.vpsrld(dst, lhs, imm as i32)?;
+            }
+            MOp::VRol32(imm) => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let s = xmm(XMM15);
+                a.vpslld(s, lhs, imm as i32)?;
+                a.vpsrld(dst, lhs, (32 - imm) as i32)?;
+                a.vpor(dst, dst, s)?;
+            }
+            MOp::VPshufb => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let lhs = xmm(allocs[1].as_reg().unwrap());
+                let mask = xmm(allocs[2].as_reg().unwrap());
+                a.vpshufb(dst, lhs, mask)?;
+            }
+            MOp::VLoad(offset) => {
+                let dst = xmm(allocs[0].as_reg().unwrap());
+                let base = reg64(allocs[1].as_reg().unwrap());
+                a.vmovdqu(dst, xmmword_ptr(base + offset))?;
+            }
+            MOp::VStore(offset) => {
+                let base = reg64(allocs[0].as_reg().unwrap());
+                let val = xmm(allocs[1].as_reg().unwrap());
+                a.vmovdqu(xmmword_ptr(base + offset), val)?;
+            }
             MOp::Bin { alu, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
                 let rhs = allocs[2].as_reg().unwrap();
@@ -687,15 +929,29 @@ fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
     qword_ptr(rbp - 8 * (slot.index() as i32 + 1))
 }
 
+fn vec_spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
+    xmmword_ptr(rbp - 8 * (slot.index() as i32 + 2))
+}
+
 fn emit_move(a: &mut CodeAssembler, from: Allocation, to: Allocation) -> Result<()> {
     if from == to {
         return Ok(());
     }
-    match (from.as_reg(), from.as_stack(), to.as_reg(), to.as_stack()) {
-        (Some(s), _, Some(d), _) => a.mov(reg64(d), reg64(s))?,
-        (Some(s), _, _, Some(slot)) => a.mov(spill_slot(slot), reg64(s))?,
-        (_, Some(slot), Some(d), _) => a.mov(reg64(d), spill_slot(slot))?,
-        (_, Some(s), _, Some(d)) => {
+    let is_vec = from.as_reg().is_some_and(|p| p.class() == RegClass::Vector)
+        || to.as_reg().is_some_and(|p| p.class() == RegClass::Vector);
+    match (is_vec, from.as_reg(), from.as_stack(), to.as_reg(), to.as_stack()) {
+        (true, Some(s), _, Some(d), _) => a.vmovdqa(xmm(d), xmm(s))?,
+        (true, Some(s), _, _, Some(slot)) => a.vmovdqu(vec_spill_slot(slot), xmm(s))?,
+        (true, _, Some(slot), Some(d), _) => a.vmovdqu(xmm(d), vec_spill_slot(slot))?,
+        (true, _, Some(s), _, Some(d)) => {
+            let scratch = xmm(XMM15);
+            a.vmovdqu(scratch, vec_spill_slot(s))?;
+            a.vmovdqu(vec_spill_slot(d), scratch)?;
+        }
+        (false, Some(s), _, Some(d), _) => a.mov(reg64(d), reg64(s))?,
+        (false, Some(s), _, _, Some(slot)) => a.mov(spill_slot(slot), reg64(s))?,
+        (false, _, Some(slot), Some(d), _) => a.mov(reg64(d), spill_slot(slot))?,
+        (false, _, Some(s), _, Some(d)) => {
             let scratch = reg64(R11);
             a.mov(scratch, spill_slot(s))?;
             a.mov(spill_slot(d), scratch)?;

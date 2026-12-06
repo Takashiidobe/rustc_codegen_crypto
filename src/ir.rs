@@ -8,7 +8,10 @@ pub struct IntKind {
     pub bits: u32,
     pub signed: bool,
     pub is_bool: bool,
+    pub is_vec: bool,
 }
+
+pub const VEC128: IntKind = IntKind { bits: 128, signed: false, is_bool: false, is_vec: true };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmpCond {
@@ -45,6 +48,21 @@ pub enum Op {
     Rol { lhs: VReg, rhs: VReg, bits: u32 },
     Ror { lhs: VReg, rhs: VReg, bits: u32 },
     Cmp { cond: CmpCond, signed: bool, lhs: VReg, rhs: VReg },
+    // 128-bit SIMD operations
+    VArg { reg_idx: usize },
+    VConst([u64; 2]),
+    VAdd32(VReg, VReg),
+    VSub32(VReg, VReg),
+    VXor(VReg, VReg),
+    VAnd(VReg, VReg),
+    VAndNot(VReg, VReg),
+    VOr(VReg, VReg),
+    VShl32 { lhs: VReg, imm: u8 },
+    VShr32 { lhs: VReg, imm: u8 },
+    VRol32 { lhs: VReg, imm: u8 },
+    VPshufb { lhs: VReg, mask: VReg },
+    VLoad { base: VReg, offset: i32 },
+    VStore { base: VReg, offset: i32, val: VReg },
 }
 
 #[derive(Clone, Debug)]
@@ -91,14 +109,20 @@ impl Op {
     fn remap(&mut self, map: &[VReg]) {
         let r = |v: &mut VReg| *v = map[v.0 as usize];
         match self {
-            Op::Arg { .. } | Op::Const(_) => {}
+            Op::Arg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
             Op::Copy(v)
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
             | Op::Not { src: v, .. }
             | Op::LeaScale { base: v, .. }
-            | Op::Load { base: v, .. } => r(v),
-            Op::Store { base: a, val: b, .. } | Op::MulWide64(a, b) => {
+            | Op::Load { base: v, .. }
+            | Op::VShl32 { lhs: v, .. }
+            | Op::VShr32 { lhs: v, .. }
+            | Op::VRol32 { lhs: v, .. }
+            | Op::VLoad { base: v, .. } => r(v),
+            Op::Store { base: a, val: b, .. }
+            | Op::MulWide64(a, b)
+            | Op::VStore { base: a, val: b, .. } => {
                 r(a);
                 r(b);
             }
@@ -118,7 +142,14 @@ impl Op {
             | Op::Shr { lhs: a, rhs: b, .. }
             | Op::Rol { lhs: a, rhs: b, .. }
             | Op::Ror { lhs: a, rhs: b, .. }
-            | Op::Cmp { lhs: a, rhs: b, .. } => {
+            | Op::Cmp { lhs: a, rhs: b, .. }
+            | Op::VAdd32(a, b)
+            | Op::VSub32(a, b)
+            | Op::VXor(a, b)
+            | Op::VAnd(a, b)
+            | Op::VAndNot(a, b)
+            | Op::VOr(a, b)
+            | Op::VPshufb { lhs: a, mask: b } => {
                 r(a);
                 r(b);
             }
@@ -127,14 +158,20 @@ impl Op {
 
     fn visit_uses(&self, mut f: impl FnMut(VReg)) {
         match *self {
-            Op::Arg { .. } | Op::Const(_) => {}
+            Op::Arg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
             Op::Copy(v)
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
             | Op::Not { src: v, .. }
             | Op::LeaScale { base: v, .. }
-            | Op::Load { base: v, .. } => f(v),
-            Op::Store { base: a, val: b, .. } | Op::MulWide64(a, b) => {
+            | Op::Load { base: v, .. }
+            | Op::VShl32 { lhs: v, .. }
+            | Op::VShr32 { lhs: v, .. }
+            | Op::VRol32 { lhs: v, .. }
+            | Op::VLoad { base: v, .. } => f(v),
+            Op::Store { base: a, val: b, .. }
+            | Op::MulWide64(a, b)
+            | Op::VStore { base: a, val: b, .. } => {
                 f(a);
                 f(b);
             }
@@ -154,7 +191,14 @@ impl Op {
             | Op::Shr { lhs: a, rhs: b, .. }
             | Op::Rol { lhs: a, rhs: b, .. }
             | Op::Ror { lhs: a, rhs: b, .. }
-            | Op::Cmp { lhs: a, rhs: b, .. } => {
+            | Op::Cmp { lhs: a, rhs: b, .. }
+            | Op::VAdd32(a, b)
+            | Op::VSub32(a, b)
+            | Op::VXor(a, b)
+            | Op::VAnd(a, b)
+            | Op::VAndNot(a, b)
+            | Op::VOr(a, b)
+            | Op::VPshufb { lhs: a, mask: b } => {
                 f(a);
                 f(b);
             }
@@ -221,7 +265,7 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
     let mut keep = vec![false; func.insts.len()];
     for (i, inst) in func.insts.iter().enumerate().rev() {
         let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
-        if used[inst.dst.0 as usize] || dst2_used || matches!(inst.op, Op::Store { .. }) {
+        if used[inst.dst.0 as usize] || dst2_used || matches!(inst.op, Op::Store { .. } | Op::VStore { .. }) {
             keep[i] = true;
             inst.op.visit_uses(|v| used[v.0 as usize] = true);
         }
@@ -239,9 +283,9 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
 
 fn op_latency(op: &Op) -> u32 {
     match op {
-        Op::Arg { .. } | Op::Const(_) | Op::Copy(_) => 0,
+        Op::Arg { .. } | Op::VArg { .. } | Op::Const(_) | Op::VConst(_) | Op::Copy(_) => 0,
         Op::Mul(_, _) | Op::MulWide64(_, _) => 3,
-        Op::Load { .. } => 4,
+        Op::Load { .. } | Op::VLoad { .. } => 4,
         _ => 1,
     }
 }
@@ -278,13 +322,13 @@ fn schedule(func: &mut FuncIr) {
             }
         });
         match inst.op {
-            Op::Load { .. } => {
+            Op::Load { .. } | Op::VLoad { .. } => {
                 if let Some(s) = last_store {
                     add_edge(s, i);
                 }
                 loads_since_store.push(i);
             }
-            Op::Store { .. } => {
+            Op::Store { .. } | Op::VStore { .. } => {
                 if let Some(s) = last_store {
                     add_edge(s, i);
                 }
@@ -311,7 +355,7 @@ fn schedule(func: &mut FuncIr) {
             .iter()
             .enumerate()
             .max_by_key(|&(_, &idx)| {
-                let is_arg = matches!(func.insts[idx].op, Op::Arg { .. });
+                let is_arg = matches!(func.insts[idx].op, Op::Arg { .. } | Op::VArg { .. });
                 (is_arg, height[idx], std::cmp::Reverse(idx))
             })
             .map(|(pos, _)| pos)
