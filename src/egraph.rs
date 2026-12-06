@@ -68,6 +68,10 @@ define_language! {
         "gtu" = CmpGtU([Id; 2]),
         "ges" = CmpGeS([Id; 2]),
         "geu" = CmpGeU([Id; 2]),
+        "mem0" = Mem0,
+        "load" = Load([Id; 4]),
+        "store" = Store([Id; 5]),
+        "seq" = Seq([Id; 2]),
     }
 }
 
@@ -572,14 +576,28 @@ impl CostFunction<CryptoLang> for CryptoCost {
     }
 }
 
+fn pack_kind(k: IntKind) -> u64 {
+    (k.bits as u64) | ((k.signed as u64) << 8) | ((k.is_bool as u64) << 9)
+}
+
+fn unpack_kind(v: u64) -> IntKind {
+    IntKind {
+        bits: (v & 0xff) as u32,
+        signed: ((v >> 8) & 1) != 0,
+        is_bool: ((v >> 9) & 1) != 0,
+    }
+}
+
 pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
-    let Some(ret) = func.ret else {
+    let has_mem = func.insts.iter().any(|i| matches!(i.op, Op::Load { .. } | Op::Store { .. }));
+    if func.ret.is_none() && !has_mem {
         func.insts.clear();
         return Ok(());
-    };
+    }
 
     let mut egraph = EGraph::<CryptoLang, ConstFold>::default();
     let mut vreg_to_id = vec![Id::from(0); func.next_vreg as usize];
+    let mut mem_id = egraph.add(CryptoLang::Mem0);
 
     for inst in &func.insts {
         let id = match inst.op {
@@ -629,6 +647,20 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                     (false, 8) => egraph.add(CryptoLang::LeaScale64_9(b)),
                     _ => unreachable!("invalid LeaScale"),
                 }
+            }
+            Op::Load { base, offset, kind } => {
+                let b = vreg_to_id[base.0 as usize];
+                let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
+                let k = egraph.add(CryptoLang::Num(pack_kind(kind)));
+                egraph.add(CryptoLang::Load([mem_id, b, off, k]))
+            }
+            Op::Store { base, offset, val, kind } => {
+                let b = vreg_to_id[base.0 as usize];
+                let v = vreg_to_id[val.0 as usize];
+                let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
+                let k = egraph.add(CryptoLang::Num(pack_kind(kind)));
+                mem_id = egraph.add(CryptoLang::Store([mem_id, b, v, off, k]));
+                mem_id
             }
             Op::Add(a, b) => {
                 let pair = [vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]];
@@ -737,7 +769,15 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
         vreg_to_id[inst.dst.0 as usize] = id;
     }
 
-    let root = vreg_to_id[ret.0 as usize];
+    let root = match (func.ret, has_mem) {
+        (Some(ret), false) => vreg_to_id[ret.0 as usize],
+        (Some(ret), true) => {
+            let r = vreg_to_id[ret.0 as usize];
+            egraph.add(CryptoLang::Seq([mem_id, r]))
+        }
+        (None, true) => mem_id,
+        (None, false) => unreachable!(),
+    };
     let runner = Runner::default()
         .with_egraph(egraph)
         .with_iter_limit(10)
@@ -747,13 +787,14 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let extractor = Extractor::new(&runner.egraph, CryptoCost);
     let (_, best) = extractor.find_best(root);
 
-    *func = rebuild_ir(&best)?;
+    *func = rebuild_ir(&best, func.ret.is_some())?;
     ir::optimize(func)
 }
 
-fn rebuild_ir(expr: &RecExpr<CryptoLang>) -> Result<FuncIr> {
+fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool) -> Result<FuncIr> {
     let mut out = FuncIr::new();
-    let mut node_to_vreg: Vec<VReg> = Vec::with_capacity(expr.as_ref().len());
+    let mut node_to_vreg: Vec<Option<VReg>> = Vec::with_capacity(expr.as_ref().len());
+    let mut consts: Vec<Option<u64>> = Vec::with_capacity(expr.as_ref().len());
     let mut cse: HashMap<CryptoLang, VReg> = HashMap::new();
 
     // Emit all `Arg` definitions at the function entry so `regalloc2` knows
@@ -774,21 +815,51 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>) -> Result<FuncIr> {
         arg_vregs.insert(reg_idx, v);
     }
 
+    let mut ret_vreg: Option<VReg> = None;
     for node in expr.as_ref() {
-        if let CryptoLang::Arg(reg_idx) = *node {
-            node_to_vreg.push(arg_vregs[&reg_idx]);
-            continue;
+        match *node {
+            CryptoLang::Arg(reg_idx) => {
+                node_to_vreg.push(Some(arg_vregs[&reg_idx]));
+                consts.push(None);
+                continue;
+            }
+            CryptoLang::Mem0 => {
+                node_to_vreg.push(None);
+                consts.push(None);
+                continue;
+            }
+            CryptoLang::Seq([_, r]) => {
+                ret_vreg = node_to_vreg[usize::from(r)];
+                node_to_vreg.push(None);
+                consts.push(None);
+                continue;
+            }
+            _ => {}
         }
-        let canonical = node.clone().map_children(|id| Id::from(node_to_vreg[usize::from(id)].0 as usize));
+        let canonical = node.clone().map_children(|id| {
+            let idx = node_to_vreg[usize::from(id)].map(|v| v.0 as usize).unwrap_or(usize::MAX);
+            Id::from(idx)
+        });
         if let Some(&existing) = cse.get(&canonical) {
-            node_to_vreg.push(existing);
+            node_to_vreg.push(Some(existing));
+            consts.push(if let CryptoLang::Num(c) = *node { Some(c) } else { None });
             continue;
         }
-        let g = |id: Id| node_to_vreg[usize::from(id)];
-        let kind = kind_of(node);
+        let g = |id: Id| node_to_vreg[usize::from(id)].expect("non-value node used as VReg");
+        let mut kind = kind_of(node);
         let op = match *node {
             CryptoLang::Num(c) => Op::Const(c),
-            CryptoLang::Arg(_) => unreachable!(),
+            CryptoLang::Arg(_) | CryptoLang::Mem0 | CryptoLang::Seq(_) => unreachable!(),
+            CryptoLang::Load([_, base, off_id, kind_id]) => {
+                let offset = consts[usize::from(off_id)].unwrap() as i64 as i32;
+                kind = unpack_kind(consts[usize::from(kind_id)].unwrap());
+                Op::Load { base: g(base), offset, kind }
+            }
+            CryptoLang::Store([_, base, val, off_id, kind_id]) => {
+                let offset = consts[usize::from(off_id)].unwrap() as i64 as i32;
+                kind = unpack_kind(consts[usize::from(kind_id)].unwrap());
+                Op::Store { base: g(base), offset, val: g(val), kind }
+            }
             CryptoLang::Neg(a) | CryptoLang::Neg32(a) => Op::Neg(g(a)),
             CryptoLang::Not(a) | CryptoLang::Not32(a) => Op::Not { src: g(a), is_bool: false },
             CryptoLang::BoolNot(a) => Op::Not { src: g(a), is_bool: true },
@@ -836,10 +907,17 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>) -> Result<FuncIr> {
             CryptoLang::CmpGeU([a, b]) => Op::Cmp { cond: CmpCond::Ge, signed: false, lhs: g(a), rhs: g(b) },
         };
         let v = out.push(kind, op);
-        cse.insert(canonical, v);
-        node_to_vreg.push(v);
+        if !matches!(node, CryptoLang::Store(_)) {
+            cse.insert(canonical, v);
+        }
+        node_to_vreg.push(Some(v));
+        consts.push(if let CryptoLang::Num(c) = *node { Some(c) } else { None });
     }
 
-    out.ret = node_to_vreg.last().copied();
+    out.ret = if has_ret {
+        ret_vreg.or_else(|| node_to_vreg.last().copied().flatten())
+    } else {
+        None
+    };
     Ok(out)
 }

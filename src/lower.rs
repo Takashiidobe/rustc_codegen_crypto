@@ -1,8 +1,8 @@
 use iced_x86::Instruction;
 use rustc_middle::mir::pretty::MirWriter;
 use rustc_middle::mir::{
-    BinOp, Body, CastKind, Local, NonDivergingIntrinsic, Operand, Place, Rvalue, START_BLOCK,
-    StatementKind, TerminatorKind, UnOp,
+    BinOp, Body, CastKind, Local, NonDivergingIntrinsic, Operand, Place, PlaceElem, Rvalue,
+    START_BLOCK, StatementKind, TerminatorKind, UnOp,
 };
 use rustc_middle::ty::print::with_no_trimmed_paths;
 use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
@@ -24,6 +24,11 @@ pub struct LoweredFn {
 
 const MAX_REG_ARGS: usize = 6;
 const RAW_U64: IntKind = IntKind { bits: 64, signed: false, is_bool: false };
+
+enum ResolvedPlace {
+    Local(Local),
+    Mem { base: VReg, offset: i32, kind: IntKind },
+}
 
 struct Lowerer<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
@@ -70,6 +75,11 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             ty::Bool => (8, false, true),
             ty::Uint(u) => (u.bit_width().unwrap_or(64) as u32, false, false),
             ty::Int(i) => (i.bit_width().unwrap_or(64) as u32, true, false),
+            ty::Ref(_, inner, _) | ty::RawPtr(inner, _)
+                if inner.is_sized(self.tcx, TypingEnv::fully_monomorphized()) =>
+            {
+                (64, false, false)
+            }
             _ => return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() }),
         };
         if bits > 64 {
@@ -84,6 +94,98 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
 
     fn place_local(&self, place: &Place<'tcx>, span: Span) -> Result<Local> {
         place.as_local().ok_or(CodegenError::UnsupportedPlaceProjection { span })
+    }
+
+    fn const_u64_of_vreg(&self, v: VReg) -> Option<u64> {
+        let mut cur = v;
+        for _ in 0..8 {
+            let inst = self.ir.insts.iter().find(|i| i.dst == cur)?;
+            match inst.op {
+                Op::Const(c) => return Some(c),
+                Op::Copy(s) | Op::Norm { src: s, .. } => cur = s,
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    fn resolve_place(&mut self, place: &Place<'tcx>, span: Span) -> Result<ResolvedPlace> {
+        if place.projection.is_empty() {
+            return Ok(ResolvedPlace::Local(place.local));
+        }
+        let typing_env = TypingEnv::fully_monomorphized();
+        let mut curr_ty = self.body.local_decls[place.local].ty;
+        let mut mem: Option<(VReg, i64)> = None;
+
+        for elem in place.projection {
+            match elem {
+                PlaceElem::Deref => {
+                    let ptr_vreg = match mem {
+                        None => self.locals[place.local.as_usize()].expect("use of uninitialized local"),
+                        Some((base, off)) => {
+                            let offset = i32::try_from(off)
+                                .map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
+                            self.ir.push(RAW_U64, Op::Load { base, offset, kind: RAW_U64 })
+                        }
+                    };
+                    curr_ty = curr_ty
+                        .builtin_deref(true)
+                        .ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    mem = Some((ptr_vreg, 0));
+                }
+                PlaceElem::Field(field, field_ty) => {
+                    let (base, off) =
+                        mem.ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    let layout = self
+                        .tcx
+                        .layout_of(typing_env.as_query_input(curr_ty))
+                        .map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
+                    let field_off = layout.fields.offset(field.as_usize()).bytes() as i64;
+                    curr_ty = field_ty;
+                    mem = Some((base, off + field_off));
+                }
+                PlaceElem::ConstantIndex { offset, min_length: _, from_end: false } => {
+                    let (base, off) =
+                        mem.ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    let ty::Array(elem_ty, _) = *curr_ty.kind() else {
+                        return Err(CodegenError::UnsupportedPlaceProjection { span });
+                    };
+                    let elem_layout = self
+                        .tcx
+                        .layout_of(typing_env.as_query_input(elem_ty))
+                        .map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
+                    let elem_bytes = elem_layout.size.bytes() as i64;
+                    curr_ty = elem_ty;
+                    mem = Some((base, off + (offset as i64) * elem_bytes));
+                }
+                PlaceElem::Index(idx_local) => {
+                    let (base, off) =
+                        mem.ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    let idx_vreg = self.locals[idx_local.as_usize()]
+                        .ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    let idx = self
+                        .const_u64_of_vreg(idx_vreg)
+                        .ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
+                    let ty::Array(elem_ty, _) = *curr_ty.kind() else {
+                        return Err(CodegenError::UnsupportedPlaceProjection { span });
+                    };
+                    let elem_layout = self
+                        .tcx
+                        .layout_of(typing_env.as_query_input(elem_ty))
+                        .map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
+                    let elem_bytes = elem_layout.size.bytes() as i64;
+                    curr_ty = elem_ty;
+                    mem = Some((base, off + (idx as i64) * elem_bytes));
+                }
+                _ => return Err(CodegenError::UnsupportedPlaceProjection { span }),
+            }
+        }
+
+        let (base, off) = mem.unwrap();
+        let offset =
+            i32::try_from(off).map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
+        let kind = self.int_kind(curr_ty, span)?;
+        Ok(ResolvedPlace::Mem { base, offset, kind })
     }
 
     fn lower(&mut self) -> Result<()> {
@@ -129,11 +231,23 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 match &stmt.kind {
                     StatementKind::Assign(assign) => {
                         let (place, rvalue) = &**assign;
-                        let dest = self.place_local(place, span)?;
-                        let kind = self.local_kind(dest, span)?;
-                        let val = self.rvalue(rvalue, kind, span)?;
-                        let norm = self.ir.push(kind, Op::Norm { src: val, kind });
-                        self.locals[dest.as_usize()] = Some(norm);
+                        if place.projection.is_empty()
+                            && self.body.local_decls[place.local].ty.is_unit()
+                        {
+                            continue;
+                        }
+                        match self.resolve_place(place, span)? {
+                            ResolvedPlace::Local(dest) => {
+                                let kind = self.local_kind(dest, span)?;
+                                let val = self.rvalue(rvalue, kind, span)?;
+                                let norm = self.ir.push(kind, Op::Norm { src: val, kind });
+                                self.locals[dest.as_usize()] = Some(norm);
+                            }
+                            ResolvedPlace::Mem { base, offset, kind } => {
+                                let val = self.rvalue(rvalue, kind, span)?;
+                                self.ir.push(kind, Op::Store { base, offset, val, kind });
+                            }
+                        }
                     }
                     StatementKind::StorageLive(_)
                     | StatementKind::StorageDead(_)
@@ -210,10 +324,14 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
 
     fn load(&mut self, op: &Operand<'tcx>, span: Span) -> Result<VReg> {
         match op {
-            Operand::Copy(place) | Operand::Move(place) => {
-                let local = self.place_local(place, span)?;
-                Ok(self.locals[local.as_usize()].expect("use of uninitialized local"))
-            }
+            Operand::Copy(place) | Operand::Move(place) => match self.resolve_place(place, span)? {
+                ResolvedPlace::Local(local) => {
+                    Ok(self.locals[local.as_usize()].expect("use of uninitialized local"))
+                }
+                ResolvedPlace::Mem { base, offset, kind } => {
+                    Ok(self.ir.push(kind, Op::Load { base, offset, kind }))
+                }
+            },
             Operand::Constant(c) => {
                 let kind = self.int_kind(c.ty(), span)?;
                 let bits = c
@@ -229,7 +347,10 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
 
     fn rvalue(&mut self, rvalue: &Rvalue<'tcx>, dst_kind: IntKind, span: Span) -> Result<VReg> {
         match rvalue {
-            Rvalue::Use(op, _) | Rvalue::Cast(CastKind::IntToInt, op, _) => self.load(op, span),
+            Rvalue::Use(op, _)
+            | Rvalue::Cast(CastKind::IntToInt | CastKind::PtrToPtr | CastKind::PointerCoercion(..), op, _) => {
+                self.load(op, span)
+            }
             Rvalue::UnaryOp(UnOp::Not, op) => {
                 let kind = self.operand_kind(op, span)?;
                 let src = self.load(op, span)?;

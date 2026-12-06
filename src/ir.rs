@@ -29,6 +29,8 @@ pub enum Op {
     Neg(VReg),
     Not { src: VReg, is_bool: bool },
     LeaScale { base: VReg, scale: u8 },
+    Load { base: VReg, offset: i32, kind: IntKind },
+    Store { base: VReg, offset: i32, val: VReg, kind: IntKind },
     Add(VReg, VReg),
     Sub(VReg, VReg),
     Mul(VReg, VReg),
@@ -78,7 +80,16 @@ impl Op {
         let r = |v: &mut VReg| *v = map[v.0 as usize];
         match self {
             Op::Arg { .. } | Op::Const(_) => {}
-            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } | Op::LeaScale { base: v, .. } => r(v),
+            Op::Copy(v)
+            | Op::Norm { src: v, .. }
+            | Op::Neg(v)
+            | Op::Not { src: v, .. }
+            | Op::LeaScale { base: v, .. }
+            | Op::Load { base: v, .. } => r(v),
+            Op::Store { base: a, val: b, .. } => {
+                r(a);
+                r(b);
+            }
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
@@ -99,7 +110,16 @@ impl Op {
     fn visit_uses(&self, mut f: impl FnMut(VReg)) {
         match *self {
             Op::Arg { .. } | Op::Const(_) => {}
-            Op::Copy(v) | Op::Norm { src: v, .. } | Op::Neg(v) | Op::Not { src: v, .. } | Op::LeaScale { base: v, .. } => f(v),
+            Op::Copy(v)
+            | Op::Norm { src: v, .. }
+            | Op::Neg(v)
+            | Op::Not { src: v, .. }
+            | Op::LeaScale { base: v, .. }
+            | Op::Load { base: v, .. } => f(v),
+            Op::Store { base: a, val: b, .. } => {
+                f(a);
+                f(b);
+            }
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
@@ -170,7 +190,7 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
     }
     let mut keep = vec![false; func.insts.len()];
     for (i, inst) in func.insts.iter().enumerate().rev() {
-        if used[inst.dst.0 as usize] {
+        if used[inst.dst.0 as usize] || matches!(inst.op, Op::Store { .. }) {
             keep[i] = true;
             inst.op.visit_uses(|v| used[v.0 as usize] = true);
         }

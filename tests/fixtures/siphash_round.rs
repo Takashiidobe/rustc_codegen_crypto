@@ -205,7 +205,7 @@ fn main() {
 // ASM-NEXT:      add r9, rdx
 // ASM-NEXT:      mov rsi, r9
 // ASM-NEXT:      xor rsi, r8
-// ASM-NEXT:      ror rcx, 0x30
+// ASM-NEXT:      rol rcx, 0x10
 // ASM-NEXT:      xor rdx, rcx
 // ASM-NEXT:      rol rdi, 0x20
 // ASM-NEXT:      add rdi, rdx

@@ -266,7 +266,7 @@ fn main() {
 // ASM-NEXT:      xor edx, r10d
 // ASM-NEXT:      xor edx, eax
 // ASM-NEXT:      mov rsi, rdi
-// ASM-NEXT:      ror esi, 0x16
+// ASM-NEXT:      rol esi, 0xa
 // ASM-NEXT:      mov r10, rdi
 // ASM-NEXT:      rol r10d, 0x13
 // ASM-NEXT:      mov rax, rdi
@@ -283,8 +283,8 @@ fn main() {
 // ASM-NEXT:      mov rsi, rcx
 // ASM-NEXT:      rol esi, 7
 // ASM-NEXT:      mov r8, rcx
-// ASM-NEXT:      ror r8d, 0xb
-// ASM-NEXT:      ror ecx, 6
+// ASM-NEXT:      rol r8d, 0x15
+// ASM-NEXT:      rol ecx, 0x1a
 // ASM-NEXT:      xor ecx, r8d
 // ASM-NEXT:      xor ecx, esi
 // ASM-NEXT:      add ecx, edx

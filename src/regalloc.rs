@@ -150,6 +150,8 @@ enum MOp {
     Neg { bits: u32 },
     Not { is_bool: bool, bits: u32 },
     LeaScale { bits: u32, scale: u8 },
+    Load { offset: i32, kind: IntKind },
+    Store { offset: i32, kind: IntKind },
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
     Shift { kind: ShiftKind, bits: u32 },
@@ -269,6 +271,14 @@ fn legalize(func: &FuncIr) -> MFunc {
             Op::LeaScale { base, scale } => (
                 MOp::LeaScale { bits, scale },
                 vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
+            ),
+            Op::Load { base, offset, kind } => (
+                MOp::Load { offset, kind },
+                vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
+            ),
+            Op::Store { base, offset, val, kind } => (
+                MOp::Store { offset, kind },
+                vec![Operand::reg_use(rv(base)), Operand::reg_use(rv(val))],
             ),
             Op::Add(a, b) => legal_bin(BinAlu::Add, bits, d, a, b, &imm32_of, true),
             Op::Sub(a, b) => legal_bin(BinAlu::Sub, bits, d, a, b, &imm32_of, false),
@@ -500,6 +510,16 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                     a.lea(reg64(dst), ptr(mem))?;
                 }
             }
+            MOp::Load { offset, kind } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let base = reg64(allocs[1].as_reg().unwrap());
+                emit_load(&mut a, dst, base, offset, kind)?;
+            }
+            MOp::Store { offset, kind } => {
+                let base = reg64(allocs[0].as_reg().unwrap());
+                let val = allocs[1].as_reg().unwrap();
+                emit_store(&mut a, base, offset, val, kind)?;
+            }
             MOp::Bin { alu, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
                 let rhs = allocs[2].as_reg().unwrap();
@@ -572,6 +592,45 @@ fn emit_move(a: &mut CodeAssembler, from: Allocation, to: Allocation) -> Result<
             a.mov(spill_slot(d), scratch)?;
         }
         _ => unreachable!("unsupported regalloc2 move"),
+    }
+    Ok(())
+}
+
+fn emit_load(
+    a: &mut CodeAssembler,
+    dst: PReg,
+    base: AsmRegister64,
+    offset: i32,
+    k: IntKind,
+) -> Result<()> {
+    let mem = base + offset;
+    match (k.bits, k.signed) {
+        (64, _) => a.mov(reg64(dst), qword_ptr(mem))?,
+        (32, false) => a.mov(reg32(dst), dword_ptr(mem))?,
+        (32, true) => a.movsxd(reg64(dst), dword_ptr(mem))?,
+        (16, false) => a.movzx(reg64(dst), word_ptr(mem))?,
+        (16, true) => a.movsx(reg64(dst), word_ptr(mem))?,
+        (8, false) => a.movzx(reg64(dst), byte_ptr(mem))?,
+        (8, true) => a.movsx(reg64(dst), byte_ptr(mem))?,
+        _ => return Err(crate::error::CodegenError::UnsupportedBitWidth { bits: k.bits }),
+    }
+    Ok(())
+}
+
+fn emit_store(
+    a: &mut CodeAssembler,
+    base: AsmRegister64,
+    offset: i32,
+    val: PReg,
+    k: IntKind,
+) -> Result<()> {
+    let mem = base + offset;
+    match k.bits {
+        64 => a.mov(qword_ptr(mem), reg64(val))?,
+        32 => a.mov(dword_ptr(mem), reg32(val))?,
+        16 => a.mov(word_ptr(mem), reg16(val))?,
+        8 => a.mov(byte_ptr(mem), reg8(val))?,
+        _ => return Err(crate::error::CodegenError::UnsupportedBitWidth { bits: k.bits }),
     }
     Ok(())
 }
