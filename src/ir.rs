@@ -44,6 +44,7 @@ pub enum Op {
     Neg(VReg),
     Not { src: VReg, is_bool: bool },
     LeaScale { base: VReg, scale: u8 },
+    IndexedAddr { base: VReg, index: VReg, scale: u8 },
     Load { base: VReg, offset: i32, kind: IntKind },
     Store { base: VReg, offset: i32, val: VReg, kind: IntKind },
     Add128 { lo1: VReg, hi1: VReg, lo2: VReg, hi2: VReg },
@@ -280,7 +281,8 @@ impl Op {
                     r(&mut a.val);
                 }
             }
-            Op::Add(a, b)
+            Op::IndexedAddr { base: a, index: b, .. }
+            | Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
             | Op::And(a, b)
@@ -339,7 +341,8 @@ impl Op {
                     f(a.val);
                 }
             }
-            Op::Add(a, b)
+            Op::IndexedAddr { base: a, index: b, .. }
+            | Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
             | Op::And(a, b)

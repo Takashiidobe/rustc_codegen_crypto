@@ -49,6 +49,8 @@ struct Lowerer<'a, 'tcx> {
     sret_ptr: Option<VReg>,
     locals: Vec<Option<LocalVal>>,
     splats: std::collections::HashMap<VReg, u64>,
+    pointer_args: Vec<VReg>,
+    addresses_to_check: Vec<(VReg, Span)>,
 }
 
 pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
@@ -69,8 +71,31 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         sret_ptr: None,
         locals: vec![None; body.local_decls.len()],
         splats: std::collections::HashMap::new(),
+        pointer_args: Vec::new(),
+        addresses_to_check: Vec::new(),
     };
     l.lower()?;
+    if !l.addresses_to_check.is_empty() {
+        let public = public_values(&l.ir, &l.pointer_args);
+        for &(address, span) in &l.addresses_to_check {
+            if !public[address.0 as usize] {
+                return Err(CodegenError::SecretDependentAddress { span });
+            }
+        }
+        for block in &l.ir.blocks {
+            for inst in &block.insts {
+                match inst.op {
+                    Op::Load { base, .. } | Op::Store { base, .. }
+                    | Op::VLoad { base, .. } | Op::VStore { base, .. }
+                        if !public[base.0 as usize] =>
+                    {
+                        return Err(CodegenError::SecretDependentAddress { span: body.span });
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     ir::optimize(&mut l.ir)?;
     egraph::optimize_with_egg(&mut l.ir)?;
     let features = &tcx.codegen_fn_attrs(instance.def_id()).target_features;
@@ -90,6 +115,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         !l.ir.is_single_block(),
         &allowed_call_indices,
         &emitted.constants,
+        &emitted.indexed_accesses,
     )?;
 
     Ok(LoweredFn {
@@ -204,6 +230,30 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         None
     }
 
+    fn indexed_addr(&mut self, base: VReg, index: VReg, stride: u64, span: Span) -> VReg {
+        let (index, scale) = if matches!(stride, 1 | 2 | 4 | 8) {
+            (index, stride as u8)
+        } else {
+            let stride = self.push(RAW_U64, Op::Const(stride));
+            (self.push(RAW_U64, Op::Mul(index, stride)), 1)
+        };
+        let addr = self.push(RAW_U64, Op::IndexedAddr { base, index, scale });
+        self.addresses_to_check.push((addr, span));
+        addr
+    }
+
+    fn pointer_offset(&mut self, base: &Operand<'tcx>, index: &Operand<'tcx>, span: Span) -> Result<VReg> {
+        let ty::RawPtr(pointee, _) = *base.ty(&self.body.local_decls, self.tcx).kind() else {
+            return Err(CodegenError::UnsupportedRvalue { span });
+        };
+        let layout = self.tcx
+            .layout_of(TypingEnv::fully_monomorphized().as_query_input(pointee))
+            .map_err(|_| CodegenError::UnsupportedRvalue { span })?;
+        let base = self.load_scalar(base, span)?;
+        let index = self.load_scalar(index, span)?;
+        Ok(self.indexed_addr(base, index, layout.size.bytes(), span))
+    }
+
     fn resolve_place(&mut self, place: &Place<'tcx>, span: Span) -> Result<ResolvedPlace> {
         if place.projection.is_empty() {
             return Ok(ResolvedPlace::Local(place.local));
@@ -279,9 +329,6 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         Some(LocalVal::Scalar(v)) => v,
                         _ => return Err(CodegenError::UnsupportedPlaceProjection { span }),
                     };
-                    let idx = self
-                        .const_u64_of_vreg(idx_vreg)
-                        .ok_or(CodegenError::UnsupportedPlaceProjection { span })?;
                     let ty::Array(elem_ty, _) = *curr_ty.kind() else {
                         return Err(CodegenError::UnsupportedPlaceProjection { span });
                     };
@@ -291,7 +338,11 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         .map_err(|_| CodegenError::UnsupportedPlaceProjection { span })?;
                     let elem_bytes = elem_layout.size.bytes() as i64;
                     curr_ty = elem_ty;
-                    mem = Some((base, off + (idx as i64) * elem_bytes));
+                    mem = Some(if let Some(idx) = self.const_u64_of_vreg(idx_vreg) {
+                        (base, off + (idx as i64) * elem_bytes)
+                    } else {
+                        (self.indexed_addr(base, idx_vreg, elem_bytes as u64, span), off)
+                    });
                 }
                 _ => return Err(CodegenError::UnsupportedPlaceProjection { span }),
             }
@@ -318,6 +369,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         if matches!(fn_abi.ret.mode, PassMode::Indirect { .. }) {
             let sret = self.push(RAW_U64, Op::Arg { reg_idx: 0 });
             self.sret_ptr = Some(sret);
+            self.pointer_args.push(sret);
             reg_idx = 1;
         }
         for (i, arg) in fn_abi.args.iter().enumerate() {
@@ -363,6 +415,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                             stack_off += 8;
                             v
                         };
+                        if matches!(self.body.local_decls[local].ty.kind(), ty::Ref(..) | ty::RawPtr(..)) {
+                            self.pointer_args.push(raw);
+                        }
                         let norm = self.push(kind, Op::Norm { src: raw, kind });
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(norm));
                     }
@@ -746,6 +801,20 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             self.locals[dest.as_usize()] = Some(LocalVal::Scalar(norm));
             return Ok(true);
         }
+        if let [base, index] = args
+            && !self.tcx.sess.ub_checks()
+            && let Operand::Constant(c) = func
+            && let ty::FnDef(def_id, _) = *c.ty().kind()
+            && self.tcx.crate_name(def_id.krate) == sym::core
+            && matches!(self.tcx.item_name(def_id).as_str(), "add" | "offset")
+            && let Some(impl_id) = self.tcx.inherent_impl_of_assoc(def_id)
+            && matches!(self.tcx.type_of(impl_id).instantiate_identity().skip_norm_wip().kind(), ty::RawPtr(..))
+        {
+            let dest = self.place_local(destination, span)?;
+            let addr = self.pointer_offset(&base.node, &index.node, span)?;
+            self.locals[dest.as_usize()] = Some(LocalVal::Scalar(addr));
+            return Ok(true);
+        }
         if self.try_lower_simd_call(func, args, destination, span)? {
             return Ok(true);
         }
@@ -849,6 +918,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         }
                     } else {
                         let v = self.load_scalar(op, span)?;
+                        if matches!(op.ty(&self.body.local_decls, self.tcx).kind(), ty::Ref(..) | ty::RawPtr(..)) {
+                            self.addresses_to_check.push((v, span));
+                        }
                         if reg_idx < MAX_REG_ARGS {
                             call_args.push(CallArg {
                                 val: v,
@@ -1334,6 +1406,10 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     Ok(LocalVal::Pair(nlo, nhi))
                 }
             },
+            Rvalue::BinaryOp(BinOp::Offset, operands) => {
+                let (base, index) = &**operands;
+                Ok(LocalVal::Scalar(self.pointer_offset(base, index, span)?))
+            }
             Rvalue::BinaryOp(op, operands) => {
                 let (lhs, rhs) = &**operands;
                 let kind = self.operand_kind(lhs, span)?;
@@ -1562,19 +1638,16 @@ fn mark_rvalue_uses(rv: &Rvalue<'_>, live: &mut [bool]) {
     }
 }
 
-fn verify_public_branches(ir: &FuncIr, branch_spans: &[(BlockId, Span)]) -> Result<()> {
-    if branch_spans.is_empty() {
-        return Ok(());
-    }
-    let n = ir.next_vreg as usize;
-    let mut public = vec![true; n];
+fn public_values(ir: &FuncIr, public_args: &[VReg]) -> Vec<bool> {
+    let mut public = vec![true; ir.next_vreg as usize];
 
     loop {
         let mut changed = false;
         for bb in &ir.blocks {
             for inst in &bb.insts {
                 let is_pub = match inst.op {
-                    Op::Arg { .. } | Op::VArg { .. } | Op::Load { .. } | Op::VLoad { .. } => false,
+                    Op::Arg { .. } | Op::StackArg { .. } => public_args.contains(&inst.dst),
+                    Op::VArg { .. } | Op::Load { .. } | Op::VLoad { .. } | Op::Call { .. } => false,
                     Op::Const(_) | Op::VConst(_) => true,
                     _ => {
                         let mut all_pub = true;
@@ -1621,6 +1694,14 @@ fn verify_public_branches(ir: &FuncIr, branch_spans: &[(BlockId, Span)]) -> Resu
         }
     }
 
+    public
+}
+
+fn verify_public_branches(ir: &FuncIr, branch_spans: &[(BlockId, Span)]) -> Result<()> {
+    if branch_spans.is_empty() {
+        return Ok(());
+    }
+    let public = public_values(ir, &[]);
     for &(bb_id, span) in branch_spans {
         if let Terminator::Branch { cond, .. } = ir.blocks[bb_id.0 as usize].term
             && !public[cond.0 as usize]

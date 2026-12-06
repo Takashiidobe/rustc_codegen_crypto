@@ -120,6 +120,7 @@ define_language! {
         "ges" = CmpGeS([Id; 2]),
         "geu" = CmpGeU([Id; 2]),
         "mem0" = Mem0,
+        "indexed_addr" = IndexedAddr([Id; 3]),
         "load" = Load([Id; 4]),
         "store" = Store([Id; 5]),
         "seq" = Seq([Id; 2]),
@@ -1018,6 +1019,12 @@ fn add_insts_to_egraph(
                     _ => unreachable!("invalid LeaScale"),
                 }
             }
+            Op::IndexedAddr { base, index, scale } => {
+                let base = vreg_to_id[base.0 as usize];
+                let index = vreg_to_id[index.0 as usize];
+                let scale = egraph.add(CryptoLang::Num(u64::from(scale)));
+                egraph.add(CryptoLang::IndexedAddr([base, index, scale]))
+            }
             Op::Load { base, offset, kind } => {
                 let b = vreg_to_id[base.0 as usize];
                 let off = egraph.add(CryptoLang::Num(offset as i64 as u64));
@@ -1474,6 +1481,11 @@ fn rebuild_into(
                 let offset = consts[usize::from(off_id)].unwrap() as i64 as i32;
                 Op::VStore { base: g(base), offset, val: g(val) }
             }
+            CryptoLang::IndexedAddr([base, index, scale]) => Op::IndexedAddr {
+                base: g(base),
+                index: g(index),
+                scale: consts[usize::from(scale)].unwrap() as u8,
+            },
             CryptoLang::Load([_, base, off_id, kind_id]) => {
                 let offset = consts[usize::from(off_id)].unwrap() as i64 as i32;
                 kind = unpack_kind(consts[usize::from(kind_id)].unwrap());

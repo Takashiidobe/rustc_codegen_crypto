@@ -27,28 +27,30 @@ inlining and recompiling the kernels with their own backend. Add
 - `u128` operations lowered to pairs of 64-bit registers, including addition,
   subtraction, and widening multiplication.
 - Fixed-offset loads and stores, constant array indices, aggregate returns
-  through registers or a return pointer, and direct calls within a codegen
-  unit.
+  through registers or a return pointer, and direct calls within a codegen unit.
 - Straight-line kernels and supported loops with public branch conditions.
-- Selected 128-bit SIMD, AVX2, and AVX-512 integer intrinsics. The backend uses a
-  read-only constant pool for vector masks and broadcasts.
+- Selected 128-bit SIMD, AVX2, and AVX-512 integer intrinsics. The backend uses
+  a read-only constant pool for vector masks and broadcasts.
 - BMI1 `andn` and BMI2 `rorx` and `mulx` when the corresponding features are
   enabled. Use `-Ctarget-feature=+bmi1,+bmi2` to enable both explicitly.
 
 The backend uses [egg](https://docs.rs/egg) for equality saturation and
 [regalloc2](https://docs.rs/regalloc2) for register allocation. It lowers
 mask-based selects with arithmetic and bitwise instructions. The machine-code
-audit rejects conditional moves and indexed memory operands. Unsupported MIR,
-including secret-dependent branches and division, produces a compiler error.
+audit rejects conditional moves. Indexed loads and stores require public base
+pointers and indices. Use caller-bounded raw pointer offsets or array access
+whose bounds check rustc has already removed. Unsupported MIR, including
+secret-dependent addresses, secret-dependent branches, and division, produces
+a compiler error.
 Statically allocated Rust items, executable crate types, and incremental builds
 are outside the supported scope.
 
 ## Run the tests
 
 Install LLVM's `FileCheck`, GNU `as`, a C compiler, and Valgrind with its
-development headers. Use `FILECHECK`, `CC`, or `VALGRIND` to override tool paths.
-If Memcheck reports a missing dynamic-linker redirection at startup, install
-your distribution's matching glibc debug symbols.
+development headers. Use `FILECHECK`, `CC`, or `VALGRIND` to override tool
+paths. If Memcheck reports a missing dynamic-linker redirection at startup,
+install your distribution's matching glibc debug symbols.
 
 ```sh
 cargo test
@@ -67,12 +69,12 @@ cargo test -- ct_select
 
 ## Add or update a fixture
 
-Add the Rust functions to `tests/fixtures/`. Put an optional differential
-driver in `#[cfg(ct_driver)] fn main()` and call the compiled functions through
+Add the Rust functions to `tests/fixtures/`. Put an optional differential driver
+in `#[cfg(ct_driver)] fn main()` and call the compiled functions through
 `fixture::`. For Memcheck coverage, add a `#[cfg(ct_timecop)] fn main()` using
 `tests/support/timecop/annotations.rs`. Call `secret` on the data before passing
-it to the kernel. Call `observe` on the result or mutated state to mark it public
-after the call.
+it to the kernel. Call `observe` on the result or mutated state to mark it
+public after the call.
 
 Add hand-written `CT` checks for instruction restrictions, then regenerate the
 snapshot blocks:

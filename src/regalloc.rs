@@ -327,8 +327,9 @@ enum MOp {
     Not { is_bool: bool, bits: u32 },
     LeaScale { bits: u32, scale: u8 },
     LeaAdd { bits: u32 },
-    Load { offset: i32, kind: IntKind },
-    Store { offset: i32, kind: IntKind },
+    IndexedAddr { scale: u8 },
+    Load { offset: i32, scale: Option<u8>, kind: IntKind },
+    Store { offset: i32, scale: Option<u8>, kind: IntKind },
     Add128,
     Sub128,
     MulWide64,
@@ -357,8 +358,8 @@ enum MOp {
     VRol32 { bits: u32, imm: u8 },
     VPshufb { bits: u32 },
     VTernlog32 { bits: u32, imm: u8 },
-    VLoad { bits: u32, offset: i32 },
-    VStore { bits: u32, offset: i32 },
+    VLoad { bits: u32, offset: i32, scale: Option<u8> },
+    VStore { bits: u32, offset: i32, scale: Option<u8> },
     StoreStackArg { offset: i32, kind: IntKind },
     Call { call_idx: usize },
     Jump { target: usize },
@@ -389,6 +390,7 @@ pub struct EmittedCode {
     pub insts: Vec<Instruction>,
     pub relocs: Vec<CallReloc>,
     pub constants: Vec<ConstantReloc>,
+    pub indexed_accesses: Vec<usize>,
 }
 
 struct CallMeta {
@@ -580,6 +582,35 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
         let mut single_use_nots = vec![None; func.next_vreg as usize];
         let mut folded_cmp = vec![None; bb.insts.len()];
         let mut single_use_cmps = vec![None; func.next_vreg as usize];
+        let mut indexed = vec![None; func.next_vreg as usize];
+        let mut address_uses = vec![0; func.next_vreg as usize];
+        for inst in &bb.insts {
+            match inst.op {
+                Op::Load { base, .. } | Op::Store { base, .. }
+                | Op::VLoad { base, .. } | Op::VStore { base, .. } => {
+                    address_uses[base.0 as usize] += 1;
+                }
+                _ => {}
+            }
+        }
+        for (idx, inst) in bb.insts.iter().enumerate() {
+            if let Op::IndexedAddr { base, index, scale } = inst.op
+                && address_uses[inst.dst.0 as usize] == total_uses[inst.dst.0 as usize]
+            {
+                indexed[inst.dst.0 as usize] = Some((base, index, scale));
+                folded_away[idx] = true;
+            }
+        }
+        let address = |base: VReg, operands: &mut Vec<Operand>| {
+            if let Some((base, index, scale)) = indexed[base.0 as usize] {
+                operands.push(Operand::reg_use(rv(base)));
+                operands.push(Operand::reg_use(rv(index)));
+                Some(scale)
+            } else {
+                operands.push(Operand::reg_use(rv(base)));
+                None
+            }
+        };
         let mut epoch = 0usize;
 
         for (idx, inst) in bb.insts.iter().enumerate() {
@@ -600,10 +631,12 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 {
                     single_use_nots[inst.dst.0 as usize] = Some((src, idx));
                 }
-                Op::Load { base, offset, kind } if total_uses[inst.dst.0 as usize] == 1 => {
+                Op::Load { base, offset, kind }
+                    if indexed[base.0 as usize].is_none() && total_uses[inst.dst.0 as usize] == 1 => {
                     scalar_loads[inst.dst.0 as usize] = Some((base, offset, kind, idx, epoch));
                 }
-                Op::VLoad { base, offset } if total_uses[inst.dst.0 as usize] == 1 => {
+                Op::VLoad { base, offset }
+                    if indexed[base.0 as usize].is_none() && total_uses[inst.dst.0 as usize] == 1 => {
                     vec_loads[inst.dst.0 as usize] = Some((base, offset, inst.kind.bits, idx, epoch));
                 }
                 Op::Store { .. } | Op::VStore { .. } | Op::Call { .. } => {
@@ -780,14 +813,21 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 MOp::LeaScale { bits, scale },
                 vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
             ),
-            Op::Load { base, offset, kind } => (
-                MOp::Load { offset, kind },
-                vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
+            Op::IndexedAddr { base, index, scale } => (
+                MOp::IndexedAddr { scale },
+                vec![Operand::reg_def(d), Operand::reg_use(rv(base)), Operand::reg_use(rv(index))],
             ),
-            Op::Store { base, offset, val, kind } => (
-                MOp::Store { offset, kind },
-                vec![Operand::reg_use(rv(base)), Operand::reg_use(rv(val))],
-            ),
+            Op::Load { base, offset, kind } => {
+                let mut operands = vec![Operand::reg_def(d)];
+                let scale = address(base, &mut operands);
+                (MOp::Load { offset, scale, kind }, operands)
+            }
+            Op::Store { base, offset, val, kind } => {
+                let mut operands = Vec::new();
+                let scale = address(base, &mut operands);
+                operands.insert(1, Operand::reg_use(rv(val)));
+                (MOp::Store { offset, scale, kind }, operands)
+            }
             Op::Add128 { lo1, hi1, lo2, hi2 } => {
                 let d2 = rv(inst.dst2.expect("Add128 missing dst2"));
                 (
@@ -922,14 +962,17 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     Operand::reg_use(rvv(c)),
                 ],
             ),
-            Op::VLoad { base, offset } => (
-                MOp::VLoad { bits, offset },
-                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rv(base))],
-            ),
-            Op::VStore { base, offset, val } => (
-                MOp::VStore { bits, offset },
-                vec![Operand::reg_use(rv(base)), Operand::reg_use(rvv(val))],
-            ),
+            Op::VLoad { base, offset } => {
+                let mut operands = vec![Operand::reg_def(rvv(inst.dst))];
+                let scale = address(base, &mut operands);
+                (MOp::VLoad { bits, offset, scale }, operands)
+            }
+            Op::VStore { base, offset, val } => {
+                let mut operands = Vec::new();
+                let scale = address(base, &mut operands);
+                operands.insert(1, Operand::reg_use(rvv(val)));
+                (MOp::VStore { bits, offset, scale }, operands)
+            }
             Op::Add(a, b) => {
                 if let Some(imm) = imm32_of(b) {
                     (
@@ -1191,6 +1234,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     let mut a = CodeAssembler::new(64)?;
     let mut pending_relocs: Vec<(usize, String)> = Vec::new();
     let mut pending_constants = Vec::new();
+    let mut indexed_accesses = Vec::new();
     if has_frame {
         a.push(rbp)?;
         a.mov(rbp, rsp)?;
@@ -1214,16 +1258,22 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     };
 
     let mut labels: Vec<CodeLabel> = (0..mfunc.blocks.len()).map(|_| a.create_label()).collect();
+    let mut label_position = None;
     for (bi, blk) in mfunc.blocks.iter().enumerate() {
         if bi > 0 {
+            if label_position == Some(a.instructions().len()) {
+                a.zero_bytes()?;
+            }
             a.set_label(&mut labels[bi])?;
+            label_position = Some(a.instructions().len());
         }
         for i in blk.insns.clone() {
             let rinst = RInst::new(i);
             emit_edits_at(&mut a, &mut edit_idx, ProgPoint::before(rinst))?;
 
             let allocs = out.inst_allocs(rinst);
-            match mfunc.insts[i].op {
+            let op = &mfunc.insts[i].op;
+            match *op {
             MOp::Arg => {}
             MOp::StackArg { offset, kind } => {
                 let d = allocs[0].as_reg().unwrap();
@@ -1238,7 +1288,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                         _ => a.vmovdqu(xmm(d), xmmword_ptr(base + disp))?,
                     }
                 } else {
-                    emit_load(&mut a, d, base, disp, kind)?;
+                    emit_load(&mut a, d, base + disp, kind)?;
                 }
             }
             MOp::MovImm(imm) => {
@@ -1312,15 +1362,17 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     a.lea(reg64(dst), ptr(mem))?;
                 }
             }
-            MOp::Load { offset, kind } => {
-                let dst = allocs[0].as_reg().unwrap();
-                let base = reg64(allocs[1].as_reg().unwrap());
-                emit_load(&mut a, dst, base, offset, kind)?;
+            MOp::IndexedAddr { scale } => {
+                let dst = reg64(allocs[0].as_reg().unwrap());
+                a.lea(dst, memory_operand(allocs, 1, 0, Some(scale)))?;
             }
-            MOp::Store { offset, kind } => {
-                let base = reg64(allocs[0].as_reg().unwrap());
+            MOp::Load { offset, scale, kind } => {
+                let dst = allocs[0].as_reg().unwrap();
+                emit_load(&mut a, dst, memory_operand(allocs, 1, offset, scale), kind)?;
+            }
+            MOp::Store { offset, scale, kind } => {
                 let val = allocs[1].as_reg().unwrap();
-                emit_store(&mut a, base, offset, val, kind)?;
+                emit_store(&mut a, memory_operand(allocs, 0, offset, scale), val, kind)?;
             }
             MOp::Add128 => {
                 let d_lo = allocs[0].as_reg().unwrap();
@@ -1528,28 +1580,28 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     _ => a.vpternlogd(xmm(d), xmm(b), xmm(c), imm as i32)?,
                 }
             }
-            MOp::VLoad { bits, offset } => {
+            MOp::VLoad { bits, offset, scale } => {
                 let d = allocs[0].as_reg().unwrap();
-                let base = reg64(allocs[1].as_reg().unwrap());
+                let mem = memory_operand(allocs, 1, offset, scale);
                 let evex = is_evex(d);
                 match bits {
-                    512 => a.vmovdqu32(zmm(d), zmmword_ptr(base + offset))?,
-                    256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(base + offset))?,
-                    256 => a.vmovdqu(ymm(d), ymmword_ptr(base + offset))?,
-                    _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(base + offset))?,
-                    _ => a.vmovdqu(xmm(d), xmmword_ptr(base + offset))?,
+                    512 => a.vmovdqu32(zmm(d), zmmword_ptr(mem))?,
+                    256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(mem))?,
+                    256 => a.vmovdqu(ymm(d), ymmword_ptr(mem))?,
+                    _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(mem))?,
+                    _ => a.vmovdqu(xmm(d), xmmword_ptr(mem))?,
                 }
             }
-            MOp::VStore { bits, offset } => {
-                let base = reg64(allocs[0].as_reg().unwrap());
+            MOp::VStore { bits, offset, scale } => {
+                let mem = memory_operand(allocs, 0, offset, scale);
                 let val = allocs[1].as_reg().unwrap();
                 let evex = is_evex(val);
                 match bits {
-                    512 => a.vmovdqu32(zmmword_ptr(base + offset), zmm(val))?,
-                    256 if evex => a.vmovdqu32(ymmword_ptr(base + offset), ymm(val))?,
-                    256 => a.vmovdqu(ymmword_ptr(base + offset), ymm(val))?,
-                    _ if evex => a.vmovdqu32(xmmword_ptr(base + offset), xmm(val))?,
-                    _ => a.vmovdqu(xmmword_ptr(base + offset), xmm(val))?,
+                    512 => a.vmovdqu32(zmmword_ptr(mem), zmm(val))?,
+                    256 if evex => a.vmovdqu32(ymmword_ptr(mem), ymm(val))?,
+                    256 => a.vmovdqu(ymmword_ptr(mem), ymm(val))?,
+                    _ if evex => a.vmovdqu32(xmmword_ptr(mem), xmm(val))?,
+                    _ => a.vmovdqu(xmmword_ptr(mem), xmm(val))?,
                 }
             }
             MOp::Bin { alu, bits } => {
@@ -1609,7 +1661,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                         _ => a.vmovdqu(xmmword_ptr(rsp + offset), xmm(reg))?,
                     }
                 } else {
-                    emit_store(&mut a, rsp, offset, reg, kind)?;
+                    emit_store(&mut a, rsp + offset, reg, kind)?;
                 }
             }
             MOp::Call { call_idx } => {
@@ -1617,6 +1669,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 let mut stub = a.create_label();
                 a.call(stub)?;
                 a.set_label(&mut stub)?;
+                label_position = Some(a.instructions().len());
                 pending_relocs.push((a.instructions().len() - 1, meta.target.clone()));
             }
             MOp::Jump { target } => {
@@ -1647,6 +1700,13 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             }
         }
 
+            if matches!(
+                op,
+                MOp::Load { scale: Some(_), .. } | MOp::Store { scale: Some(_), .. }
+                    | MOp::VLoad { scale: Some(_), .. } | MOp::VStore { scale: Some(_), .. }
+            ) {
+                indexed_accesses.push(a.instructions().len() - 1);
+            }
             emit_edits_at(&mut a, &mut edit_idx, ProgPoint::after(rinst))?;
         }
     }
@@ -1670,7 +1730,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             constant,
         })
         .collect();
-    Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs, constants })
+    Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs, constants, indexed_accesses })
 }
 
 fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
@@ -1760,14 +1820,22 @@ fn emit_move(
     Ok(())
 }
 
+fn memory_operand(allocs: &[Allocation], base_slot: usize, offset: i32, scale: Option<u8>) -> AsmMemoryOperand {
+    let base = reg64(allocs[base_slot].as_reg().unwrap());
+    if let Some(scale) = scale {
+        let index = reg64(allocs[2].as_reg().unwrap());
+        base + index * u32::from(scale) + offset
+    } else {
+        base + offset
+    }
+}
+
 fn emit_load(
     a: &mut CodeAssembler,
     dst: PReg,
-    base: AsmRegister64,
-    offset: i32,
+    mem: AsmMemoryOperand,
     k: IntKind,
 ) -> Result<()> {
-    let mem = base + offset;
     match (k.bits, k.signed) {
         (64, _) => a.mov(reg64(dst), qword_ptr(mem))?,
         (32, false) => a.mov(reg32(dst), dword_ptr(mem))?,
@@ -1783,12 +1851,10 @@ fn emit_load(
 
 fn emit_store(
     a: &mut CodeAssembler,
-    base: AsmRegister64,
-    offset: i32,
+    mem: AsmMemoryOperand,
     val: PReg,
     k: IntKind,
 ) -> Result<()> {
-    let mem = base + offset;
     match k.bits {
         64 => a.mov(qword_ptr(mem), reg64(val))?,
         32 => a.mov(dword_ptr(mem), reg32(val))?,

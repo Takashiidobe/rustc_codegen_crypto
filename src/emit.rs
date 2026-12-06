@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use iced_x86::{Formatter, IntelFormatter, MemorySizeOptions, Mnemonic};
+use iced_x86::{Code, Formatter, IntelFormatter, MemorySizeOptions, Mnemonic};
 use object::write::{Object, Relocation, StandardSection, Symbol, SymbolId, SymbolSection};
 use object::{
     Architecture, BinaryFormat, Endianness, RelocationEncoding, RelocationFlags, RelocationKind,
@@ -109,6 +109,9 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
         let sym = &f.symbol;
         writeln!(out, "\t.globl\t{sym}\n\t.type\t{sym},@function\n{sym}:")?;
         for (idx, inst) in f.insts.iter().enumerate() {
+            if inst.code() == Code::Zero_bytes {
+                continue;
+            }
             if inst.mnemonic() == Mnemonic::Call
                 && let Some(reloc) = f.relocs.iter().find(|r| r.insn_idx == idx)
             {

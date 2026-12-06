@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 use libtest_mimic::{Arguments, Failed, Trial};
-use support::{CRATE_NAME, Fixture, filecheck, run};
+use support::{CRATE_NAME, MANIFEST_DIR, Fixture, filecheck, run};
 
 fn check(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
     let tmp = tempfile::tempdir()?;
@@ -33,15 +33,30 @@ fn check(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
     Ok(())
 }
 
+fn check_secret_address(name: &str, backend: &Path) -> Result<(), Failed> {
+    let tmp = tempfile::tempdir()?;
+    let path = Path::new(MANIFEST_DIR).join("tests/fixtures/reject").join(format!("{name}.rs"));
+    let fixture = Fixture { name: name.into(), path };
+    match fixture.compile_lib(tmp.path(), Some(backend), "link") {
+        Err(err) if err.contains("indexed address or pointer argument depends on secret data") => Ok(()),
+        Err(err) => Err(err.into()),
+        Ok(()) => Err("backend accepted a secret-dependent address".into()),
+    }
+}
+
 fn main() {
     let args = Arguments::from_args();
     let backend = support::backend();
-    let trials = support::fixtures()
+    let mut trials: Vec<_> = support::fixtures()
         .into_iter()
         .map(|fixture| {
             let backend = backend.clone();
             Trial::test(fixture.name.clone(), move || check(&fixture, &backend))
         })
         .collect();
+    for name in ["secret_index", "secret_base", "secret_base_after_index"] {
+        let backend = backend.clone();
+        trials.push(Trial::test(format!("reject::{name}"), move || check_secret_address(name, &backend)));
+    }
     libtest_mimic::run(&args, trials).exit();
 }

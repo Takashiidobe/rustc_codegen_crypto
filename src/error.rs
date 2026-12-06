@@ -62,6 +62,10 @@ pub enum CodegenError {
     )]
     SecretDependentBranch { span: Span },
 
+    #[error("indexed address or pointer argument depends on secret data")]
+    #[diagnostic(code(crypto::ct::secret_dependent_address))]
+    SecretDependentAddress { span: Span },
+
     #[error("unsupported terminator `{kind}`: control flow is not lowered yet")]
     #[diagnostic(code(crypto::lower::unsupported_terminator))]
     UnsupportedTerminator { span: Span, kind: &'static str },
@@ -108,7 +112,7 @@ pub enum CodegenError {
     #[error("unsafe memory operand in `{symbol}`: `{inst}`")]
     #[diagnostic(
         code(crypto::audit::unsafe_memory_operand),
-        help("only fixed-offset stack/spill memory operands on rbp/rsp are permitted")
+        help("expected a fixed-offset access or a verified public indexed address")
     )]
     UnsafeMemoryOperand { symbol: String, inst: String },
 
@@ -148,6 +152,7 @@ impl CodegenError {
             | Self::NonScalarReturn { span }
             | Self::UnsupportedStatement { span }
             | Self::SecretDependentBranch { span }
+            | Self::SecretDependentAddress { span }
             | Self::UnsupportedTerminator { span, .. }
             | Self::ConstEval { span }
             | Self::RuntimeChecksUnsupported { span }

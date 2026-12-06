@@ -1,4 +1,4 @@
-use iced_x86::{Formatter, Instruction, IntelFormatter, Mnemonic, OpKind, Register};
+use iced_x86::{Code, Formatter, Instruction, IntelFormatter, Mnemonic, OpKind, Register};
 
 use crate::error::{CodegenError, Result};
 use crate::regalloc::ConstantReloc;
@@ -78,15 +78,19 @@ fn format_inst(inst: &Instruction) -> String {
 }
 
 /// Verifies that every emitted instruction is in the constant-time allowlist
-/// and that memory operands are fixed-offset accesses with a register base or a pool relocation.
+/// and that memory operands use a register base, a pool relocation, or a verified public index.
 pub fn verify_ct(
     symbol: &str,
     insts: &[Instruction],
     allow_branches: bool,
     allowed_call_indices: &[usize],
     constants: &[ConstantReloc],
+    indexed_accesses: &[usize],
 ) -> Result<()> {
     for (idx, inst) in insts.iter().enumerate() {
+        if inst.code() == Code::Zero_bytes {
+            continue;
+        }
         let m = inst.mnemonic();
         let branch_ok = allow_branches && matches!(m, Mnemonic::Jmp | Mnemonic::Jne);
         let call_ok = m == Mnemonic::Call && allowed_call_indices.contains(&idx);
@@ -100,7 +104,7 @@ pub fn verify_ct(
         if inst.mnemonic() != Mnemonic::Lea {
             for i in 0..inst.op_count() {
                 if inst.op_kind(i) == OpKind::Memory {
-                    let index_ok = inst.memory_index() == Register::None;
+                    let index_ok = inst.memory_index() == Register::None || indexed_accesses.contains(&idx);
                     let base_ok = match inst.memory_base() {
                         Register::None => false,
                         Register::RIP | Register::EIP => constants.iter().any(|r| r.insn_idx == idx),
