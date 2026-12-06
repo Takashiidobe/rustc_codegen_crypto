@@ -160,7 +160,12 @@ fn try_codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> Result<Compile
         let mut funcs = Vec::new();
         for (item, _) in cgu.items_in_deterministic_order(tcx) {
             match item {
-                MonoItem::Fn(instance) => funcs.push(lower::lower_fn(tcx, instance)?),
+                MonoItem::Fn(instance) => {
+                    if !instance.def_id().is_local() {
+                        continue;
+                    }
+                    funcs.push(lower::lower_fn(tcx, instance)?);
+                }
                 MonoItem::Static(def_id) => {
                     return Err(CodegenError::UnsupportedStatic { span: tcx.def_span(def_id) });
                 }

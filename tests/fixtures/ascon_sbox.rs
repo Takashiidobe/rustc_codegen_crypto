@@ -1,8 +1,3 @@
-#[inline(always)]
-fn rotr64(x: u64, k: u32) -> u64 {
-    (x >> k) | (x << (64 - k))
-}
-
 // Ascon (NIST SP 800-232) bitsliced 5-bit S-box + linear diffusion on lane 0.
 pub fn ascon_sbox_diffuse(mut x0: u64, mut x1: u64, mut x2: u64, mut x3: u64, mut x4: u64) -> u64 {
     x0 ^= x4;
@@ -22,7 +17,7 @@ pub fn ascon_sbox_diffuse(mut x0: u64, mut x1: u64, mut x2: u64, mut x3: u64, mu
     x0 ^= x4;
     x3 ^= x2;
     x2 = !x2;
-    let l0 = x0 ^ rotr64(x0, 19) ^ rotr64(x0, 28);
+    let l0 = x0 ^ x0.rotate_right(19) ^ x0.rotate_right(28);
     l0 ^ x1 ^ x2 ^ x3 ^ x4
 }
 
@@ -103,13 +98,9 @@ fn main() {
 // MIR-NEXT:                          scope 6 {
 // MIR-NEXT:                              debug l0 => _33;
 // MIR-NEXT:                          }
-// MIR-NEXT:                          scope 7 (inlined rotr64) {
-// MIR-NEXT:                              let mut _42: u64;
-// MIR-NEXT:                              let mut _43: u64;
+// MIR-NEXT:                          scope 7 (inlined core::num::<impl u64>::rotate_right) {
 // MIR-NEXT:                          }
-// MIR-NEXT:                          scope 8 (inlined rotr64) {
-// MIR-NEXT:                              let mut _44: u64;
-// MIR-NEXT:                              let mut _45: u64;
+// MIR-NEXT:                          scope 8 (inlined core::num::<impl u64>::rotate_right) {
 // MIR-NEXT:                          }
 // MIR-NEXT:                      }
 // MIR-NEXT:                  }
@@ -213,25 +204,19 @@ fn main() {
 // MIR-NEXT:          StorageLive(_36);
 // MIR-NEXT:          StorageLive(_37);
 // MIR-NEXT:          _37 = copy _1;
-// MIR-NEXT:          StorageLive(_42);
-// MIR-NEXT:          _42 = Shr(copy _37, const 19_u32);
-// MIR-NEXT:          StorageLive(_43);
-// MIR-NEXT:          _43 = Shl(copy _37, const 45_u32);
-// MIR-NEXT:          _36 = BitOr(move _42, move _43);
-// MIR-NEXT:          StorageDead(_43);
-// MIR-NEXT:          StorageDead(_42);
+// MIR-NEXT:          _36 = std::intrinsics::rotate_right::<u64>(move _37, const 19_u32) -> [return: bb1, unwind unreachable];
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb1: {
 // MIR-NEXT:          StorageDead(_37);
 // MIR-NEXT:          _34 = BitXor(move _35, move _36);
 // MIR-NEXT:          StorageDead(_36);
 // MIR-NEXT:          StorageDead(_35);
 // MIR-NEXT:          StorageLive(_38);
-// MIR-NEXT:          StorageLive(_44);
-// MIR-NEXT:          _44 = Shr(copy _1, const 28_u32);
-// MIR-NEXT:          StorageLive(_45);
-// MIR-NEXT:          _45 = Shl(copy _1, const 36_u32);
-// MIR-NEXT:          _38 = BitOr(move _44, move _45);
-// MIR-NEXT:          StorageDead(_45);
-// MIR-NEXT:          StorageDead(_44);
+// MIR-NEXT:          _38 = std::intrinsics::rotate_right::<u64>(move _1, const 28_u32) -> [return: bb2, unwind unreachable];
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb2: {
 // MIR-NEXT:          _33 = BitXor(move _34, move _38);
 // MIR-NEXT:          StorageDead(_38);
 // MIR-NEXT:          StorageDead(_34);
@@ -283,9 +268,9 @@ fn main() {
 // ASM-NEXT:      mov r10, r9
 // ASM-NEXT:      xor r10, rax
 // ASM-NEXT:      mov r8, r10
-// ASM-NEXT:      rol r8, 0x24
+// ASM-NEXT:      ror r8, 0x1c
 // ASM-NEXT:      mov r12, r10
-// ASM-NEXT:      rol r12, 0x2d
+// ASM-NEXT:      ror r12, 0x13
 // ASM-NEXT:      xor r10, r12
 // ASM-NEXT:      xor r10, r8
 // ASM-NEXT:      mov r12, rdx

@@ -1,12 +1,12 @@
 use iced_x86::Instruction;
 use rustc_middle::mir::pretty::MirWriter;
 use rustc_middle::mir::{
-    BinOp, Body, CastKind, Local, Operand, Place, Rvalue, START_BLOCK, StatementKind,
-    TerminatorKind, UnOp,
+    BinOp, Body, CastKind, Local, NonDivergingIntrinsic, Operand, Place, Rvalue, START_BLOCK,
+    StatementKind, TerminatorKind, UnOp,
 };
 use rustc_middle::ty::print::with_no_trimmed_paths;
 use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
-use rustc_span::Span;
+use rustc_span::{Span, sym};
 use rustc_target::callconv::PassMode;
 
 use crate::audit;
@@ -113,29 +113,73 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             }
         }
 
-        let block = &self.body.basic_blocks[START_BLOCK];
-        for stmt in &block.statements {
-            let span = stmt.source_info.span;
-            match &stmt.kind {
-                StatementKind::Assign(assign) => {
-                    let (place, rvalue) = &**assign;
-                    let dest = self.place_local(place, span)?;
-                    let kind = self.local_kind(dest, span)?;
-                    let val = self.rvalue(rvalue, kind, span)?;
-                    let norm = self.ir.push(kind, Op::Norm { src: val, kind });
-                    self.locals[dest.as_usize()] = Some(norm);
-                }
-                StatementKind::StorageLive(_) | StatementKind::StorageDead(_) | StatementKind::Nop => {}
-                _ => return Err(CodegenError::UnsupportedStatement { span }),
+        let mut bb = START_BLOCK;
+        let mut visited = vec![false; self.body.basic_blocks.len()];
+        loop {
+            if visited[bb.as_usize()] {
+                return Err(CodegenError::UnsupportedTerminator {
+                    span: self.body.basic_blocks[bb].terminator().source_info.span,
+                    kind: "loop",
+                });
             }
-        }
+            visited[bb.as_usize()] = true;
+            let block = &self.body.basic_blocks[bb];
+            for stmt in &block.statements {
+                let span = stmt.source_info.span;
+                match &stmt.kind {
+                    StatementKind::Assign(assign) => {
+                        let (place, rvalue) = &**assign;
+                        let dest = self.place_local(place, span)?;
+                        let kind = self.local_kind(dest, span)?;
+                        let val = self.rvalue(rvalue, kind, span)?;
+                        let norm = self.ir.push(kind, Op::Norm { src: val, kind });
+                        self.locals[dest.as_usize()] = Some(norm);
+                    }
+                    StatementKind::StorageLive(_)
+                    | StatementKind::StorageDead(_)
+                    | StatementKind::Nop => {}
+                    StatementKind::Intrinsic(intr)
+                        if matches!(&**intr, NonDivergingIntrinsic::Assume(_)) => {}
+                    _ => return Err(CodegenError::UnsupportedStatement { span }),
+                }
+            }
 
-        let term = block.terminator();
-        if !matches!(term.kind, TerminatorKind::Return) {
-            return Err(CodegenError::UnsupportedTerminator {
-                span: term.source_info.span,
-                kind: term.kind.name(),
-            });
+            let term = block.terminator();
+            let span = term.source_info.span;
+            match &term.kind {
+                TerminatorKind::Return => break,
+                TerminatorKind::Goto { target, .. } => bb = *target,
+                TerminatorKind::Call { func, args, destination, target: Some(next), .. } => {
+                    if let Some(is_left) = self.rotate_intrinsic(func)
+                        && args.len() == 2
+                    {
+                        let dest = self.place_local(destination, span)?;
+                        let kind = self.local_kind(dest, span)?;
+                        let lhs = self.load(&args[0].node, span)?;
+                        let rhs = self.load(&args[1].node, span)?;
+                        let op = if is_left {
+                            Op::Rol { lhs, rhs, bits: kind.bits }
+                        } else {
+                            Op::Ror { lhs, rhs, bits: kind.bits }
+                        };
+                        let val = self.ir.push(kind, op);
+                        let norm = self.ir.push(kind, Op::Norm { src: val, kind });
+                        self.locals[dest.as_usize()] = Some(norm);
+                        bb = *next;
+                    } else {
+                        return Err(CodegenError::UnsupportedTerminator {
+                            span,
+                            kind: term.kind.name(),
+                        });
+                    }
+                }
+                _ => {
+                    return Err(CodegenError::UnsupportedTerminator {
+                        span,
+                        kind: term.kind.name(),
+                    });
+                }
+            }
         }
         match fn_abi.ret.mode {
             PassMode::Ignore => self.ir.ret = None,
@@ -143,6 +187,21 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             _ => return Err(CodegenError::NonScalarReturn { span: fn_span }),
         }
         Ok(())
+    }
+
+    fn rotate_intrinsic(&self, func: &Operand<'tcx>) -> Option<bool> {
+        let Operand::Constant(c) = func else {
+            return None;
+        };
+        let ty::FnDef(def_id, _) = *c.ty().kind() else {
+            return None;
+        };
+        let intrinsic = self.tcx.intrinsic(def_id)?;
+        match intrinsic.name {
+            ty::Intrinsic::Rustc(sym::rotate_left) => Some(true),
+            ty::Intrinsic::Rustc(sym::rotate_right) => Some(false),
+            _ => None,
+        }
     }
 
     fn operand_kind(&self, op: &Operand<'tcx>, span: Span) -> Result<IntKind> {
