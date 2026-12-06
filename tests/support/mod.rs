@@ -47,6 +47,15 @@ impl Fixture {
     pub fn compile_lib(&self, out: &Path, backend: Option<&Path>, emit: &str) -> Result<(), String> {
         let mut cmd = self.rustc(out);
         cmd.args(["--crate-type=rlib", &format!("--emit={emit}")]);
+        match self.name.as_str() {
+            "ascon_sbox" | "ascon_perm_round" | "sha256_round" => {
+                cmd.arg("-Ctarget-feature=+bmi1,+bmi2");
+            }
+            "ct_u128" => {
+                cmd.arg("-Ctarget-feature=+bmi2");
+            }
+            _ => {}
+        }
         match backend {
             Some(backend) => cmd
                 .arg(format!("-Zcodegen-backend={}", backend.display()))

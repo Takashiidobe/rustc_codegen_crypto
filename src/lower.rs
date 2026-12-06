@@ -7,7 +7,7 @@ use rustc_middle::mir::{
 };
 use rustc_middle::ty::print::with_no_trimmed_paths;
 use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
-use rustc_span::{Span, sym};
+use rustc_span::{Span, Symbol, sym};
 use rustc_target::callconv::PassMode;
 
 use crate::audit;
@@ -73,7 +73,15 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     l.lower()?;
     ir::optimize(&mut l.ir)?;
     egraph::optimize_with_egg(&mut l.ir)?;
-    let emitted = regalloc::allocate_and_emit(&l.ir)?;
+    let features = &tcx.codegen_fn_attrs(instance.def_id()).target_features;
+    let enabled = |feature| {
+        let name = Symbol::intern(feature);
+        tcx.sess.internal_target_features.contains(&name) || features.iter().any(|f| f.name == name)
+    };
+    let emitted = regalloc::allocate_and_emit(
+        &l.ir,
+        regalloc::BmiFeatures { bmi1: enabled("bmi1"), bmi2: enabled("bmi2") },
+    )?;
     let symbol = tcx.symbol_name(instance).name.to_string();
     let allowed_call_indices: Vec<usize> = emitted.relocs.iter().map(|r| r.insn_idx).collect();
     audit::verify_ct(

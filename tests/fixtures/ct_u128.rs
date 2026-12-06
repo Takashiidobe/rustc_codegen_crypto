@@ -167,11 +167,10 @@ fn main() {
 // ASM-NEXT:      mov qword ptr [rdi+0x18], rsi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
-// ASM-NEXT:      mov rax, rdx
-// ASM-NEXT:      mul rcx
+// ASM-NEXT:      mulx rax, rdx, rcx
 // ASM-NEXT:      mov rcx, rsi
-// ASM-NEXT:      add rdi, rax
-// ASM-NEXT:      adc rcx, rdx
+// ASM-NEXT:      add rdi, rdx
+// ASM-NEXT:      adc rcx, rax
 // ASM-NEXT:      mov r10, rdi
 // ASM-NEXT:      shr r10, 0x2c
 // ASM-NEXT:      mov rdx, rcx
@@ -203,15 +202,13 @@ fn main() {
 // RUSTC-ASM-NEXT:      adc qword ptr [rdi + 24], 0
 // RUSTC-ASM-NEXT:      ret
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
-// RUSTC-ASM-NEXT:      mov rax, rcx
-// RUSTC-ASM-NEXT:      mul rdx
-// RUSTC-ASM-NEXT:      add rax, rdi
+// RUSTC-ASM-NEXT:      mulx rdx, rcx, rcx
+// RUSTC-ASM-NEXT:      add rcx, rdi
 // RUSTC-ASM-NEXT:      adc rdx, rsi
-// RUSTC-ASM-NEXT:      mov rcx, rax
+// RUSTC-ASM-NEXT:      mov al, 44
+// RUSTC-ASM-NEXT:      bzhi rax, rcx, rax
 // RUSTC-ASM-NEXT:      shrd rcx, rdx, 44
 // RUSTC-ASM-NEXT:      shr rdx, 44
-// RUSTC-ASM-NEXT:      movabs rsi, 17592186044415
-// RUSTC-ASM-NEXT:      and rax, rsi
 // RUSTC-ASM-NEXT:      add rax, rcx
 // RUSTC-ASM-NEXT:      adc rdx, 0
 // RUSTC-ASM-NEXT:      add rax, -1
@@ -231,12 +228,12 @@ fn main() {
 // MCA-NEXT:      Block RThroughput: 4.0
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 2300
-// MCA-NEXT:      Total Cycles: 1303
+// MCA-NEXT:      Instructions: 2200
+// MCA-NEXT:      Total Cycles: 1103
 // MCA-NEXT:      Total uOps: 2400
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 1.84
-// MCA-NEXT:      IPC: 1.77
+// MCA-NEXT:      uOps Per Cycle: 2.18
+// MCA-NEXT:      IPC: 1.99
 // MCA-NEXT:      Block RThroughput: 4.0
 // FILECHECK-END MCA
 
@@ -252,11 +249,11 @@ fn main() {
 // RUSTC-MCA-NEXT:      Block RThroughput: 4.0
 // RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
 // RUSTC-MCA-NEXT:      Iterations: 100
-// RUSTC-MCA-NEXT:      Instructions: 1300
-// RUSTC-MCA-NEXT:      Total Cycles: 1204
-// RUSTC-MCA-NEXT:      Total uOps: 1400
+// RUSTC-MCA-NEXT:      Instructions: 1100
+// RUSTC-MCA-NEXT:      Total Cycles: 1103
+// RUSTC-MCA-NEXT:      Total uOps: 1300
 // RUSTC-MCA-NEXT:      Dispatch Width: 6
-// RUSTC-MCA-NEXT:      uOps Per Cycle: 1.16
-// RUSTC-MCA-NEXT:      IPC: 1.08
-// RUSTC-MCA-NEXT:      Block RThroughput: 2.3
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 1.18
+// RUSTC-MCA-NEXT:      IPC: 1.00
+// RUSTC-MCA-NEXT:      Block RThroughput: 2.2
 // FILECHECK-END RUSTC-MCA

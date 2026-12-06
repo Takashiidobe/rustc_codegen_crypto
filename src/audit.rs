@@ -20,9 +20,11 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Sbb
             | Mnemonic::Imul
             | Mnemonic::Mul
+            | Mnemonic::Mulx
             | Mnemonic::Neg
             | Mnemonic::Not
             | Mnemonic::And
+            | Mnemonic::Andn
             | Mnemonic::Or
             | Mnemonic::Xor
             | Mnemonic::Shl
@@ -30,6 +32,7 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Sar
             | Mnemonic::Rol
             | Mnemonic::Ror
+            | Mnemonic::Rorx
             | Mnemonic::Cmp
             | Mnemonic::Test
             | Mnemonic::Sete

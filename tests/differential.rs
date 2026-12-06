@@ -7,7 +7,7 @@ use std::process::Command;
 use libtest_mimic::{Arguments, Failed, Trial};
 use support::Fixture;
 
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 const MAX_REPORTED_LINES: usize = 10;
 
 struct Run {

@@ -265,38 +265,31 @@ fn main() {
 // ASM-NEXT:      push r14
 // ASM-NEXT:      push r15
 // ASM-NEXT:      mov r14, r8
-// ASM-NEXT:      mov r10, rcx
-// ASM-NEXT:      not r10d
-// ASM-NEXT:      mov rbx, rcx
-// ASM-NEXT:      rol ebx, 0x15
-// ASM-NEXT:      mov rax, rcx
-// ASM-NEXT:      rol eax, 0x1a
-// ASM-NEXT:      mov r13, rdi
-// ASM-NEXT:      and r13d, edx
-// ASM-NEXT:      mov r15, rdx
-// ASM-NEXT:      mov rdx, rdi
-// ASM-NEXT:      and edx, esi
+// ASM-NEXT:      rorx r10d, ecx, 0xb
+// ASM-NEXT:      rorx eax, ecx, 6
 // ASM-NEXT:      mov r12, rdi
-// ASM-NEXT:      rol r12d, 0x13
+// ASM-NEXT:      and r12d, edx
+// ASM-NEXT:      mov r15, rdx
 // ASM-NEXT:      mov r8, rdi
-// ASM-NEXT:      rol r8d, 0x1e
-// ASM-NEXT:      and r9d, r10d
-// ASM-NEXT:      mov r10, rcx
-// ASM-NEXT:      and r10d, r14d
-// ASM-NEXT:      rol ecx, 7
-// ASM-NEXT:      xor eax, ebx
-// ASM-NEXT:      mov rbx, r15
-// ASM-NEXT:      and esi, ebx
-// ASM-NEXT:      xor edx, r13d
-// ASM-NEXT:      mov rbx, rdi
-// ASM-NEXT:      rol ebx, 0xa
+// ASM-NEXT:      and r8d, esi
+// ASM-NEXT:      rorx ebx, edi, 0xd
+// ASM-NEXT:      rorx edx, edi, 2
+// ASM-NEXT:      andn r13d, ecx, r9d
+// ASM-NEXT:      mov r9, rcx
+// ASM-NEXT:      and r9d, r14d
+// ASM-NEXT:      rorx ecx, ecx, 0x19
+// ASM-NEXT:      xor eax, r10d
+// ASM-NEXT:      mov r10, r15
+// ASM-NEXT:      and esi, r10d
 // ASM-NEXT:      xor r8d, r12d
-// ASM-NEXT:      xor r10d, r9d
+// ASM-NEXT:      rorx r10d, edi, 0x16
+// ASM-NEXT:      xor edx, ebx
+// ASM-NEXT:      xor r9d, r13d
 // ASM-NEXT:      xor eax, ecx
-// ASM-NEXT:      xor edx, esi
-// ASM-NEXT:      xor r8d, ebx
-// ASM-NEXT:      lea eax, [rax+r10]
-// ASM-NEXT:      lea ecx, [r8+rdx]
+// ASM-NEXT:      xor r8d, esi
+// ASM-NEXT:      xor edx, r10d
+// ASM-NEXT:      lea eax, [rax+r9]
+// ASM-NEXT:      lea ecx, [rdx+r8]
 // ASM-NEXT:      add eax, 0x428a2f98
 // ASM-NEXT:      lea ecx, [rax+rcx]
 // ASM-NEXT:      shl rcx, 0x20
@@ -314,63 +307,57 @@ fn main() {
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11sha256_step:
-// RUSTC-ASM-NEXT:      push rbx
-// RUSTC-ASM-NEXT:      mov eax, ecx
-// RUSTC-ASM-NEXT:      mov r10d, ecx
-// RUSTC-ASM-NEXT:      mov r11d, ecx
-// RUSTC-ASM-NEXT:      rol r11d, 26
-// RUSTC-ASM-NEXT:      xor r8d, r9d
-// RUSTC-ASM-NEXT:      and r8d, ecx
-// RUSTC-ASM-NEXT:      rol eax, 21
-// RUSTC-ASM-NEXT:      xor eax, r11d
-// RUSTC-ASM-NEXT:      rol r10d, 7
+// RUSTC-ASM-NEXT:      rorx eax, ecx, 6
+// RUSTC-ASM-NEXT:      rorx r10d, ecx, 11
 // RUSTC-ASM-NEXT:      xor r10d, eax
-// RUSTC-ASM-NEXT:      mov ecx, edi
-// RUSTC-ASM-NEXT:      mov r11d, edi
-// RUSTC-ASM-NEXT:      mov ebx, edx
-// RUSTC-ASM-NEXT:      xor ebx, esi
-// RUSTC-ASM-NEXT:      and ebx, edi
+// RUSTC-ASM-NEXT:      rorx eax, ecx, 25
+// RUSTC-ASM-NEXT:      xor eax, r10d
+// RUSTC-ASM-NEXT:      and r8d, ecx
+// RUSTC-ASM-NEXT:      andn ecx, ecx, r9d
+// RUSTC-ASM-NEXT:      or ecx, r8d
+// RUSTC-ASM-NEXT:      rorx r8d, edi, 2
+// RUSTC-ASM-NEXT:      rorx r9d, edi, 13
+// RUSTC-ASM-NEXT:      xor r9d, r8d
+// RUSTC-ASM-NEXT:      rorx r8d, edi, 22
 // RUSTC-ASM-NEXT:      xor r8d, r9d
-// RUSTC-ASM-NEXT:      lea eax, [r8 + r10]
-// RUSTC-ASM-NEXT:      add eax, edi
-// RUSTC-ASM-NEXT:      add eax, 1116352408
-// RUSTC-ASM-NEXT:      rol edi, 30
-// RUSTC-ASM-NEXT:      rol ecx, 19
-// RUSTC-ASM-NEXT:      xor ecx, edi
-// RUSTC-ASM-NEXT:      rol r11d, 10
-// RUSTC-ASM-NEXT:      xor r11d, ecx
+// RUSTC-ASM-NEXT:      mov r9d, edx
+// RUSTC-ASM-NEXT:      xor r9d, esi
+// RUSTC-ASM-NEXT:      and r9d, edi
 // RUSTC-ASM-NEXT:      and edx, esi
-// RUSTC-ASM-NEXT:      xor ebx, edx
-// RUSTC-ASM-NEXT:      add ebx, r11d
-// RUSTC-ASM-NEXT:      lea ecx, [r8 + r10]
-// RUSTC-ASM-NEXT:      add ecx, 1116352408
-// RUSTC-ASM-NEXT:      add ecx, ebx
-// RUSTC-ASM-NEXT:      shl rcx, 32
-// RUSTC-ASM-NEXT:      or rax, rcx
-// RUSTC-ASM-NEXT:      pop rbx
+// RUSTC-ASM-NEXT:      xor r9d, edx
+// RUSTC-ASM-NEXT:      add r9d, r8d
+// RUSTC-ASM-NEXT:      mov edx, ecx
+// RUSTC-ASM-NEXT:      add ecx, eax
+// RUSTC-ASM-NEXT:      add edx, eax
+// RUSTC-ASM-NEXT:      add edx, 1116352408
+// RUSTC-ASM-NEXT:      add edx, r9d
+// RUSTC-ASM-NEXT:      lea eax, [rdi + rcx]
+// RUSTC-ASM-NEXT:      add eax, 1116352408
+// RUSTC-ASM-NEXT:      shl rdx, 32
+// RUSTC-ASM-NEXT:      or rax, rdx
 // RUSTC-ASM-NEXT:      ret
 // FILECHECK-END RUSTC-ASM
 
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11sha256_step:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 5200
-// MCA-NEXT:      Total Cycles: 1311
-// MCA-NEXT:      Total uOps: 7000
+// MCA-NEXT:      Instructions: 4500
+// MCA-NEXT:      Total Cycles: 1137
+// MCA-NEXT:      Total uOps: 6300
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 5.34
-// MCA-NEXT:      IPC: 3.97
-// MCA-NEXT:      Block RThroughput: 11.7
+// MCA-NEXT:      uOps Per Cycle: 5.54
+// MCA-NEXT:      IPC: 3.96
+// MCA-NEXT:      Block RThroughput: 10.5
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
 // RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11sha256_step:
 // RUSTC-MCA-NEXT:      Iterations: 100
-// RUSTC-MCA-NEXT:      Instructions: 3400
-// RUSTC-MCA-NEXT:      Total Cycles: 857
-// RUSTC-MCA-NEXT:      Total uOps: 3700
+// RUSTC-MCA-NEXT:      Instructions: 2800
+// RUSTC-MCA-NEXT:      Total Cycles: 706
+// RUSTC-MCA-NEXT:      Total uOps: 2800
 // RUSTC-MCA-NEXT:      Dispatch Width: 6
-// RUSTC-MCA-NEXT:      uOps Per Cycle: 4.32
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 3.97
 // RUSTC-MCA-NEXT:      IPC: 3.97
-// RUSTC-MCA-NEXT:      Block RThroughput: 6.3
+// RUSTC-MCA-NEXT:      Block RThroughput: 4.8
 // FILECHECK-END RUSTC-MCA

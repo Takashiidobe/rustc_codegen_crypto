@@ -26,14 +26,13 @@ use std::path::{Path, PathBuf};
 use rustc_codegen_ssa::back::write::produce_final_output_artifacts;
 use rustc_codegen_ssa::traits::CodegenBackend;
 use rustc_codegen_ssa::{CompiledModule, CompiledModules, CrateInfo, ModuleKind, TargetConfig};
-use rustc_data_structures::unord::UnordSet;
+use rustc_codegen_ssa::target_features::internal_target_features;
 use rustc_middle::dep_graph::WorkProductMap;
 use rustc_middle::mono::MonoItem;
 use rustc_middle::ty::TyCtxt;
 use rustc_session::config::OutputFilenames;
 use rustc_session::output::OutputType;
 use rustc_session::{CodegenBackendInit, EarlySession, IncrCompSession, Session};
-use rustc_span::{Symbol, sym};
 use rustc_structures::CrateType;
 use rustc_target::spec::Arch;
 
@@ -77,24 +76,22 @@ impl CodegenBackend for CryptoCodegenBackend {
         CodegenBackendInit::default()
     }
 
-    fn target_config(&self, _sess: &EarlySession) -> TargetConfig {
+    fn target_config(&self, sess: &EarlySession) -> TargetConfig {
+        let default_features = [
+            "fxsr", "sse", "sse2", "sse3", "ssse3", "sse4.1", "sse4.2", "avx",
+            "avx2", "avx512f", "avx512vl", "avx512bw", "avx512dq", "x87",
+        ];
+        let cpu = sess.opts.cg.target_cpu.as_deref().unwrap_or(&sess.target.cpu);
         TargetConfig {
-            internal_target_features: UnordSet::from_iter([
-                sym::fxsr,
-                sym::sse,
-                sym::sse2,
-                Symbol::intern("sse3"),
-                Symbol::intern("ssse3"),
-                Symbol::intern("sse4.1"),
-                Symbol::intern("sse4.2"),
-                sym::avx,
-                Symbol::intern("avx2"),
-                Symbol::intern("avx512f"),
-                Symbol::intern("avx512vl"),
-                Symbol::intern("avx512bw"),
-                Symbol::intern("avx512dq"),
-                Symbol::intern("x87"),
-            ]),
+            internal_target_features: internal_target_features::<0>(
+                sess,
+                |_| Default::default(),
+                |feature| {
+                    default_features.contains(&feature)
+                        || (matches!(feature, "bmi1" | "bmi2")
+                            && matches!(cpu, "x86-64-v3" | "x86-64-v4" | "skylake" | "skylake-avx512"))
+                },
+            ),
             has_reliable_f16: false,
             has_reliable_f16_math: false,
             has_reliable_f16b: false,

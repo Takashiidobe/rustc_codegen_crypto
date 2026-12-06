@@ -332,6 +332,9 @@ enum MOp {
     Add128,
     Sub128,
     MulWide64,
+    Mulx,
+    Andn { bits: u32 },
+    Rorx { bits: u32, imm: u8 },
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
     BinMem { alu: BinAlu, bits: u32, offset: i32 },
@@ -512,7 +515,12 @@ fn rvv(v: VReg) -> RVReg {
     RVReg::new(v.0 as usize, RegClass::Vector)
 }
 
-fn legalize(func: &FuncIr) -> MFunc {
+pub struct BmiFeatures {
+    pub bmi1: bool,
+    pub bmi2: bool,
+}
+
+fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
     let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
     let mut max_vec_bits: u32 = 0;
@@ -567,10 +575,17 @@ fn legalize(func: &FuncIr) -> MFunc {
         let mut folded_away = vec![false; bb.insts.len()];
         let mut folded_scalar: Vec<Option<(BinAlu, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
         let mut folded_vec: Vec<Option<(VBinOp, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
+        let mut folded_not = vec![None; bb.insts.len()];
+        let mut single_use_nots = vec![None; func.next_vreg as usize];
         let mut epoch = 0usize;
 
         for (idx, inst) in bb.insts.iter().enumerate() {
             match inst.op {
+                Op::Not { src, is_bool: false }
+                    if features.bmi1 && total_uses[inst.dst.0 as usize] == 1 =>
+                {
+                    single_use_nots[inst.dst.0 as usize] = Some((src, idx));
+                }
                 Op::Load { base, offset, kind } if total_uses[inst.dst.0 as usize] == 1 => {
                     scalar_loads[inst.dst.0 as usize] = Some((base, offset, kind, idx, epoch));
                 }
@@ -584,6 +599,16 @@ fn legalize(func: &FuncIr) -> MFunc {
             }
             let bits = inst.kind.bits;
             if !inst.kind.is_vec && (bits == 32 || bits == 64) {
+                if let Op::And(a, b) = inst.op {
+                    let pick = |not: VReg, rhs| {
+                        single_use_nots[not.0 as usize].map(|(src, idx)| (src, rhs, idx))
+                    };
+                    if let Some((lhs, rhs, not_idx)) = pick(a, b).or_else(|| pick(b, a)) {
+                        folded_away[not_idx] = true;
+                        folded_not[idx] = Some((lhs, rhs));
+                        continue;
+                    }
+                }
                 let try_scalar = match inst.op {
                     Op::Add(a, b) => Some((BinAlu::Add, a, b, true)),
                     Op::Sub(a, b) => Some((BinAlu::Sub, a, b, false)),
@@ -643,7 +668,9 @@ fn legalize(func: &FuncIr) -> MFunc {
             }
             let d = rv(inst.dst);
             let bits = inst.kind.bits;
-            let (op, operands) = if let Some((alu, lhs, base, offset)) = folded_scalar[inst_idx] {
+            let (op, operands) = if let Some((lhs, rhs)) = folded_not[inst_idx] {
+                (MOp::Andn { bits }, vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))])
+            } else if let Some((alu, lhs, base, offset)) = folded_scalar[inst_idx] {
                 (
                     MOp::BinMem { alu, bits, offset },
                     vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(base))],
@@ -768,6 +795,15 @@ fn legalize(func: &FuncIr) -> MFunc {
                     ],
                 )
             }
+            Op::MulWide64(a_v, b_v) if features.bmi2 => (
+                MOp::Mulx,
+                vec![
+                    Operand::reg_def(d),
+                    Operand::reg_def(rv(inst.dst2.unwrap())),
+                    Operand::reg_fixed_use(rv(a_v), RDX),
+                    Operand::reg_use(rv(b_v)),
+                ],
+            ),
             Op::MulWide64(a_v, b_v) => {
                 let d2 = rv(inst.dst2.expect("MulWide64 missing dst2"));
                 (
@@ -940,7 +976,18 @@ fn legalize(func: &FuncIr) -> MFunc {
                 } else {
                     ShiftKind::Ror
                 };
-                if let Some(imm) = imm8_of(rhs, bits) {
+                if let Some(imm) = imm8_of(rhs, bits)
+                    && features.bmi2
+                    && matches!(bits, 32 | 64)
+                    && total_uses[lhs.0 as usize] > 1
+                {
+                    let imm = if matches!(kind, ShiftKind::Rol) {
+                        imm.wrapping_neg() & (bits as u8 - 1)
+                    } else {
+                        imm
+                    };
+                    (MOp::Rorx { bits, imm }, vec![Operand::reg_def(d), Operand::reg_use(rv(lhs))])
+                } else if let Some(imm) = imm8_of(rhs, bits) {
                     (
                         MOp::ShiftImm { kind, bits, imm },
                         vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))],
@@ -1089,8 +1136,8 @@ fn legal_bin(
     )
 }
 
-pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
-    let mfunc = legalize(func);
+pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<EmittedCode> {
+    let mfunc = legalize(func, features);
     let max_vec_bits = mfunc.max_vec_bits;
     let env = machine_env(max_vec_bits == 512);
     let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
@@ -1287,6 +1334,31 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
             MOp::MulWide64 => {
                 let rhs = reg64(allocs[3].as_reg().unwrap());
                 a.mul(rhs)?;
+            }
+            MOp::Mulx => {
+                let lo = reg64(allocs[0].as_reg().unwrap());
+                let hi = reg64(allocs[1].as_reg().unwrap());
+                let rhs = reg64(allocs[3].as_reg().unwrap());
+                a.mulx(hi, lo, rhs)?;
+            }
+            MOp::Andn { bits } => {
+                let d = allocs[0].as_reg().unwrap();
+                let lhs = allocs[1].as_reg().unwrap();
+                let rhs = allocs[2].as_reg().unwrap();
+                if bits == 32 {
+                    a.andn(reg32(d), reg32(lhs), reg32(rhs))?;
+                } else {
+                    a.andn(reg64(d), reg64(lhs), reg64(rhs))?;
+                }
+            }
+            MOp::Rorx { bits, imm } => {
+                let d = allocs[0].as_reg().unwrap();
+                let src = allocs[1].as_reg().unwrap();
+                if bits == 32 {
+                    a.rorx(reg32(d), reg32(src), u32::from(imm))?;
+                } else {
+                    a.rorx(reg64(d), reg64(src), u32::from(imm))?;
+                }
             }
             MOp::VArg => {}
             MOp::VConst { bits, val } => {
