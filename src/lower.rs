@@ -14,13 +14,14 @@ use crate::audit;
 use crate::egraph;
 use crate::error::{CodegenError, Result};
 use crate::ir::{self, BlockId, CallArg, CmpCond, FuncIr, IntKind, Op, Terminator, VReg};
-use crate::regalloc::{self, CallReloc};
+use crate::regalloc::{self, CallReloc, ConstantReloc};
 
 pub struct LoweredFn {
     pub symbol: String,
     pub code: Vec<u8>,
     pub insts: Vec<Instruction>,
     pub relocs: Vec<CallReloc>,
+    pub constants: Vec<ConstantReloc>,
     pub mir: String,
 }
 
@@ -75,13 +76,20 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     let emitted = regalloc::allocate_and_emit(&l.ir)?;
     let symbol = tcx.symbol_name(instance).name.to_string();
     let allowed_call_indices: Vec<usize> = emitted.relocs.iter().map(|r| r.insn_idx).collect();
-    audit::verify_ct(&symbol, &emitted.insts, !l.ir.is_single_block(), &allowed_call_indices)?;
+    audit::verify_ct(
+        &symbol,
+        &emitted.insts,
+        !l.ir.is_single_block(),
+        &allowed_call_indices,
+        &emitted.constants,
+    )?;
 
     Ok(LoweredFn {
         symbol,
         code: emitted.code,
         insts: emitted.insts,
         relocs: emitted.relocs,
+        constants: emitted.constants,
         mir: String::from_utf8(mir)?,
     })
 }

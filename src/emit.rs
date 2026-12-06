@@ -11,6 +11,14 @@ use object::{
 
 use crate::error::{CodegenError, Result};
 use crate::lower::LoweredFn;
+use crate::regalloc::VectorConstant;
+
+fn constant_pool(funcs: &[LoweredFn]) -> Vec<VectorConstant> {
+    let mut pool: Vec<_> = funcs.iter().flat_map(|f| f.constants.iter().map(|r| r.constant)).collect();
+    pool.sort_unstable();
+    pool.dedup();
+    pool
+}
 
 pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
     let mut obj = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
@@ -32,6 +40,18 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
         });
         sym_ids.insert(f.symbol.as_str(), id);
     }
+    let pool = constant_pool(funcs);
+    let mut data = None;
+    let mut constant_offsets = Vec::new();
+    if !pool.is_empty() {
+        let section = obj.section_id(StandardSection::ReadOnlyData);
+        for constant in &pool {
+            let size = (constant.bits / 8) as usize;
+            let bytes = constant.lanes.map(u64::to_le_bytes).concat().repeat(size / 16);
+            constant_offsets.push(obj.append_section_data(section, &bytes, size as u64));
+        }
+        data = Some(obj.section_symbol(section));
+    }
     for (f, &fn_off) in funcs.iter().zip(&fn_offsets) {
         for reloc in &f.relocs {
             let symbol = sym_ids[reloc.target.as_str()];
@@ -44,6 +64,22 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
                     flags: RelocationFlags::Generic {
                         kind: RelocationKind::PltRelative,
                         encoding: RelocationEncoding::X86Branch,
+                        size: 32,
+                    },
+                },
+            )?;
+        }
+        for reloc in &f.constants {
+            let idx = pool.binary_search(&reloc.constant).unwrap();
+            obj.add_relocation(
+                text,
+                Relocation {
+                    offset: fn_off + reloc.offset,
+                    symbol: data.unwrap(),
+                    addend: constant_offsets[idx] as i64 - 4,
+                    flags: RelocationFlags::Generic {
+                        kind: RelocationKind::Relative,
+                        encoding: RelocationEncoding::Generic,
                         size: 32,
                     },
                 },
@@ -65,8 +101,10 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
     opts.set_hex_prefix("0x");
     opts.set_hex_suffix("");
     opts.set_uppercase_hex(false);
+    opts.set_rip_relative_addresses(true);
     opts.set_memory_size_options(MemorySizeOptions::Always);
     let mut out = String::from("\t.intel_syntax noprefix\n\t.text\n");
+    let pool = constant_pool(funcs);
     for f in funcs {
         let sym = &f.symbol;
         writeln!(out, "\t.globl\t{sym}\n\t.type\t{sym},@function\n{sym}:")?;
@@ -79,9 +117,23 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
             }
             let mut line = String::new();
             formatter.format(inst, &mut line);
+            if let Some(reloc) = f.constants.iter().find(|r| r.insn_idx == idx) {
+                let pool_idx = pool.binary_search(&reloc.constant).unwrap();
+                line = line.replace("[rip]", &format!("[rip + .Lcrypto_const{pool_idx}]"));
+            }
             writeln!(out, "\t{line}")?;
         }
         writeln!(out, "\t.size\t{sym}, .-{sym}")?;
+    }
+    if !pool.is_empty() {
+        out.push_str("\t.section\t.rodata\n");
+        for (idx, constant) in pool.iter().enumerate() {
+            writeln!(out, "\t.balign\t{}\n.Lcrypto_const{idx}:", constant.bits / 8)?;
+            for _ in 0..constant.bits / 128 {
+                let [lo, hi] = constant.lanes;
+                writeln!(out, "\t.quad\t0x{lo:016x}, 0x{hi:016x}")?;
+            }
+        }
     }
     out.push_str("\t.section\t.note.GNU-stack,\"\",@progbits\n");
     Ok(out)

@@ -1,6 +1,7 @@
 use iced_x86::{Formatter, Instruction, IntelFormatter, Mnemonic, OpKind, Register};
 
 use crate::error::{CodegenError, Result};
+use crate::regalloc::ConstantReloc;
 
 fn is_ct_mnemonic(m: Mnemonic) -> bool {
     matches!(
@@ -46,8 +47,6 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Vmovdqu
             | Mnemonic::Vmovdqu32
             | Mnemonic::Vmovdqu64
-            | Mnemonic::Vmovq
-            | Mnemonic::Vpinsrq
             | Mnemonic::Vpaddd
             | Mnemonic::Vpsubd
             | Mnemonic::Vpxor
@@ -63,7 +62,6 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Vprold
             | Mnemonic::Vpternlogd
             | Mnemonic::Vpshufb
-            | Mnemonic::Vinserti128
             | Mnemonic::Vzeroupper
     )
 }
@@ -76,12 +74,13 @@ fn format_inst(inst: &Instruction) -> String {
 }
 
 /// Verifies that every emitted instruction is in the constant-time allowlist
-/// and that any memory operands are fixed-offset stack/spill accesses on `rbp`/`rsp`.
+/// and that memory operands are fixed-offset accesses with a register base or a pool relocation.
 pub fn verify_ct(
     symbol: &str,
     insts: &[Instruction],
     allow_branches: bool,
     allowed_call_indices: &[usize],
+    constants: &[ConstantReloc],
 ) -> Result<()> {
     for (idx, inst) in insts.iter().enumerate() {
         let m = inst.mnemonic();
@@ -98,7 +97,11 @@ pub fn verify_ct(
             for i in 0..inst.op_count() {
                 if inst.op_kind(i) == OpKind::Memory {
                     let index_ok = inst.memory_index() == Register::None;
-                    let base_ok = inst.memory_base() != Register::None;
+                    let base_ok = match inst.memory_base() {
+                        Register::None => false,
+                        Register::RIP | Register::EIP => constants.iter().any(|r| r.insn_idx == idx),
+                        _ => true,
+                    };
                     if !index_ok || !base_ok {
                         return Err(CodegenError::UnsafeMemoryOperand {
                             symbol: symbol.to_string(),

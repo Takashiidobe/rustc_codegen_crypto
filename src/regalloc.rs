@@ -1,5 +1,5 @@
 use iced_x86::code_asm::*;
-use iced_x86::{BlockEncoderOptions, Instruction};
+use iced_x86::{BlockEncoderOptions, Instruction, Register};
 use regalloc2::{
     Allocation, Block, Edit, Function as _, Inst as RInst, InstRange, MachineEnv, Operand, PReg,
     PRegSet, ProgPoint, RegClass, RegallocOptions, SpillSlot, VReg as RVReg,
@@ -368,10 +368,23 @@ pub struct CallReloc {
     pub target: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VectorConstant {
+    pub bits: u32,
+    pub lanes: [u64; 2],
+}
+
+pub struct ConstantReloc {
+    pub offset: u64,
+    pub insn_idx: usize,
+    pub constant: VectorConstant,
+}
+
 pub struct EmittedCode {
     pub code: Vec<u8>,
     pub insts: Vec<Instruction>,
     pub relocs: Vec<CallReloc>,
+    pub constants: Vec<ConstantReloc>,
 }
 
 struct CallMeta {
@@ -1109,6 +1122,7 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
 
     let mut a = CodeAssembler::new(64)?;
     let mut pending_relocs: Vec<(usize, String)> = Vec::new();
+    let mut pending_constants = Vec::new();
     if has_frame {
         a.push(rbp)?;
         a.mov(rbp, rsp)?;
@@ -1275,25 +1289,26 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
                 a.mul(rhs)?;
             }
             MOp::VArg => {}
-            MOp::VConst { bits, val: [lo, hi] } => {
-                let dst_p = allocs[0].as_reg().unwrap();
-                let dst = xmm(dst_p);
-                if lo == 0 && hi == 0 {
-                    if is_evex(dst_p) {
-                        a.vpxord(dst, dst, dst)?;
+            MOp::VConst { bits, val } => {
+                let dst = allocs[0].as_reg().unwrap();
+                if val == [0, 0] {
+                    if is_evex(dst) {
+                        a.vpxord(xmm(dst), xmm(dst), xmm(dst))?;
                     } else {
-                        a.vpxor(dst, dst, dst)?;
+                        a.vpxor(xmm(dst), xmm(dst), xmm(dst))?;
                     }
                 } else {
-                    a.mov(reg64(R11), lo)?;
-                    a.vmovq(dst, reg64(R11))?;
-                    if hi != 0 {
-                        a.mov(reg64(R11), hi)?;
-                        a.vpinsrq(dst, dst, reg64(R11), 1)?;
+                    match bits {
+                        512 => a.vmovdqa32(zmm(dst), zmmword_ptr(Register::RIP))?,
+                        256 if is_evex(dst) => a.vmovdqa32(ymm(dst), ymmword_ptr(Register::RIP))?,
+                        256 => a.vmovdqa(ymm(dst), ymmword_ptr(Register::RIP))?,
+                        _ if is_evex(dst) => a.vmovdqa32(xmm(dst), xmmword_ptr(Register::RIP))?,
+                        _ => a.vmovdqa(xmm(dst), xmmword_ptr(Register::RIP))?,
                     }
-                    if bits == 256 {
-                        a.vinserti128(ymm(dst_p), ymm(dst_p), dst, 1)?;
-                    }
+                    pending_constants.push((
+                        a.instructions().len() - 1,
+                        VectorConstant { bits, lanes: val },
+                    ));
                 }
             }
             MOp::VAdd32 { bits } => {
@@ -1530,13 +1545,25 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
     }
 
     let insts = a.instructions().to_vec();
-    let res = a.assemble_options(0, BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS)?;
+    let res = a.assemble_options(
+        0,
+        BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS | BlockEncoderOptions::RETURN_CONSTANT_OFFSETS,
+    )?;
     let mut relocs = Vec::with_capacity(pending_relocs.len());
     for (insn_idx, target) in pending_relocs {
         let off = res.inner.new_instruction_offsets[insn_idx] as u64;
         relocs.push(CallReloc { offset: off + 1, insn_idx, target });
     }
-    Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs })
+    let constants = pending_constants
+        .into_iter()
+        .map(|(insn_idx, constant)| ConstantReloc {
+            offset: u64::from(res.inner.new_instruction_offsets[insn_idx])
+                + res.inner.constant_offsets[insn_idx].displacement_offset() as u64,
+            insn_idx,
+            constant,
+        })
+        .collect();
+    Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs, constants })
 }
 
 fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
