@@ -343,6 +343,7 @@ enum MOp {
     VTernlog32 { bits: u32, imm: u8 },
     VLoad { bits: u32, offset: i32 },
     VStore { bits: u32, offset: i32 },
+    StoreStackArg { offset: i32, kind: IntKind },
     Call { call_idx: usize },
     Jump { target: usize },
     CondJump { then_bb: usize, else_bb: usize },
@@ -363,8 +364,6 @@ pub struct EmittedCode {
 
 struct CallMeta {
     target: String,
-    stack_args: Vec<(i32, IntKind)>,
-    first_stack_op: usize,
 }
 
 struct MInst {
@@ -456,7 +455,7 @@ impl regalloc2::Function for MFunc {
         }
         for op in &self.insts[insn.index()].operands {
             if op.kind() == regalloc2::OperandKind::Def
-                && let Some(p) = op.as_fixed_nonallocatable()
+                && let regalloc2::OperandConstraint::FixedReg(p) = op.constraint()
             {
                 set.remove(p);
             }
@@ -524,6 +523,7 @@ fn legalize(func: &FuncIr) -> MFunc {
     let mut preds: Vec<Vec<Block>> = vec![Vec::new(); func.blocks.len()];
     let mut calls: Vec<CallMeta> = Vec::new();
     let mut max_call_stack: i32 = 0;
+    let mut next_vreg = func.next_vreg as usize;
 
     for (bi, bb) in func.blocks.iter().enumerate() {
         let mut binsts = Vec::with_capacity(bb.insts.len() + 1);
@@ -539,6 +539,17 @@ fn legalize(func: &FuncIr) -> MFunc {
                 (MOp::StackArg { offset, kind }, vec![Operand::reg_def(dst)])
             }
             Op::Call { sym_idx, args, has_ret, has_ret2 } => {
+                for a in &args {
+                    if let Some(stack_off) = a.stack_off {
+                        let size = if a.kind.is_vec { (a.kind.bits / 8) as i32 } else { 8 };
+                        max_call_stack = max_call_stack.max(stack_off + size);
+                        let r = if a.kind.is_vec { rvv(a.val) } else { rv(a.val) };
+                        binsts.push(MInst {
+                            op: MOp::StoreStackArg { offset: stack_off, kind: a.kind },
+                            operands: vec![Operand::reg_use(r)],
+                        });
+                    }
+                }
                 let mut ops = Vec::new();
                 if has_ret {
                     if inst.kind.is_vec {
@@ -550,32 +561,28 @@ fn legalize(func: &FuncIr) -> MFunc {
                 if has_ret2 {
                     ops.push(Operand::reg_fixed_def(rv(inst.dst2.unwrap()), RDX));
                 }
-                let mut stack_args = Vec::new();
                 for a in &args {
                     if let Some(reg_idx) = a.reg_idx {
-                        if a.kind.is_vec {
-                            ops.push(Operand::reg_fixed_use(rvv(a.val), VEC_ARG_PREGS[reg_idx]));
+                        let tmp = RVReg::new(
+                            next_vreg,
+                            if a.kind.is_vec { RegClass::Vector } else { RegClass::Int },
+                        );
+                        next_vreg += 1;
+                        let src = if a.kind.is_vec { rvv(a.val) } else { rv(a.val) };
+                        binsts.push(MInst {
+                            op: MOp::Copy,
+                            operands: vec![Operand::reg_def(tmp), Operand::reg_use(src)],
+                        });
+                        let preg = if a.kind.is_vec {
+                            VEC_ARG_PREGS[reg_idx]
                         } else {
-                            ops.push(Operand::reg_fixed_use(rv(a.val), ARG_PREGS[reg_idx]));
-                        }
-                    }
-                }
-                let first_stack_op = ops.len();
-                for a in &args {
-                    if let Some(stack_off) = a.stack_off {
-                        let size = if a.kind.is_vec { (a.kind.bits / 8) as i32 } else { 8 };
-                        max_call_stack = max_call_stack.max(stack_off + size);
-                        let r = if a.kind.is_vec { rvv(a.val) } else { rv(a.val) };
-                        ops.push(Operand::reg_use(r));
-                        stack_args.push((stack_off, a.kind));
+                            ARG_PREGS[reg_idx]
+                        };
+                        ops.push(Operand::reg_fixed_use(tmp, preg));
                     }
                 }
                 let call_idx = calls.len();
-                calls.push(CallMeta {
-                    target: func.call_syms[sym_idx].clone(),
-                    stack_args,
-                    first_stack_op,
-                });
+                calls.push(CallMeta { target: func.call_syms[sym_idx].clone() });
                 (MOp::Call { call_idx }, ops)
             }
             Op::Const(c) => (MOp::MovImm(c), vec![Operand::reg_def(d)]),
@@ -893,7 +900,7 @@ fn legalize(func: &FuncIr) -> MFunc {
     }
 
     // Drop MovImm instructions whose destination was only used as an immediate.
-    let mut reg_used = vec![false; func.next_vreg as usize];
+    let mut reg_used = vec![false; next_vreg];
     for binsts in &per_block_insts {
         for minst in binsts {
             for op in &minst.operands {
@@ -924,7 +931,7 @@ fn legalize(func: &FuncIr) -> MFunc {
         blocks[bi].preds = std::mem::take(&mut preds[bi]);
     }
 
-    MFunc { insts, blocks, calls, max_call_stack, num_vregs: func.next_vreg as usize, max_vec_bits }
+    MFunc { insts, blocks, calls, max_call_stack, num_vregs: next_vreg, max_vec_bits }
 }
 
 fn legal_bin(
@@ -1325,23 +1332,23 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
                 }
                 emit_setcc(&mut a, cond, signed, dst)?;
             }
+            MOp::StoreStackArg { offset, kind } => {
+                let reg = allocs[0].as_reg().unwrap();
+                if kind.is_vec {
+                    let evex = is_evex(reg);
+                    match kind.bits {
+                        512 => a.vmovdqu32(zmmword_ptr(rsp + offset), zmm(reg))?,
+                        256 if evex => a.vmovdqu32(ymmword_ptr(rsp + offset), ymm(reg))?,
+                        256 => a.vmovdqu(ymmword_ptr(rsp + offset), ymm(reg))?,
+                        _ if evex => a.vmovdqu32(xmmword_ptr(rsp + offset), xmm(reg))?,
+                        _ => a.vmovdqu(xmmword_ptr(rsp + offset), xmm(reg))?,
+                    }
+                } else {
+                    emit_store(&mut a, rsp, offset, reg, kind)?;
+                }
+            }
             MOp::Call { call_idx } => {
                 let meta = &mfunc.calls[call_idx];
-                for (stack_idx, &(stack_off, kind)) in meta.stack_args.iter().enumerate() {
-                    let reg = allocs[meta.first_stack_op + stack_idx].as_reg().unwrap();
-                    if kind.is_vec {
-                        let evex = is_evex(reg);
-                        match kind.bits {
-                            512 => a.vmovdqu32(zmmword_ptr(rsp + stack_off), zmm(reg))?,
-                            256 if evex => a.vmovdqu32(ymmword_ptr(rsp + stack_off), ymm(reg))?,
-                            256 => a.vmovdqu(ymmword_ptr(rsp + stack_off), ymm(reg))?,
-                            _ if evex => a.vmovdqu32(xmmword_ptr(rsp + stack_off), xmm(reg))?,
-                            _ => a.vmovdqu(xmmword_ptr(rsp + stack_off), xmm(reg))?,
-                        }
-                    } else {
-                        emit_store(&mut a, rsp, stack_off, reg, kind)?;
-                    }
-                }
                 let mut stub = a.create_label();
                 a.call(stub)?;
                 a.set_label(&mut stub)?;
