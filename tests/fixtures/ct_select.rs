@@ -63,12 +63,12 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
-// ASM-NEXT:      movzx rdi, dil
-// ASM-NEXT:      neg rdi
-// ASM-NEXT:      mov r9, rdi
-// ASM-NEXT:      not r9
-// ASM-NEXT:      and rdx, r9
-// ASM-NEXT:      and rsi, rdi
+// ASM-NEXT:      movzx r10, dil
+// ASM-NEXT:      neg r10
+// ASM-NEXT:      mov rax, r10
+// ASM-NEXT:      not rax
+// ASM-NEXT:      and rdx, rax
+// ASM-NEXT:      and rsi, r10
 // ASM-NEXT:      mov rax, rsi
 // ASM-NEXT:      or rax, rdx
 // ASM-NEXT:      ret

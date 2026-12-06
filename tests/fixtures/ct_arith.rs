@@ -114,16 +114,16 @@ fn main() {
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture16ct_mask_and_fold:
 // ASM-NEXT:      cmp rdi, rsi
-// ASM-NEXT:      setb r8b
-// ASM-NEXT:      movzx r8, r8b
-// ASM-NEXT:      neg r8
-// ASM-NEXT:      mov rax, r8
+// ASM-NEXT:      setb r10b
+// ASM-NEXT:      movzx r10, r10b
+// ASM-NEXT:      neg r10
+// ASM-NEXT:      mov rax, r10
 // ASM-NEXT:      not rax
 // ASM-NEXT:      mov ecx, edx
 // ASM-NEXT:      rol rsi, cl
 // ASM-NEXT:      and rsi, rax
 // ASM-NEXT:      neg rdi
-// ASM-NEXT:      and rdi, r8
+// ASM-NEXT:      and rdi, r10
 // ASM-NEXT:      mov rax, rdi
 // ASM-NEXT:      or rax, rsi
 // ASM-NEXT:      ret

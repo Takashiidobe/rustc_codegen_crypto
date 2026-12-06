@@ -189,16 +189,12 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("sar32-0"; "(sar32 ?x 0)" => "?x"),
         rewrite!("rol32-0"; "(rol32 ?x 0)" => "?x"),
         rewrite!("ror32-0"; "(ror32 ?x 0)" => "?x"),
-        // Commutativity & Associativity
+        // Commutativity
         rewrite!("add-comm"; "(+ ?a ?b)" => "(+ ?b ?a)"),
         rewrite!("mul-comm"; "(* ?a ?b)" => "(* ?b ?a)"),
         rewrite!("and-comm"; "(& ?a ?b)" => "(& ?b ?a)"),
         rewrite!("or-comm"; "(| ?a ?b)" => "(| ?b ?a)"),
         rewrite!("xor-comm"; "(^ ?a ?b)" => "(^ ?b ?a)"),
-        rewrite!("add-assoc"; "(+ (+ ?a ?b) ?c)" => "(+ ?a (+ ?b ?c))"),
-        rewrite!("and-assoc"; "(& (& ?a ?b) ?c)" => "(& ?a (& ?b ?c))"),
-        rewrite!("or-assoc"; "(| (| ?a ?b) ?c)" => "(| ?a (| ?b ?c))"),
-        rewrite!("xor-assoc"; "(^ (^ ?a ?b) ?c)" => "(^ ?a (^ ?b ?c))"),
         // Crypto / masking idioms
         rewrite!("xor-cancel"; "(^ (^ ?a ?b) ?b)" => "?a"),
         rewrite!("demorgan-and"; "(& (not ?a) (not ?b))" => "(not (| ?a ?b))"),
@@ -413,7 +409,29 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>) -> Result<FuncIr> {
     let mut node_to_vreg: Vec<VReg> = Vec::with_capacity(expr.as_ref().len());
     let mut cse: HashMap<CryptoLang, VReg> = HashMap::new();
 
+    // Emit all `Arg` definitions at the function entry so `regalloc2` knows
+    // incoming ABI registers are live from instruction 0.
+    let mut args: Vec<usize> = expr
+        .as_ref()
+        .iter()
+        .filter_map(|n| match *n {
+            CryptoLang::Arg(idx) => Some(idx),
+            _ => None,
+        })
+        .collect();
+    args.sort_unstable();
+    args.dedup();
+    let mut arg_vregs: HashMap<usize, VReg> = HashMap::new();
+    for reg_idx in args {
+        let v = out.push(RAW_U64, Op::Arg { reg_idx });
+        arg_vregs.insert(reg_idx, v);
+    }
+
     for node in expr.as_ref() {
+        if let CryptoLang::Arg(reg_idx) = *node {
+            node_to_vreg.push(arg_vregs[&reg_idx]);
+            continue;
+        }
         let canonical = node.clone().map_children(|id| Id::from(node_to_vreg[usize::from(id)].0 as usize));
         if let Some(&existing) = cse.get(&canonical) {
             node_to_vreg.push(existing);
@@ -423,7 +441,7 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>) -> Result<FuncIr> {
         let kind = kind_of(node);
         let op = match *node {
             CryptoLang::Num(c) => Op::Const(c),
-            CryptoLang::Arg(reg_idx) => Op::Arg { reg_idx },
+            CryptoLang::Arg(_) => unreachable!(),
             CryptoLang::Neg(a) => Op::Neg(g(a)),
             CryptoLang::Not(a) => Op::Not { src: g(a), is_bool: false },
             CryptoLang::BoolNot(a) => Op::Not { src: g(a), is_bool: true },
