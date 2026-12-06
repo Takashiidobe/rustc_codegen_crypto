@@ -10,6 +10,8 @@ use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
 use rustc_span::Span;
 use rustc_target::callconv::PassMode;
 
+use crate::error::{CodegenError, Result};
+
 pub struct LoweredFn {
     pub symbol: String,
     pub code: Vec<u8>,
@@ -21,7 +23,7 @@ const ARG_REGS: [AsmRegister64; 6] = [rdi, rsi, rdx, rcx, r8, r9];
 
 macro_rules! x86 {
     ($self:ident, $op:ident($($arg:expr),*)) => {
-        $self.a.$op($($arg),*).expect("iced-x86 rejected instruction")
+        $self.a.$op($($arg),*)?
     };
 }
 
@@ -39,47 +41,42 @@ struct Lowerer<'a, 'tcx> {
     a: CodeAssembler,
 }
 
-pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> LoweredFn {
+pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
     let body = instance.instantiate_mir_and_normalize_erasing_regions(
         tcx,
         TypingEnv::fully_monomorphized(),
         EarlyBinder::bind(tcx, tcx.instance_mir(instance.def).clone()),
     );
     let mut mir = Vec::new();
-    with_no_trimmed_paths!(MirWriter::new(tcx).write_mir_fn(&body, &mut mir))
-        .expect("writing MIR to memory");
+    with_no_trimmed_paths!(MirWriter::new(tcx).write_mir_fn(&body, &mut mir))?;
 
-    let mut l = Lowerer { tcx, instance, body: &body, a: CodeAssembler::new(64).unwrap() };
-    l.lower();
+    let mut l = Lowerer { tcx, instance, body: &body, a: CodeAssembler::new(64)? };
+    l.lower()?;
     let insts = l.a.instructions().to_vec();
-    let code = l.a.assemble(0).expect("iced-x86 failed to encode function");
-    LoweredFn {
+    let code = l.a.assemble(0)?;
+    Ok(LoweredFn {
         symbol: tcx.symbol_name(instance).name.to_string(),
         code,
         insts,
-        mir: String::from_utf8(mir).expect("MIR is UTF-8"),
-    }
+        mir: String::from_utf8(mir)?,
+    })
 }
 
 impl<'a, 'tcx> Lowerer<'a, 'tcx> {
-    fn fatal(&self, span: Span, msg: impl Into<String>) -> ! {
-        self.tcx.dcx().span_fatal(span, format!("rustc_codegen_crypto: {}", msg.into()))
-    }
-
-    fn int_kind(&self, ty: Ty<'tcx>, span: Span) -> IntKind {
+    fn int_kind(&self, ty: Ty<'tcx>, span: Span) -> Result<IntKind> {
         let (bits, signed, is_bool) = match ty.kind() {
             ty::Bool => (8, false, true),
             ty::Uint(u) => (u.bit_width().unwrap_or(64) as u32, false, false),
             ty::Int(i) => (i.bit_width().unwrap_or(64) as u32, true, false),
-            _ => self.fatal(span, format!("unsupported type `{ty}`")),
+            _ => return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() }),
         };
         if bits > 64 {
-            self.fatal(span, format!("unsupported type `{ty}`"));
+            return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() });
         }
-        IntKind { bits, signed, is_bool }
+        Ok(IntKind { bits, signed, is_bool })
     }
 
-    fn local_kind(&self, local: Local, span: Span) -> IntKind {
+    fn local_kind(&self, local: Local, span: Span) -> Result<IntKind> {
         self.int_kind(self.body.local_decls[local].ty, span)
     }
 
@@ -87,17 +84,17 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         qword_ptr(rbp - 8 * (local.as_u32() as i32 + 1))
     }
 
-    fn place_local(&self, place: &Place<'tcx>, span: Span) -> Local {
-        place.as_local().unwrap_or_else(|| self.fatal(span, "place projections are not supported"))
+    fn place_local(&self, place: &Place<'tcx>, span: Span) -> Result<Local> {
+        place.as_local().ok_or(CodegenError::UnsupportedPlaceProjection { span })
     }
 
-    fn lower(&mut self) {
+    fn lower(&mut self) -> Result<()> {
         let fn_span = self.body.span;
         let typing_env = TypingEnv::fully_monomorphized();
         let fn_abi = self
             .tcx
             .fn_abi_of_instance(typing_env.as_query_input((self.instance, ty::List::empty())))
-            .unwrap_or_else(|_| self.fatal(fn_span, "could not compute fn ABI"));
+            .map_err(|_| CodegenError::FnAbi { span: fn_span })?;
 
         let frame = (8 * self.body.local_decls.len() as i32 + 15) & !15;
         x86!(self, push(rbp));
@@ -112,13 +109,13 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 PassMode::Direct(_) => {
                     let reg = *regs
                         .next()
-                        .unwrap_or_else(|| self.fatal(fn_span, "stack-passed arguments are not supported"));
-                    let kind = self.local_kind(local, fn_span);
+                        .ok_or(CodegenError::StackArgsUnsupported { span: fn_span })?;
+                    let kind = self.local_kind(local, fn_span)?;
                     x86!(self, mov(rax, reg));
-                    self.normalize(kind);
+                    self.normalize(kind)?;
                     x86!(self, mov(Self::slot(local), rax));
                 }
-                _ => self.fatal(fn_span, "only scalar arguments are supported"),
+                _ => return Err(CodegenError::NonScalarArg { span: fn_span }),
             }
         }
 
@@ -128,35 +125,36 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             match &stmt.kind {
                 StatementKind::Assign(assign) => {
                     let (place, rvalue) = &**assign;
-                    let dest = self.place_local(place, span);
-                    let kind = self.local_kind(dest, span);
-                    self.rvalue(rvalue, span);
-                    self.normalize(kind);
+                    let dest = self.place_local(place, span)?;
+                    let kind = self.local_kind(dest, span)?;
+                    self.rvalue(rvalue, span)?;
+                    self.normalize(kind)?;
                     x86!(self, mov(Self::slot(dest), rax));
                 }
                 StatementKind::StorageLive(_) | StatementKind::StorageDead(_) | StatementKind::Nop => {}
-                _ => self.fatal(span, "unsupported statement"),
+                _ => return Err(CodegenError::UnsupportedStatement { span }),
             }
         }
 
         let term = block.terminator();
         if !matches!(term.kind, TerminatorKind::Return) {
-            self.fatal(
-                term.source_info.span,
-                format!("unsupported terminator `{}`: control flow is not lowered yet", term.kind.name()),
-            );
+            return Err(CodegenError::UnsupportedTerminator {
+                span: term.source_info.span,
+                kind: term.kind.name(),
+            });
         }
         match fn_abi.ret.mode {
             PassMode::Ignore => {}
             PassMode::Direct(_) => x86!(self, mov(rax, Self::slot(Local::ZERO))),
-            _ => self.fatal(fn_span, "only scalar return values are supported"),
+            _ => return Err(CodegenError::NonScalarReturn { span: fn_span }),
         }
         x86!(self, mov(rsp, rbp));
         x86!(self, pop(rbp));
         x86!(self, ret());
+        Ok(())
     }
 
-    fn normalize(&mut self, k: IntKind) {
+    fn normalize(&mut self, k: IntKind) -> Result<()> {
         match (k.bits, k.signed) {
             (64, _) => {}
             (32, false) => x86!(self, mov(eax, eax)),
@@ -165,26 +163,27 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             (16, true) => x86!(self, movsx(rax, ax)),
             (8, false) => x86!(self, movzx(rax, al)),
             (8, true) => x86!(self, movsx(rax, al)),
-            _ => unreachable!(),
+            (bits, _) => return Err(CodegenError::UnsupportedBitWidth { bits }),
         }
+        Ok(())
     }
 
-    fn operand_kind(&self, op: &Operand<'tcx>, span: Span) -> IntKind {
+    fn operand_kind(&self, op: &Operand<'tcx>, span: Span) -> Result<IntKind> {
         self.int_kind(op.ty(&self.body.local_decls, self.tcx), span)
     }
 
-    fn load(&mut self, op: &Operand<'tcx>, reg: AsmRegister64, span: Span) {
+    fn load(&mut self, op: &Operand<'tcx>, reg: AsmRegister64, span: Span) -> Result<()> {
         match op {
             Operand::Copy(place) | Operand::Move(place) => {
-                let local = self.place_local(place, span);
+                let local = self.place_local(place, span)?;
                 x86!(self, mov(reg, Self::slot(local)));
             }
             Operand::Constant(c) => {
-                let kind = self.int_kind(c.ty(), span);
+                let kind = self.int_kind(c.ty(), span)?;
                 let bits = c
                     .const_
                     .try_eval_bits(self.tcx, TypingEnv::fully_monomorphized())
-                    .unwrap_or_else(|| self.fatal(span, "could not evaluate constant"));
+                    .ok_or(CodegenError::ConstEval { span })?;
                 let shift = 64 - kind.bits;
                 let value = if kind.signed {
                     (((bits as u64) << shift) as i64 >> shift) as u64
@@ -193,39 +192,42 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 };
                 x86!(self, mov(reg, value));
             }
-            Operand::RuntimeChecks(_) => self.fatal(span, "runtime checks are not supported"),
+            Operand::RuntimeChecks(_) => return Err(CodegenError::RuntimeChecksUnsupported { span }),
         }
+        Ok(())
     }
 
-    fn rvalue(&mut self, rvalue: &Rvalue<'tcx>, span: Span) {
+    fn rvalue(&mut self, rvalue: &Rvalue<'tcx>, span: Span) -> Result<()> {
         match rvalue {
             Rvalue::Use(op, _) => self.load(op, rax, span),
             Rvalue::Cast(CastKind::IntToInt, op, _) => self.load(op, rax, span),
             Rvalue::UnaryOp(UnOp::Not, op) => {
-                let kind = self.operand_kind(op, span);
-                self.load(op, rax, span);
+                let kind = self.operand_kind(op, span)?;
+                self.load(op, rax, span)?;
                 if kind.is_bool {
                     x86!(self, xor(rax, 1));
                 } else {
                     x86!(self, not(rax));
                 }
+                Ok(())
             }
             Rvalue::UnaryOp(UnOp::Neg, op) => {
-                self.load(op, rax, span);
+                self.load(op, rax, span)?;
                 x86!(self, neg(rax));
+                Ok(())
             }
             Rvalue::BinaryOp(op, operands) => {
                 let (lhs, rhs) = &**operands;
-                let kind = self.operand_kind(lhs, span);
-                self.load(lhs, rax, span);
-                self.load(rhs, rcx, span);
-                self.binop(*op, kind, span);
+                let kind = self.operand_kind(lhs, span)?;
+                self.load(lhs, rax, span)?;
+                self.load(rhs, rcx, span)?;
+                self.binop(*op, kind, span)
             }
-            _ => self.fatal(span, "unsupported rvalue"),
+            _ => Err(CodegenError::UnsupportedRvalue { span }),
         }
     }
 
-    fn binop(&mut self, op: BinOp, kind: IntKind, span: Span) {
+    fn binop(&mut self, op: BinOp, kind: IntKind, span: Span) -> Result<()> {
         match op {
             BinOp::Add | BinOp::AddUnchecked => x86!(self, add(rax, rcx)),
             BinOp::Sub | BinOp::SubUnchecked => x86!(self, sub(rax, rcx)),
@@ -261,10 +263,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     _ => unreachable!(),
                 }
             }
-            BinOp::Div | BinOp::Rem => {
-                self.fatal(span, "division is not lowered: div/idiv latency depends on operand values")
-            }
-            _ => self.fatal(span, format!("unsupported binary operator `{op:?}`")),
+            BinOp::Div | BinOp::Rem => return Err(CodegenError::DivisionUnsupported { span }),
+            _ => return Err(CodegenError::UnsupportedBinOp { span, op: format!("{op:?}") }),
         }
+        Ok(())
     }
 }

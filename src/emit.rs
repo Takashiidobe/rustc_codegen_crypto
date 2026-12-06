@@ -5,9 +5,10 @@ use iced_x86::{Formatter, IntelFormatter, MemorySizeOptions};
 use object::write::{Object, StandardSection, Symbol, SymbolSection};
 use object::{Architecture, BinaryFormat, Endianness, SectionKind, SymbolFlags, SymbolKind, SymbolScope};
 
+use crate::error::{CodegenError, Result};
 use crate::lower::LoweredFn;
 
-pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<(), String> {
+pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
     let mut obj = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
     let text = obj.section_id(StandardSection::Text);
     for f in funcs {
@@ -24,11 +25,14 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<(), String> {
         });
     }
     obj.add_section(Vec::new(), b".note.GNU-stack".to_vec(), SectionKind::Linker);
-    let bytes = obj.write().map_err(|e| e.to_string())?;
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+    let bytes = obj.write()?;
+    std::fs::write(path, bytes).map_err(|source| CodegenError::WriteFile {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
-pub fn assembly_text(funcs: &[LoweredFn]) -> String {
+pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
     let mut formatter = IntelFormatter::new();
     let opts = formatter.options_mut();
     opts.set_space_after_operand_separator(true);
@@ -39,14 +43,14 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> String {
     let mut out = String::from("\t.intel_syntax noprefix\n\t.text\n");
     for f in funcs {
         let sym = &f.symbol;
-        writeln!(out, "\t.globl\t{sym}\n\t.type\t{sym},@function\n{sym}:").unwrap();
+        writeln!(out, "\t.globl\t{sym}\n\t.type\t{sym},@function\n{sym}:")?;
         for inst in &f.insts {
             let mut line = String::new();
             formatter.format(inst, &mut line);
-            writeln!(out, "\t{line}").unwrap();
+            writeln!(out, "\t{line}")?;
         }
-        writeln!(out, "\t.size\t{sym}, .-{sym}").unwrap();
+        writeln!(out, "\t.size\t{sym}, .-{sym}")?;
     }
     out.push_str("\t.section\t.note.GNU-stack,\"\",@progbits\n");
-    out
+    Ok(out)
 }

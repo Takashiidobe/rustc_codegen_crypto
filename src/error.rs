@@ -1,0 +1,149 @@
+use std::path::PathBuf;
+
+use miette::Diagnostic;
+use rustc_span::Span;
+use thiserror::Error;
+
+pub type Result<T> = std::result::Result<T, CodegenError>;
+
+#[derive(Debug, Error, Diagnostic)]
+pub enum CodegenError {
+    #[error("only targets x86_64 (got `{arch}`)")]
+    #[diagnostic(code(crypto::init::unsupported_arch))]
+    UnsupportedArch { arch: String },
+
+    #[error("incremental compilation is not supported")]
+    #[diagnostic(code(crypto::init::incremental_unsupported))]
+    IncrementalUnsupported,
+
+    #[error("unknown -Cllvm-args option `{arg}`")]
+    #[diagnostic(code(crypto::init::unknown_llvm_arg), help("expected `dump-mir=<path>`"))]
+    UnknownLlvmArg { arg: String },
+
+    #[error("statics are not supported")]
+    #[diagnostic(code(crypto::codegen::unsupported_static))]
+    UnsupportedStatic { span: Span },
+
+    #[error("global_asm! is not supported")]
+    #[diagnostic(code(crypto::codegen::unsupported_global_asm))]
+    UnsupportedGlobalAsm,
+
+    #[error("unsupported type `{ty}`")]
+    #[diagnostic(
+        code(crypto::lower::unsupported_type),
+        help("only `bool` and integer types up to 64 bits are supported")
+    )]
+    UnsupportedType { span: Span, ty: String },
+
+    #[error("place projections are not supported")]
+    #[diagnostic(code(crypto::lower::unsupported_place_projection))]
+    UnsupportedPlaceProjection { span: Span },
+
+    #[error("could not compute fn ABI")]
+    #[diagnostic(code(crypto::lower::fn_abi))]
+    FnAbi { span: Span },
+
+    #[error("stack-passed arguments are not supported")]
+    #[diagnostic(code(crypto::lower::stack_args_unsupported))]
+    StackArgsUnsupported { span: Span },
+
+    #[error("only scalar arguments are supported")]
+    #[diagnostic(code(crypto::lower::non_scalar_arg))]
+    NonScalarArg { span: Span },
+
+    #[error("only scalar return values are supported")]
+    #[diagnostic(code(crypto::lower::non_scalar_return))]
+    NonScalarReturn { span: Span },
+
+    #[error("unsupported statement")]
+    #[diagnostic(code(crypto::lower::unsupported_statement))]
+    UnsupportedStatement { span: Span },
+
+    #[error("unsupported terminator `{kind}`: control flow is not lowered yet")]
+    #[diagnostic(code(crypto::lower::unsupported_terminator))]
+    UnsupportedTerminator { span: Span, kind: &'static str },
+
+    #[error("could not evaluate constant")]
+    #[diagnostic(code(crypto::lower::const_eval))]
+    ConstEval { span: Span },
+
+    #[error("runtime checks are not supported")]
+    #[diagnostic(code(crypto::lower::runtime_checks_unsupported))]
+    RuntimeChecksUnsupported { span: Span },
+
+    #[error("unsupported rvalue")]
+    #[diagnostic(code(crypto::lower::unsupported_rvalue))]
+    UnsupportedRvalue { span: Span },
+
+    #[error("division is not lowered: div/idiv latency depends on operand values")]
+    #[diagnostic(code(crypto::lower::division_unsupported))]
+    DivisionUnsupported { span: Span },
+
+    #[error("unsupported binary operator `{op}`")]
+    #[diagnostic(code(crypto::lower::unsupported_binop))]
+    UnsupportedBinOp { span: Span, op: String },
+
+    #[error("unsupported integer bit width `{bits}`")]
+    #[diagnostic(code(crypto::lower::unsupported_bit_width))]
+    UnsupportedBitWidth { bits: u32 },
+
+    #[error("x86_64 encoding failed: {0}")]
+    #[diagnostic(code(crypto::lower::assembler))]
+    Assembler(#[from] iced_x86::IcedError),
+
+    #[error("failed to format MIR: {0}")]
+    #[diagnostic(code(crypto::lower::mir_write))]
+    MirWrite(#[from] std::io::Error),
+
+    #[error("MIR output was not valid UTF-8: {0}")]
+    #[diagnostic(code(crypto::lower::mir_utf8))]
+    MirUtf8(#[from] std::string::FromUtf8Error),
+
+    #[error("failed to build ELF object: {0}")]
+    #[diagnostic(code(crypto::emit::object_write))]
+    ObjectWrite(#[from] object::write::Error),
+
+    #[error("failed to format assembly: {0}")]
+    #[diagnostic(code(crypto::emit::fmt))]
+    Fmt(#[from] std::fmt::Error),
+
+    #[error("writing {}: {source}", path.display())]
+    #[diagnostic(code(crypto::emit::write_file))]
+    WriteFile {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+impl CodegenError {
+    pub fn span(&self) -> Option<Span> {
+        match *self {
+            Self::UnsupportedStatic { span }
+            | Self::UnsupportedType { span, .. }
+            | Self::UnsupportedPlaceProjection { span }
+            | Self::FnAbi { span }
+            | Self::StackArgsUnsupported { span }
+            | Self::NonScalarArg { span }
+            | Self::NonScalarReturn { span }
+            | Self::UnsupportedStatement { span }
+            | Self::UnsupportedTerminator { span, .. }
+            | Self::ConstEval { span }
+            | Self::RuntimeChecksUnsupported { span }
+            | Self::UnsupportedRvalue { span }
+            | Self::DivisionUnsupported { span }
+            | Self::UnsupportedBinOp { span, .. } => Some(span),
+            Self::UnsupportedArch { .. }
+            | Self::IncrementalUnsupported
+            | Self::UnknownLlvmArg { .. }
+            | Self::UnsupportedGlobalAsm
+            | Self::UnsupportedBitWidth { .. }
+            | Self::Assembler(_)
+            | Self::MirWrite(_)
+            | Self::MirUtf8(_)
+            | Self::ObjectWrite(_)
+            | Self::Fmt(_)
+            | Self::WriteFile { .. } => None,
+        }
+    }
+}

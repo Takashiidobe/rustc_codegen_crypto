@@ -10,7 +10,9 @@ doctest = false
 
 [dependencies]
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "encoder", "block_encoder", "code_asm", "intel"] }
+miette = "7.6.0"
 object = { version = "0.41.0", default-features = false, features = ["std", "write"] }
+thiserror = "2.0.21"
 
 [[test]]
 name = "filecheck"

@@ -2,6 +2,7 @@
 
 extern crate rustc_codegen_ssa;
 extern crate rustc_data_structures;
+extern crate rustc_errors;
 extern crate rustc_middle;
 extern crate rustc_session;
 extern crate rustc_span;
@@ -12,6 +13,7 @@ extern crate rustc_target;
 extern crate rustc_driver;
 
 mod emit;
+mod error;
 mod lower;
 
 use std::any::Any;
@@ -31,6 +33,8 @@ use rustc_span::{Symbol, sym};
 use rustc_structures::CrateType;
 use rustc_target::spec::Arch;
 
+use crate::error::{CodegenError, Result};
+
 #[derive(Default)]
 pub struct CryptoCodegenBackend {
     mir_dump: Option<PathBuf>,
@@ -39,25 +43,32 @@ pub struct CryptoCodegenBackend {
 // a bare `CompiledModules` makes rustc skip `join_codegen` as if this were a check build
 struct Codegened(CompiledModules);
 
+impl CryptoCodegenBackend {
+    fn try_init(&mut self, sess: &EarlySession) -> Result<()> {
+        if sess.target.arch != Arch::X86_64 {
+            return Err(CodegenError::UnsupportedArch { arch: sess.target.arch.desc().to_string() });
+        }
+        if sess.opts.incremental.is_some() {
+            return Err(CodegenError::IncrementalUnsupported);
+        }
+        for arg in &sess.opts.cg.llvm_args {
+            match arg.split_once('=') {
+                Some(("dump-mir", path)) => self.mir_dump = Some(PathBuf::from(path)),
+                _ => return Err(CodegenError::UnknownLlvmArg { arg: arg.clone() }),
+            }
+        }
+        Ok(())
+    }
+}
+
 impl CodegenBackend for CryptoCodegenBackend {
     fn name(&self) -> &'static str {
         "crypto"
     }
 
     fn init(&mut self, sess: &EarlySession) -> CodegenBackendInit {
-        if sess.target.arch != Arch::X86_64 {
-            sess.dcx().fatal("rustc_codegen_crypto only targets x86_64");
-        }
-        if sess.opts.incremental.is_some() {
-            sess.dcx().fatal("rustc_codegen_crypto does not support incremental compilation");
-        }
-        for arg in &sess.opts.cg.llvm_args {
-            match arg.split_once('=') {
-                Some(("dump-mir", path)) => self.mir_dump = Some(PathBuf::from(path)),
-                _ => sess.dcx().fatal(format!(
-                    "rustc_codegen_crypto: unknown -Cllvm-args option `{arg}` (expected `dump-mir=<path>`)"
-                )),
-            }
+        if let Err(err) = self.try_init(sess) {
+            report_early_error(sess, &err);
         }
         CodegenBackendInit::default()
     }
@@ -87,7 +98,9 @@ impl CodegenBackend for CryptoCodegenBackend {
     }
 
     fn codegen_crate<'tcx>(&self, tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
-        Box::new(Codegened(codegen_crate(tcx, self.mir_dump.as_deref())))
+        let modules = try_codegen_crate(tcx, self.mir_dump.as_deref())
+            .unwrap_or_else(|err| report_error(tcx, &err));
+        Box::new(Codegened(modules))
     }
 
     fn join_codegen(
@@ -104,7 +117,36 @@ impl CodegenBackend for CryptoCodegenBackend {
     }
 }
 
-fn codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> CompiledModules {
+fn report_early_error(sess: &EarlySession, err: &CodegenError) -> ! {
+    let mut diag = sess.dcx().struct_fatal(format!("rustc_codegen_crypto: {err}"));
+    if let Some(help) = miette::Diagnostic::help(err) {
+        diag.help(help.to_string());
+    }
+    diag.emit();
+    rustc_errors::FatalError.raise()
+}
+
+fn report_error(tcx: TyCtxt<'_>, err: &CodegenError) -> ! {
+    let msg = format!("rustc_codegen_crypto: {err}");
+    let mut diag = match err.span() {
+        Some(span) => tcx.dcx().struct_span_fatal(span, msg),
+        None => tcx.dcx().struct_fatal(msg),
+    };
+    if let Some(help) = miette::Diagnostic::help(err) {
+        diag.help(help.to_string());
+    }
+    diag.emit();
+    rustc_errors::FatalError.raise()
+}
+
+fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
+    std::fs::write(path, contents).map_err(|source| CodegenError::WriteFile {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn try_codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> Result<CompiledModules> {
     let outputs = tcx.output_filenames(());
     let want_asm = tcx.sess.opts.output_types.contains_key(&OutputType::Assembly);
     let mut modules = Vec::new();
@@ -114,13 +156,11 @@ fn codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> CompiledModules {
         let mut funcs = Vec::new();
         for (item, _) in cgu.items_in_deterministic_order(tcx) {
             match item {
-                MonoItem::Fn(instance) => funcs.push(lower::lower_fn(tcx, instance)),
-                MonoItem::Static(def_id) => tcx
-                    .dcx()
-                    .span_fatal(tcx.def_span(def_id), "rustc_codegen_crypto: statics are not supported"),
-                MonoItem::GlobalAsm(_) => {
-                    tcx.dcx().fatal("rustc_codegen_crypto: global_asm! is not supported")
+                MonoItem::Fn(instance) => funcs.push(lower::lower_fn(tcx, instance)?),
+                MonoItem::Static(def_id) => {
+                    return Err(CodegenError::UnsupportedStatic { span: tcx.def_span(def_id) });
                 }
+                MonoItem::GlobalAsm(_) => return Err(CodegenError::UnsupportedGlobalAsm),
             }
         }
 
@@ -130,15 +170,15 @@ fn codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> CompiledModules {
 
         let name = cgu.name().to_string();
         let object = outputs.temp_path_for_cgu(OutputType::Object, &name);
-        emit::write_object(&funcs, &object)
-            .unwrap_or_else(|e| tcx.dcx().fatal(format!("writing {}: {e}", object.display())));
+        emit::write_object(&funcs, &object)?;
 
-        let assembly = want_asm.then(|| {
+        let assembly = if want_asm {
             let path = outputs.temp_path_for_cgu(OutputType::Assembly, &name);
-            std::fs::write(&path, emit::assembly_text(&funcs))
-                .unwrap_or_else(|e| tcx.dcx().fatal(format!("writing {}: {e}", path.display())));
-            path
-        });
+            write_file(&path, emit::assembly_text(&funcs)?)?;
+            Some(path)
+        } else {
+            None
+        };
 
         modules.push(CompiledModule {
             name,
@@ -153,11 +193,10 @@ fn codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> CompiledModules {
     }
 
     if let Some(path) = mir_dump {
-        std::fs::write(path, mir)
-            .unwrap_or_else(|e| tcx.dcx().fatal(format!("writing {}: {e}", path.display())));
+        write_file(path, mir)?;
     }
 
-    CompiledModules { modules, allocator_module: None }
+    Ok(CompiledModules { modules, allocator_module: None })
 }
 
 #[unsafe(no_mangle)]
