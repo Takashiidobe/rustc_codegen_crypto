@@ -6873,160 +6873,145 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
-// ASM-NEXT:      vmovdqu32 zmm4, zmmword ptr [rdi+0x100]
-// ASM-NEXT:      vmovdqu32 zmm6, zmmword ptr [rdi]
+// ASM-NEXT:      vmovdqu32 zmm2, zmmword ptr [rdi+0x100]
 // ASM-NEXT:      vmovdqu32 zmm1, zmmword ptr [rdi+0x140]
-// ASM-NEXT:      vmovdqu32 zmm3, zmmword ptr [rdi+0x40]
-// ASM-NEXT:      vmovdqu32 zmm12, zmmword ptr [rdi+0x300]
-// ASM-NEXT:      vmovdqu32 zmm5, zmmword ptr [rdi+0x340]
-// ASM-NEXT:      vmovdqu32 zmm0, zmmword ptr [rdi+0x180]
-// ASM-NEXT:      vmovdqu32 zmm2, zmmword ptr [rdi+0x80]
-// ASM-NEXT:      vmovdqu32 zmm18, zmmword ptr [rdi+0x200]
-// ASM-NEXT:      vmovdqu32 zmm25, zmmword ptr [rdi+0x1c0]
-// ASM-NEXT:      vmovdqu32 zmm27, zmmword ptr [rdi+0xc0]
-// ASM-NEXT:      vmovdqu32 zmm8, zmmword ptr [rdi+0x380]
-// ASM-NEXT:      vmovdqu32 zmm11, zmmword ptr [rdi+0x240]
-// ASM-NEXT:      vpaddd zmm19, zmm6, zmm4
-// ASM-NEXT:      vmovdqu32 zmm10, zmmword ptr [rdi+0x3c0]
-// ASM-NEXT:      vpaddd zmm9, zmm3, zmm1
-// ASM-NEXT:      vpxord zmm24, zmm12, zmm19
-// ASM-NEXT:      vmovdqu32 zmm3, zmmword ptr [rdi+0x280]
-// ASM-NEXT:      vpxord zmm12, zmm5, zmm9
-// ASM-NEXT:      vprold zmm28, zmm24, 0x10
-// ASM-NEXT:      vmovdqu32 zmm6, zmmword ptr [rdi+0x2c0]
-// ASM-NEXT:      vpaddd zmm2, zmm2, zmm0
-// ASM-NEXT:      vprold zmm16, zmm12, 0x10
-// ASM-NEXT:      vpaddd zmm5, zmm18, zmm28
-// ASM-NEXT:      vpaddd zmm7, zmm27, zmm25
-// ASM-NEXT:      vpxord zmm8, zmm8, zmm2
-// ASM-NEXT:      vpaddd zmm21, zmm11, zmm16
-// ASM-NEXT:      vpxord zmm12, zmm4, zmm5
+// ASM-NEXT:      vmovdqu32 zmm24, zmmword ptr [rdi+0x180]
+// ASM-NEXT:      vmovdqu32 zmm13, zmmword ptr [rdi+0x1c0]
+// ASM-NEXT:      vpaddd zmm7, zmm2, zmmword ptr [rdi]
+// ASM-NEXT:      vpaddd zmm4, zmm1, zmmword ptr [rdi+0x40]
+// ASM-NEXT:      vpxord zmm9, zmm7, zmmword ptr [rdi+0x300]
+// ASM-NEXT:      vpxord zmm3, zmm4, zmmword ptr [rdi+0x340]
+// ASM-NEXT:      vprold zmm12, zmm9, 0x10
+// ASM-NEXT:      vpaddd zmm0, zmm24, zmmword ptr [rdi+0x80]
+// ASM-NEXT:      vprold zmm5, zmm3, 0x10
+// ASM-NEXT:      vpaddd zmm16, zmm12, zmmword ptr [rdi+0x200]
+// ASM-NEXT:      vpaddd zmm23, zmm13, zmmword ptr [rdi+0xc0]
+// ASM-NEXT:      vpxord zmm3, zmm0, zmmword ptr [rdi+0x380]
+// ASM-NEXT:      vpaddd zmm6, zmm5, zmmword ptr [rdi+0x240]
+// ASM-NEXT:      vpxord zmm21, zmm2, zmm16
+// ASM-NEXT:      vpxord zmm28, zmm23, zmmword ptr [rdi+0x3c0]
+// ASM-NEXT:      vprold zmm8, zmm3, 0x10
+// ASM-NEXT:      vpxord zmm11, zmm1, zmm6
+// ASM-NEXT:      vprold zmm26, zmm21, 0xc
+// ASM-NEXT:      vprold zmm9, zmm28, 0x10
+// ASM-NEXT:      vpaddd zmm3, zmm8, zmmword ptr [rdi+0x280]
+// ASM-NEXT:      vprold zmm17, zmm11, 0xc
+// ASM-NEXT:      vpaddd zmm1, zmm7, zmm26
+// ASM-NEXT:      vpaddd zmm2, zmm9, zmmword ptr [rdi+0x2c0]
+// ASM-NEXT:      vpxord zmm10, zmm24, zmm3
+// ASM-NEXT:      vpaddd zmm21, zmm4, zmm17
+// ASM-NEXT:      vpxord zmm7, zmm13, zmm2
+// ASM-NEXT:      vprold zmm4, zmm10, 0xc
+// ASM-NEXT:      vpxord zmm10, zmm12, zmm1
+// ASM-NEXT:      vpxord zmm27, zmm5, zmm21
+// ASM-NEXT:      vprold zmm7, zmm7, 0xc
+// ASM-NEXT:      vpaddd zmm0, zmm0, zmm4
+// ASM-NEXT:      vprold zmm10, zmm10, 8
+// ASM-NEXT:      vprold zmm31, zmm27, 8
+// ASM-NEXT:      vpaddd zmm5, zmm23, zmm7
+// ASM-NEXT:      vpxord zmm8, zmm8, zmm0
+// ASM-NEXT:      vpaddd zmm16, zmm16, zmm10
+// ASM-NEXT:      vpaddd zmm6, zmm6, zmm31
+// ASM-NEXT:      vpxord zmm9, zmm9, zmm5
+// ASM-NEXT:      vprold zmm8, zmm8, 8
+// ASM-NEXT:      vpxord zmm20, zmm26, zmm16
+// ASM-NEXT:      vpxord zmm11, zmm17, zmm6
+// ASM-NEXT:      vprold zmm12, zmm9, 8
+// ASM-NEXT:      vpaddd zmm13, zmm3, zmm8
+// ASM-NEXT:      vprold zmm25, zmm20, 7
+// ASM-NEXT:      vprold zmm9, zmm11, 7
+// ASM-NEXT:      vpaddd zmm28, zmm5, zmm25
+// ASM-NEXT:      vpaddd zmm3, zmm2, zmm12
+// ASM-NEXT:      vpxord zmm2, zmm4, zmm13
+// ASM-NEXT:      vpaddd zmm5, zmm1, zmm9
+// ASM-NEXT:      vpxord zmm4, zmm8, zmm28
+// ASM-NEXT:      vpxord zmm1, zmm7, zmm3
+// ASM-NEXT:      vprold zmm11, zmm2, 7
+// ASM-NEXT:      vpxord zmm12, zmm12, zmm5
+// ASM-NEXT:      vprold zmm17, zmm4, 0x10
+// ASM-NEXT:      vprold zmm14, zmm1, 7
+// ASM-NEXT:      vpaddd zmm7, zmm21, zmm11
+// ASM-NEXT:      vprold zmm18, zmm12, 0x10
+// ASM-NEXT:      vpaddd zmm2, zmm6, zmm17
+// ASM-NEXT:      vpaddd zmm8, zmm0, zmm14
 // ASM-NEXT:      vpxord zmm4, zmm10, zmm7
-// ASM-NEXT:      vprold zmm11, zmm8, 0x10
-// ASM-NEXT:      vpxord zmm26, zmm1, zmm21
-// ASM-NEXT:      vprold zmm10, zmm12, 0xc
-// ASM-NEXT:      vprold zmm12, zmm4, 0x10
-// ASM-NEXT:      vpaddd zmm8, zmm3, zmm11
-// ASM-NEXT:      vprold zmm31, zmm26, 0xc
-// ASM-NEXT:      vpaddd zmm4, zmm19, zmm10
-// ASM-NEXT:      vpaddd zmm6, zmm6, zmm12
-// ASM-NEXT:      vpxord zmm13, zmm0, zmm8
-// ASM-NEXT:      vpaddd zmm1, zmm9, zmm31
-// ASM-NEXT:      vpxord zmm0, zmm25, zmm6
-// ASM-NEXT:      vprold zmm17, zmm13, 0xc
-// ASM-NEXT:      vpxord zmm29, zmm28, zmm4
-// ASM-NEXT:      vpxord zmm13, zmm16, zmm1
-// ASM-NEXT:      vprold zmm9, zmm0, 0xc
-// ASM-NEXT:      vpaddd zmm22, zmm2, zmm17
-// ASM-NEXT:      vprold zmm3, zmm29, 8
-// ASM-NEXT:      vprold zmm2, zmm13, 8
-// ASM-NEXT:      vpaddd zmm14, zmm7, zmm9
-// ASM-NEXT:      vpxord zmm27, zmm11, zmm22
-// ASM-NEXT:      vpaddd zmm0, zmm5, zmm3
-// ASM-NEXT:      vpaddd zmm7, zmm21, zmm2
-// ASM-NEXT:      vpxord zmm18, zmm12, zmm14
-// ASM-NEXT:      vprold zmm16, zmm27, 8
-// ASM-NEXT:      vpxord zmm5, zmm10, zmm0
-// ASM-NEXT:      vpxord zmm10, zmm31, zmm7
-// ASM-NEXT:      vprold zmm20, zmm18, 8
-// ASM-NEXT:      vpaddd zmm13, zmm8, zmm16
-// ASM-NEXT:      vprold zmm12, zmm5, 7
-// ASM-NEXT:      vprold zmm11, zmm10, 7
-// ASM-NEXT:      vpaddd zmm5, zmm14, zmm12
-// ASM-NEXT:      vpaddd zmm6, zmm6, zmm20
-// ASM-NEXT:      vpxord zmm14, zmm17, zmm13
-// ASM-NEXT:      vpaddd zmm17, zmm4, zmm11
-// ASM-NEXT:      vpxord zmm8, zmm16, zmm5
-// ASM-NEXT:      vpxord zmm4, zmm9, zmm6
-// ASM-NEXT:      vprold zmm18, zmm14, 7
-// ASM-NEXT:      vpxord zmm10, zmm20, zmm17
-// ASM-NEXT:      vprold zmm8, zmm8, 0x10
-// ASM-NEXT:      vprold zmm9, zmm4, 7
-// ASM-NEXT:      vpaddd zmm23, zmm1, zmm18
-// ASM-NEXT:      vprold zmm10, zmm10, 0x10
-// ASM-NEXT:      vpaddd zmm4, zmm7, zmm8
-// ASM-NEXT:      vpaddd zmm14, zmm22, zmm9
-// ASM-NEXT:      vpxord zmm27, zmm3, zmm23
-// ASM-NEXT:      vpaddd zmm1, zmm13, zmm10
-// ASM-NEXT:      vpxord zmm12, zmm12, zmm4
-// ASM-NEXT:      vpxord zmm19, zmm2, zmm14
-// ASM-NEXT:      vprold zmm7, zmm27, 0x10
-// ASM-NEXT:      vpxord zmm3, zmm11, zmm1
-// ASM-NEXT:      vprold zmm16, zmm12, 0xc
-// ASM-NEXT:      vprold zmm24, zmm19, 0x10
-// ASM-NEXT:      vpaddd zmm2, zmm6, zmm7
-// ASM-NEXT:      vprold zmm3, zmm3, 0xc
-// ASM-NEXT:      vpaddd zmm20, zmm5, zmm16
-// ASM-NEXT:      vpaddd zmm30, zmm0, zmm24
-// ASM-NEXT:      vpxord zmm0, zmm18, zmm2
-// ASM-NEXT:      vpaddd zmm11, zmm17, zmm3
-// ASM-NEXT:      vpxord zmm25, zmm8, zmm20
-// ASM-NEXT:      vpxord zmm6, zmm9, zmm30
-// ASM-NEXT:      vprold zmm5, zmm0, 0xc
-// ASM-NEXT:      vpxord zmm13, zmm10, zmm11
-// ASM-NEXT:      vprold zmm29, zmm25, 8
-// ASM-NEXT:      vprold zmm6, zmm6, 0xc
-// ASM-NEXT:      vpaddd zmm9, zmm23, zmm5
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi], zmm11
-// ASM-NEXT:      vprold zmm19, zmm13, 8
-// ASM-NEXT:      vpaddd zmm8, zmm14, zmm6
-// ASM-NEXT:      vpxord zmm7, zmm7, zmm9
-// ASM-NEXT:      vpaddd zmm0, zmm4, zmm29
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x40], zmm9
-// ASM-NEXT:      vpxord zmm9, zmm24, zmm8
-// ASM-NEXT:      vprold zmm4, zmm7, 8
-// ASM-NEXT:      vpaddd zmm7, zmm1, zmm19
-// ASM-NEXT:      vpxord zmm12, zmm16, zmm0
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x80], zmm8
-// ASM-NEXT:      vprold zmm1, zmm9, 8
-// ASM-NEXT:      vpaddd zmm8, zmm2, zmm4
-// ASM-NEXT:      vpxord zmm14, zmm3, zmm7
-// ASM-NEXT:      vprold zmm18, zmm12, 7
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0xc0], zmm20
-// ASM-NEXT:      vpaddd zmm12, zmm30, zmm1
-// ASM-NEXT:      vpxord zmm16, zmm5, zmm8
-// ASM-NEXT:      vprold zmm20, zmm14, 7
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x100], zmm18
-// ASM-NEXT:      vpxord zmm17, zmm6, zmm12
-// ASM-NEXT:      vprold zmm21, zmm16, 7
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x140], zmm20
-// ASM-NEXT:      vprold zmm22, zmm17, 7
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x180], zmm21
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x1c0], zmm22
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x200], zmm12
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x240], zmm0
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x280], zmm7
+// ASM-NEXT:      vpaddd zmm1, zmm13, zmm18
+// ASM-NEXT:      vpxord zmm6, zmm25, zmm2
+// ASM-NEXT:      vpxord zmm0, zmm31, zmm8
+// ASM-NEXT:      vprold zmm10, zmm4, 0x10
+// ASM-NEXT:      vpxord zmm4, zmm9, zmm1
+// ASM-NEXT:      vprold zmm9, zmm6, 0xc
+// ASM-NEXT:      vprold zmm12, zmm0, 0x10
+// ASM-NEXT:      vpaddd zmm13, zmm3, zmm10
+// ASM-NEXT:      vprold zmm4, zmm4, 0xc
+// ASM-NEXT:      vpaddd zmm3, zmm28, zmm9
+// ASM-NEXT:      vpaddd zmm6, zmm16, zmm12
+// ASM-NEXT:      vpxord zmm19, zmm11, zmm13
+// ASM-NEXT:      vpaddd zmm0, zmm5, zmm4
+// ASM-NEXT:      vpxord zmm5, zmm17, zmm3
+// ASM-NEXT:      vpxord zmm14, zmm14, zmm6
+// ASM-NEXT:      vprold zmm23, zmm19, 0xc
+// ASM-NEXT:      vpxord zmm11, zmm18, zmm0
+// ASM-NEXT:      vprold zmm5, zmm5, 8
+// ASM-NEXT:      vprold zmm16, zmm14, 0xc
+// ASM-NEXT:      vpaddd zmm28, zmm7, zmm23
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi], zmm0
+// ASM-NEXT:      vprold zmm0, zmm11, 8
+// ASM-NEXT:      vpaddd zmm20, zmm8, zmm16
+// ASM-NEXT:      vpxord zmm7, zmm10, zmm28
+// ASM-NEXT:      vpaddd zmm2, zmm2, zmm5
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x40], zmm28
+// ASM-NEXT:      vpxord zmm25, zmm12, zmm20
+// ASM-NEXT:      vprold zmm7, zmm7, 8
+// ASM-NEXT:      vpaddd zmm1, zmm1, zmm0
+// ASM-NEXT:      vpxord zmm9, zmm9, zmm2
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x80], zmm20
+// ASM-NEXT:      vprold zmm31, zmm25, 8
+// ASM-NEXT:      vpaddd zmm8, zmm13, zmm7
+// ASM-NEXT:      vpxord zmm10, zmm4, zmm1
+// ASM-NEXT:      vprold zmm4, zmm9, 7
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0xc0], zmm3
+// ASM-NEXT:      vpaddd zmm3, zmm6, zmm31
+// ASM-NEXT:      vpxord zmm9, zmm23, zmm8
+// ASM-NEXT:      vprold zmm6, zmm10, 7
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x100], zmm4
+// ASM-NEXT:      vpxord zmm10, zmm16, zmm3
+// ASM-NEXT:      vprold zmm4, zmm9, 7
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x140], zmm6
+// ASM-NEXT:      vprold zmm6, zmm10, 7
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x180], zmm4
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x1c0], zmm6
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x200], zmm3
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x240], zmm2
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x280], zmm1
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x2c0], zmm8
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x300], zmm4
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x340], zmm1
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x380], zmm29
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x3c0], zmm19
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x300], zmm7
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x340], zmm31
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x380], zmm5
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x3c0], zmm0
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture26chacha20_qr_x16_and_ch_maj:
-// ASM-NEXT:      vmovdqu32 zmm0, zmmword ptr [rdi+0x40]
-// ASM-NEXT:      vmovdqu32 zmm1, zmmword ptr [rdi]
-// ASM-NEXT:      vmovdqu32 zmm3, zmmword ptr [rdi+0xc0]
-// ASM-NEXT:      vmovdqu32 zmm2, zmmword ptr [rdi+0x80]
-// ASM-NEXT:      vpaddd zmm1, zmm1, zmm0
-// ASM-NEXT:      vpxord zmm3, zmm3, zmm1
-// ASM-NEXT:      vprold zmm3, zmm3, 0x10
-// ASM-NEXT:      vpaddd zmm2, zmm2, zmm3
-// ASM-NEXT:      vpxord zmm4, zmm0, zmm2
-// ASM-NEXT:      vprold zmm6, zmm4, 0xc
-// ASM-NEXT:      vpaddd zmm14, zmm1, zmm6
-// ASM-NEXT:      vpxord zmm10, zmm3, zmm14
-// ASM-NEXT:      vprold zmm12, zmm10, 8
-// ASM-NEXT:      vpaddd zmm16, zmm2, zmm12
-// ASM-NEXT:      vpxord zmm17, zmm6, zmm16
-// ASM-NEXT:      vprold zmm18, zmm17, 7
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi], zmm14
-// ASM-NEXT:      vmovdqa32 zmm22, zmm14
-// ASM-NEXT:      vpternlogd zmm22, zmm18, zmm16, 0xca
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x40], zmm18
-// ASM-NEXT:      vpternlogd zmm14, zmm16, zmm18, 0xe8
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x80], zmm22
-// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0xc0], zmm14
+// ASM-NEXT:      vmovdqu32 zmm2, zmmword ptr [rdi+0x40]
+// ASM-NEXT:      vpaddd zmm1, zmm2, zmmword ptr [rdi]
+// ASM-NEXT:      vpxord zmm0, zmm1, zmmword ptr [rdi+0xc0]
+// ASM-NEXT:      vprold zmm3, zmm0, 0x10
+// ASM-NEXT:      vpaddd zmm0, zmm3, zmmword ptr [rdi+0x80]
+// ASM-NEXT:      vpxord zmm2, zmm2, zmm0
+// ASM-NEXT:      vprold zmm2, zmm2, 0xc
+// ASM-NEXT:      vpaddd zmm8, zmm1, zmm2
+// ASM-NEXT:      vpxord zmm4, zmm3, zmm8
+// ASM-NEXT:      vprold zmm6, zmm4, 8
+// ASM-NEXT:      vpaddd zmm9, zmm0, zmm6
+// ASM-NEXT:      vpxord zmm10, zmm2, zmm9
+// ASM-NEXT:      vprold zmm12, zmm10, 7
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi], zmm8
+// ASM-NEXT:      vmovdqa32 zmm16, zmm8
+// ASM-NEXT:      vpternlogd zmm16, zmm12, zmm9, 0xca
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x40], zmm12
+// ASM-NEXT:      vpternlogd zmm8, zmm9, zmm12, 0xe8
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x80], zmm16
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0xc0], zmm8
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
@@ -7180,22 +7165,22 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 12900
-// MCA-NEXT:      Total Cycles: 4214
-// MCA-NEXT:      Total uOps: 16400
+// MCA-NEXT:      Instructions: 11700
+// MCA-NEXT:      Total Cycles: 4714
+// MCA-NEXT:      Total uOps: 15200
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.89
-// MCA-NEXT:      IPC: 3.06
+// MCA-NEXT:      uOps Per Cycle: 3.22
+// MCA-NEXT:      IPC: 2.48
 // MCA-NEXT:      Block RThroughput: 32.0
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture26chacha20_qr_x16_and_ch_maj:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 2400
-// MCA-NEXT:      Total Cycles: 715
-// MCA-NEXT:      Total uOps: 3500
+// MCA-NEXT:      Instructions: 2100
+// MCA-NEXT:      Total Cycles: 771
+// MCA-NEXT:      Total uOps: 3200
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 4.90
-// MCA-NEXT:      IPC: 3.36
-// MCA-NEXT:      Block RThroughput: 5.8
+// MCA-NEXT:      uOps Per Cycle: 4.15
+// MCA-NEXT:      IPC: 2.72
+// MCA-NEXT:      Block RThroughput: 5.3
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

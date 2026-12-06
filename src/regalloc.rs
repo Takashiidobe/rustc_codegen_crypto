@@ -299,6 +299,16 @@ enum BinAlu {
 }
 
 #[derive(Clone, Copy)]
+enum VBinOp {
+    Add32,
+    Sub32,
+    Xor,
+    And,
+    AndNot,
+    Or,
+}
+
+#[derive(Clone, Copy)]
 enum ShiftKind {
     Shl,
     Shr,
@@ -324,6 +334,8 @@ enum MOp {
     MulWide64,
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
+    BinMem { alu: BinAlu, bits: u32, offset: i32 },
+    VBinMem { op: VBinOp, bits: u32, offset: i32 },
     Shift { kind: ShiftKind, bits: u32 },
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool },
@@ -518,6 +530,14 @@ fn legalize(func: &FuncIr) -> MFunc {
         if is_vec[v.0 as usize] { rvv(v) } else { rv(v) }
     };
 
+    let mut total_uses = vec![0usize; func.next_vreg as usize];
+    for bb in &func.blocks {
+        for inst in &bb.insts {
+            inst.op.visit_uses(|v| total_uses[v.0 as usize] += 1);
+        }
+        bb.term.visit_uses(|v| total_uses[v.0 as usize] += 1);
+    }
+
     let mut per_block_insts: Vec<Vec<MInst>> = Vec::with_capacity(func.blocks.len());
     let mut blocks: Vec<MBlock> = Vec::with_capacity(func.blocks.len());
     let mut preds: Vec<Vec<Block>> = vec![Vec::new(); func.blocks.len()];
@@ -526,11 +546,102 @@ fn legalize(func: &FuncIr) -> MFunc {
     let mut next_vreg = func.next_vreg as usize;
 
     for (bi, bb) in func.blocks.iter().enumerate() {
+        // Identify single-use Load/VLoad instructions that can fold into ALU/SIMD ops.
+        let mut scalar_loads: Vec<Option<(VReg, i32, IntKind, usize, usize)>> =
+            vec![None; func.next_vreg as usize];
+        let mut vec_loads: Vec<Option<(VReg, i32, u32, usize, usize)>> =
+            vec![None; func.next_vreg as usize];
+        let mut folded_away = vec![false; bb.insts.len()];
+        let mut folded_scalar: Vec<Option<(BinAlu, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
+        let mut folded_vec: Vec<Option<(VBinOp, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
+        let mut epoch = 0usize;
+
+        for (idx, inst) in bb.insts.iter().enumerate() {
+            match inst.op {
+                Op::Load { base, offset, kind } if total_uses[inst.dst.0 as usize] == 1 => {
+                    scalar_loads[inst.dst.0 as usize] = Some((base, offset, kind, idx, epoch));
+                }
+                Op::VLoad { base, offset } if total_uses[inst.dst.0 as usize] == 1 => {
+                    vec_loads[inst.dst.0 as usize] = Some((base, offset, inst.kind.bits, idx, epoch));
+                }
+                Op::Store { .. } | Op::VStore { .. } | Op::Call { .. } => {
+                    epoch += 1;
+                }
+                _ => {}
+            }
+            let bits = inst.kind.bits;
+            if !inst.kind.is_vec && (bits == 32 || bits == 64) {
+                let try_scalar = match inst.op {
+                    Op::Add(a, b) => Some((BinAlu::Add, a, b, true)),
+                    Op::Sub(a, b) => Some((BinAlu::Sub, a, b, false)),
+                    Op::And(a, b) => Some((BinAlu::And, a, b, true)),
+                    Op::Or(a, b) => Some((BinAlu::Or, a, b, true)),
+                    Op::Xor(a, b) => Some((BinAlu::Xor, a, b, true)),
+                    _ => None,
+                };
+                if let Some((alu, a, b, comm)) = try_scalar
+                    && imm32_of(a).is_none()
+                    && imm32_of(b).is_none()
+                {
+                    let pick = |cand: VReg, other: VReg| -> Option<(VReg, VReg, i32, usize)> {
+                        let (base, off, lk, lidx, le) = scalar_loads[cand.0 as usize]?;
+                        if le == epoch && lk.bits == bits {
+                            Some((other, base, off, lidx))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some((lhs, base, off, lidx)) = pick(b, a).or_else(|| if comm { pick(a, b) } else { None }) {
+                        folded_away[lidx] = true;
+                        folded_scalar[idx] = Some((alu, lhs, base, off));
+                    }
+                }
+            } else if inst.kind.is_vec {
+                let try_vec = match inst.op {
+                    Op::VAdd32(a, b) => Some((VBinOp::Add32, a, b, true)),
+                    Op::VSub32(a, b) => Some((VBinOp::Sub32, a, b, false)),
+                    Op::VXor(a, b) => Some((VBinOp::Xor, a, b, true)),
+                    Op::VAnd(a, b) => Some((VBinOp::And, a, b, true)),
+                    Op::VAndNot(a, b) => Some((VBinOp::AndNot, a, b, false)),
+                    Op::VOr(a, b) => Some((VBinOp::Or, a, b, true)),
+                    _ => None,
+                };
+                if let Some((vop, a, b, comm)) = try_vec {
+                    let pick = |cand: VReg, other: VReg| -> Option<(VReg, VReg, i32, usize)> {
+                        let (base, off, lbits, lidx, le) = vec_loads[cand.0 as usize]?;
+                        if le == epoch && lbits == bits {
+                            Some((other, base, off, lidx))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some((lhs, base, off, lidx)) = pick(b, a).or_else(|| if comm { pick(a, b) } else { None }) {
+                        folded_away[lidx] = true;
+                        folded_vec[idx] = Some((vop, lhs, base, off));
+                    }
+                }
+            }
+        }
+
         let mut binsts = Vec::with_capacity(bb.insts.len() + 1);
-        for inst in &bb.insts {
+        for (inst_idx, inst) in bb.insts.iter().enumerate() {
+            if folded_away[inst_idx] {
+                continue;
+            }
             let d = rv(inst.dst);
             let bits = inst.kind.bits;
-            let (op, operands) = match inst.op.clone() {
+            let (op, operands) = if let Some((alu, lhs, base, offset)) = folded_scalar[inst_idx] {
+                (
+                    MOp::BinMem { alu, bits, offset },
+                    vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(base))],
+                )
+            } else if let Some((vop, lhs, base, offset)) = folded_vec[inst_idx] {
+                (
+                    MOp::VBinMem { op: vop, bits, offset },
+                    vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs)), Operand::reg_use(rv(base))],
+                )
+            } else {
+                match inst.op.clone() {
             Op::Arg { reg_idx } => {
                 (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
             }
@@ -842,7 +953,8 @@ fn legalize(func: &FuncIr) -> MFunc {
                     )
                 }
             }
-        };
+                }
+            };
             binsts.push(MInst { op, operands });
         }
 
@@ -1321,6 +1433,17 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
                 let dst = allocs[0].as_reg().unwrap();
                 emit_bin_imm(&mut a, alu, bits, dst, imm)?;
             }
+            MOp::BinMem { alu, bits, offset } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let base = reg64(allocs[2].as_reg().unwrap());
+                emit_bin_mem(&mut a, alu, bits, dst, base, offset)?;
+            }
+            MOp::VBinMem { op, bits, offset } => {
+                let d = allocs[0].as_reg().unwrap();
+                let l = allocs[1].as_reg().unwrap();
+                let base = reg64(allocs[2].as_reg().unwrap());
+                emit_vbin_mem(&mut a, op, bits, d, l, base, offset)?;
+            }
             MOp::Shift { kind, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
                 emit_shift_cl(&mut a, kind, bits, dst)?;
@@ -1575,6 +1698,96 @@ fn emit_bin(a: &mut CodeAssembler, alu: BinAlu, bits: u32, dst: PReg, rhs: PReg)
             BinAlu::And => a.and(d, r)?,
             BinAlu::Or => a.or(d, r)?,
             BinAlu::Xor => a.xor(d, r)?,
+        }
+    }
+    Ok(())
+}
+
+fn emit_bin_mem(
+    a: &mut CodeAssembler,
+    alu: BinAlu,
+    bits: u32,
+    dst: PReg,
+    base: AsmRegister64,
+    offset: i32,
+) -> Result<()> {
+    if bits == 32 {
+        let d = reg32(dst);
+        let mem = dword_ptr(base + offset);
+        match alu {
+            BinAlu::Add => a.add(d, mem)?,
+            BinAlu::Sub => a.sub(d, mem)?,
+            BinAlu::Mul => a.imul_2(d, mem)?,
+            BinAlu::And => a.and(d, mem)?,
+            BinAlu::Or => a.or(d, mem)?,
+            BinAlu::Xor => a.xor(d, mem)?,
+        }
+    } else {
+        let d = reg64(dst);
+        let mem = qword_ptr(base + offset);
+        match alu {
+            BinAlu::Add => a.add(d, mem)?,
+            BinAlu::Sub => a.sub(d, mem)?,
+            BinAlu::Mul => a.imul_2(d, mem)?,
+            BinAlu::And => a.and(d, mem)?,
+            BinAlu::Or => a.or(d, mem)?,
+            BinAlu::Xor => a.xor(d, mem)?,
+        }
+    }
+    Ok(())
+}
+
+fn emit_vbin_mem(
+    a: &mut CodeAssembler,
+    op: VBinOp,
+    bits: u32,
+    d: PReg,
+    l: PReg,
+    base: AsmRegister64,
+    offset: i32,
+) -> Result<()> {
+    let evex = is_evex(d) || is_evex(l);
+    match bits {
+        512 => {
+            let mem = zmmword_ptr(base + offset);
+            match op {
+                VBinOp::Add32 => a.vpaddd(zmm(d), zmm(l), mem)?,
+                VBinOp::Sub32 => a.vpsubd(zmm(d), zmm(l), mem)?,
+                VBinOp::Xor => a.vpxord(zmm(d), zmm(l), mem)?,
+                VBinOp::And => a.vpandd(zmm(d), zmm(l), mem)?,
+                VBinOp::AndNot => a.vpandnd(zmm(d), zmm(l), mem)?,
+                VBinOp::Or => a.vpord(zmm(d), zmm(l), mem)?,
+            }
+        }
+        256 => {
+            let mem = ymmword_ptr(base + offset);
+            match op {
+                VBinOp::Add32 => a.vpaddd(ymm(d), ymm(l), mem)?,
+                VBinOp::Sub32 => a.vpsubd(ymm(d), ymm(l), mem)?,
+                VBinOp::Xor if evex => a.vpxord(ymm(d), ymm(l), mem)?,
+                VBinOp::Xor => a.vpxor(ymm(d), ymm(l), mem)?,
+                VBinOp::And if evex => a.vpandd(ymm(d), ymm(l), mem)?,
+                VBinOp::And => a.vpand(ymm(d), ymm(l), mem)?,
+                VBinOp::AndNot if evex => a.vpandnd(ymm(d), ymm(l), mem)?,
+                VBinOp::AndNot => a.vpandn(ymm(d), ymm(l), mem)?,
+                VBinOp::Or if evex => a.vpord(ymm(d), ymm(l), mem)?,
+                VBinOp::Or => a.vpor(ymm(d), ymm(l), mem)?,
+            }
+        }
+        _ => {
+            let mem = xmmword_ptr(base + offset);
+            match op {
+                VBinOp::Add32 => a.vpaddd(xmm(d), xmm(l), mem)?,
+                VBinOp::Sub32 => a.vpsubd(xmm(d), xmm(l), mem)?,
+                VBinOp::Xor if evex => a.vpxord(xmm(d), xmm(l), mem)?,
+                VBinOp::Xor => a.vpxor(xmm(d), xmm(l), mem)?,
+                VBinOp::And if evex => a.vpandd(xmm(d), xmm(l), mem)?,
+                VBinOp::And => a.vpand(xmm(d), xmm(l), mem)?,
+                VBinOp::AndNot if evex => a.vpandnd(xmm(d), xmm(l), mem)?,
+                VBinOp::AndNot => a.vpandn(xmm(d), xmm(l), mem)?,
+                VBinOp::Or if evex => a.vpord(xmm(d), xmm(l), mem)?,
+                VBinOp::Or => a.vpor(xmm(d), xmm(l), mem)?,
+            }
         }
     }
     Ok(())
