@@ -28,6 +28,7 @@ pub enum CmpCond {
 #[derive(Clone, Debug)]
 pub enum Op {
     Arg { reg_idx: usize },
+    StackArg { offset: i32, kind: IntKind },
     Const(u64),
     Copy(VReg),
     Norm { src: VReg, kind: IntKind },
@@ -225,7 +226,7 @@ impl Op {
     fn remap(&mut self, map: &[VReg]) {
         let r = |v: &mut VReg| *v = map[v.0 as usize];
         match self {
-            Op::Arg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
+            Op::Arg { .. } | Op::StackArg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
             Op::Copy(v)
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
@@ -279,7 +280,7 @@ impl Op {
 
     pub(crate) fn visit_uses(&self, mut f: impl FnMut(VReg)) {
         match *self {
-            Op::Arg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
+            Op::Arg { .. } | Op::StackArg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
             Op::Copy(v)
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
@@ -433,7 +434,7 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
 
 fn op_latency(op: &Op) -> u32 {
     match op {
-        Op::Arg { .. } | Op::VArg { .. } | Op::Const(_) | Op::VConst(_) | Op::Copy(_) => 0,
+        Op::Arg { .. } | Op::StackArg { .. } | Op::VArg { .. } | Op::Const(_) | Op::VConst(_) | Op::Copy(_) => 0,
         Op::Mul(_, _) | Op::MulWide64(_, _) => 3,
         Op::Load { .. } | Op::VLoad { .. } => 4,
         _ => 1,

@@ -309,6 +309,7 @@ enum ShiftKind {
 
 enum MOp {
     Arg,
+    StackArg { offset: i32, kind: IntKind },
     MovImm(u64),
     Copy,
     Norm(IntKind),
@@ -423,7 +424,11 @@ impl regalloc2::Function for MFunc {
 
     fn spillslot_size(&self, regclass: RegClass) -> usize {
         match regclass {
-            RegClass::Vector => 8,
+            RegClass::Vector => match self.max_vec_bits {
+                512 => 8,
+                256 => 4,
+                _ => 2,
+            },
             _ => 1,
         }
     }
@@ -480,6 +485,10 @@ fn legalize(func: &FuncIr) -> MFunc {
             let (op, operands) = match inst.op {
             Op::Arg { reg_idx } => {
                 (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
+            }
+            Op::StackArg { offset, kind } => {
+                let dst = if kind.is_vec { rvv(inst.dst) } else { d };
+                (MOp::StackArg { offset, kind }, vec![Operand::reg_def(dst)])
             }
             Op::Const(c) => (MOp::MovImm(c), vec![Operand::reg_def(d)]),
             Op::Copy(s) => {
@@ -916,6 +925,22 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
             let allocs = out.inst_allocs(rinst);
             match mfunc.insts[i].op {
             MOp::Arg => {}
+            MOp::StackArg { offset, kind } => {
+                let d = allocs[0].as_reg().unwrap();
+                let (base, disp) = if has_frame { (rbp, 16 + offset) } else { (rsp, 8 + offset) };
+                if kind.is_vec {
+                    let evex = is_evex(d);
+                    match kind.bits {
+                        512 => a.vmovdqu32(zmm(d), zmmword_ptr(base + disp))?,
+                        256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(base + disp))?,
+                        256 => a.vmovdqu(ymm(d), ymmword_ptr(base + disp))?,
+                        _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(base + disp))?,
+                        _ => a.vmovdqu(xmm(d), xmmword_ptr(base + disp))?,
+                    }
+                } else {
+                    emit_load(&mut a, d, base, disp, kind)?;
+                }
+            }
             MOp::MovImm(imm) => {
                 let dst = reg64(allocs[0].as_reg().unwrap());
                 a.mov(dst, imm)?;

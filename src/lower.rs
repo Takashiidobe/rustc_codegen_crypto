@@ -257,6 +257,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
 
         let mut reg_idx = 0;
         let mut vec_reg_idx = 0;
+        let mut stack_off: i32 = 0;
         for (i, arg) in fn_abi.args.iter().enumerate() {
             let local = Local::from_usize(i + 1);
             match arg.mode {
@@ -264,28 +265,44 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 PassMode::Direct(_) => {
                     let kind = self.local_kind(local, fn_span)?;
                     if kind.is_vec {
-                        if vec_reg_idx >= MAX_VEC_ARGS {
-                            return Err(CodegenError::StackArgsUnsupported { span: fn_span });
-                        }
-                        let v = self.push(kind, Op::VArg { reg_idx: vec_reg_idx });
+                        let v = if vec_reg_idx < MAX_VEC_ARGS {
+                            let v = self.push(kind, Op::VArg { reg_idx: vec_reg_idx });
+                            vec_reg_idx += 1;
+                            v
+                        } else {
+                            let align = (kind.bits / 8) as i32;
+                            stack_off = (stack_off + align - 1) & !(align - 1);
+                            let v = self.push(kind, Op::StackArg { offset: stack_off, kind });
+                            stack_off += align;
+                            v
+                        };
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(v));
-                        vec_reg_idx += 1;
                     } else if kind.bits == 128 {
-                        if reg_idx + 1 >= MAX_REG_ARGS {
-                            return Err(CodegenError::StackArgsUnsupported { span: fn_span });
-                        }
-                        let lo = self.push(RAW_U64, Op::Arg { reg_idx });
-                        let hi = self.push(RAW_U64, Op::Arg { reg_idx: reg_idx + 1 });
+                        let (lo, hi) = if reg_idx + 1 < MAX_REG_ARGS {
+                            let lo = self.push(RAW_U64, Op::Arg { reg_idx });
+                            let hi = self.push(RAW_U64, Op::Arg { reg_idx: reg_idx + 1 });
+                            reg_idx += 2;
+                            (lo, hi)
+                        } else {
+                            stack_off = (stack_off + 15) & !15;
+                            let lo = self.push(RAW_U64, Op::StackArg { offset: stack_off, kind: RAW_U64 });
+                            let hi = self.push(RAW_U64, Op::StackArg { offset: stack_off + 8, kind: RAW_U64 });
+                            stack_off += 16;
+                            (lo, hi)
+                        };
                         self.locals[local.as_usize()] = Some(LocalVal::Pair(lo, hi));
-                        reg_idx += 2;
                     } else {
-                        if reg_idx >= MAX_REG_ARGS {
-                            return Err(CodegenError::StackArgsUnsupported { span: fn_span });
-                        }
-                        let raw = self.push(RAW_U64, Op::Arg { reg_idx });
+                        let raw = if reg_idx < MAX_REG_ARGS {
+                            let v = self.push(RAW_U64, Op::Arg { reg_idx });
+                            reg_idx += 1;
+                            v
+                        } else {
+                            let v = self.push(RAW_U64, Op::StackArg { offset: stack_off, kind: RAW_U64 });
+                            stack_off += 8;
+                            v
+                        };
                         let norm = self.push(kind, Op::Norm { src: raw, kind });
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(norm));
-                        reg_idx += 1;
                     }
                 }
                 _ => return Err(CodegenError::NonScalarArg { span: fn_span }),

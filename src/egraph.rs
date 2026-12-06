@@ -92,6 +92,7 @@ define_language! {
         Ext(ExtVReg),
         // 128-bit SIMD
         "varg" = VArg(Id),
+        "stack_arg" = StackArg(Id),
         "vconst" = VConst(Id),
         "vadd32" = VAdd32([Id; 2]),
         "vsub32" = VSub32([Id; 2]),
@@ -788,9 +789,10 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let mut egraph = EGraph::<CryptoLang, ConstFold>::default();
     let mut vreg_to_id = vec![Id::from(0); func.next_vreg as usize];
     let mut vconsts: Vec<[u64; 2]> = Vec::new();
+    let mut stack_args: Vec<(i32, IntKind)> = Vec::new();
     let mut mem_id = egraph.add(CryptoLang::Mem0);
 
-    add_insts_to_egraph(&bb.insts, &mut egraph, &mut vreg_to_id, &mut vconsts, &mut mem_id)?;
+    add_insts_to_egraph(&bb.insts, &mut egraph, &mut vreg_to_id, &mut vconsts, &mut stack_args, &mut mem_id)?;
 
     let root = match (ret, has_mem) {
         (Some(ret), false) => vreg_to_id[ret.0 as usize],
@@ -810,7 +812,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let extractor = Extractor::new(&runner.egraph, CryptoCost);
     let (_, best) = extractor.find_best(root);
 
-    *func = rebuild_ir(&best, ret.is_some(), &vconsts)?;
+    *func = rebuild_ir(&best, ret.is_some(), &vconsts, &stack_args)?;
     ir::optimize(func)
 }
 
@@ -850,9 +852,10 @@ fn optimize_block_with_egg(
         }
     }
     let mut vconsts: Vec<[u64; 2]> = Vec::new();
+    let mut stack_args: Vec<(i32, IntKind)> = Vec::new();
     let mut mem_id = egraph.add(CryptoLang::Mem0);
 
-    add_insts_to_egraph(&bb.insts, &mut egraph, &mut vreg_to_id, &mut vconsts, &mut mem_id)?;
+    add_insts_to_egraph(&bb.insts, &mut egraph, &mut vreg_to_id, &mut vconsts, &mut stack_args, &mut mem_id)?;
 
     let mut out_ids = Vec::with_capacity(live_outs.len() + usize::from(has_mem));
     if has_mem {
@@ -883,7 +886,7 @@ fn optimize_block_with_egg(
         blocks: vec![BasicBlock { params: vec![], insts: vec![], term: bb.term.clone() }],
         next_vreg: *next_vreg,
     };
-    let new_outs = rebuild_into(&best, &mut new_ir, &vconsts, out_ids.len())?;
+    let new_outs = rebuild_into(&best, &mut new_ir, &vconsts, &stack_args, out_ids.len())?;
     *next_vreg = new_ir.next_vreg;
     bb.insts = std::mem::take(&mut new_ir.blocks[0].insts);
 
@@ -903,11 +906,18 @@ fn add_insts_to_egraph(
     egraph: &mut EGraph<CryptoLang, ConstFold>,
     vreg_to_id: &mut [Id],
     vconsts: &mut Vec<[u64; 2]>,
+    stack_args: &mut Vec<(i32, IntKind)>,
     mem_id: &mut Id,
 ) -> Result<()> {
     for inst in insts {
         let id = match inst.op {
             Op::Arg { reg_idx } => egraph.add(CryptoLang::Arg(reg_idx)),
+            Op::StackArg { offset, kind } => {
+                let idx = stack_args.len() as u64;
+                stack_args.push((offset, kind));
+                let idx_id = egraph.add(CryptoLang::Num(idx));
+                egraph.add(CryptoLang::StackArg(idx_id))
+            }
             Op::Const(c) => egraph.add(CryptoLang::Num(c)),
             Op::Copy(s) => vreg_to_id[s.0 as usize],
             Op::Norm { src, kind } => {
@@ -1200,9 +1210,14 @@ fn add_insts_to_egraph(
     Ok(())
 }
 
-fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -> Result<FuncIr> {
+fn rebuild_ir(
+    expr: &RecExpr<CryptoLang>,
+    has_ret: bool,
+    vconsts: &[[u64; 2]],
+    stack_args: &[(i32, IntKind)],
+) -> Result<FuncIr> {
     let mut out = FuncIr::new();
-    let outs = rebuild_into(expr, &mut out, vconsts, usize::from(has_ret))?;
+    let outs = rebuild_into(expr, &mut out, vconsts, stack_args, usize::from(has_ret))?;
     let ret = if has_ret { outs.last().copied().flatten() } else { None };
     out.blocks[0].term = Terminator::Return { ret, ret2: None };
     Ok(out)
@@ -1212,6 +1227,7 @@ fn rebuild_into(
     expr: &RecExpr<CryptoLang>,
     out: &mut FuncIr,
     vconsts: &[[u64; 2]],
+    stack_args: &[(i32, IntKind)],
     out_count: usize,
 ) -> Result<Vec<Option<VReg>>> {
     let mut node_to_vreg: Vec<Option<VReg>> = Vec::with_capacity(expr.as_ref().len());
@@ -1280,6 +1296,13 @@ fn rebuild_into(
                 consts.push(None);
                 continue;
             }
+            CryptoLang::StackArg(id) => {
+                let (offset, kind) = stack_args[consts[usize::from(id)].unwrap() as usize];
+                let v = out.push(kind, Op::StackArg { offset, kind });
+                node_to_vreg.push(Some(v));
+                consts.push(None);
+                continue;
+            }
             CryptoLang::VArg(id) => {
                 let reg_idx = consts[usize::from(id)].unwrap() as usize;
                 node_to_vreg.push(Some(varg_vregs[&(reg_idx, 128)]));
@@ -1333,6 +1356,7 @@ fn rebuild_into(
             | CryptoLang::V512Arg(_)
             | CryptoLang::Mem0
             | CryptoLang::Ext(_)
+            | CryptoLang::StackArg(_)
             | CryptoLang::Seq(_) => unreachable!(),
             CryptoLang::VConst(id) => Op::VConst(vconsts[consts[usize::from(id)].unwrap() as usize]),
             CryptoLang::VAdd32([a, b])
