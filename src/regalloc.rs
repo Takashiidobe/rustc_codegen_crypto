@@ -1401,16 +1401,20 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                         a.vpxor(xmm(dst), xmm(dst), xmm(dst))?;
                     }
                 } else {
+                    let repeated = u64::from(val[0] as u32) * 0x1_0000_0001;
+                    let broadcast = bits == 512 && val == [repeated; 2];
                     match bits {
+                        512 if broadcast => a.vpbroadcastd(zmm(dst), dword_ptr(Register::RIP))?,
                         512 => a.vmovdqa32(zmm(dst), zmmword_ptr(Register::RIP))?,
                         256 if is_evex(dst) => a.vmovdqa32(ymm(dst), ymmword_ptr(Register::RIP))?,
                         256 => a.vmovdqa(ymm(dst), ymmword_ptr(Register::RIP))?,
                         _ if is_evex(dst) => a.vmovdqa32(xmm(dst), xmmword_ptr(Register::RIP))?,
                         _ => a.vmovdqa(xmm(dst), xmmword_ptr(Register::RIP))?,
                     }
+                    let pool_bits = if broadcast { 32 } else { bits };
                     pending_constants.push((
                         a.instructions().len() - 1,
-                        VectorConstant { bits, lanes: val },
+                        VectorConstant { bits: pool_bits, lanes: val },
                     ));
                 }
             }

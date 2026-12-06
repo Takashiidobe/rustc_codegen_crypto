@@ -47,8 +47,8 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
         let section = obj.section_id(StandardSection::ReadOnlyData);
         for constant in &pool {
             let size = (constant.bits / 8) as usize;
-            let bytes = constant.lanes.map(u64::to_le_bytes).concat().repeat(size / 16);
-            constant_offsets.push(obj.append_section_data(section, &bytes, size as u64));
+            let bytes = constant.lanes.map(u64::to_le_bytes).concat().repeat(size.div_ceil(16));
+            constant_offsets.push(obj.append_section_data(section, &bytes[..size], size as u64));
         }
         data = Some(obj.section_symbol(section));
     }
@@ -129,9 +129,13 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
         out.push_str("\t.section\t.rodata\n");
         for (idx, constant) in pool.iter().enumerate() {
             writeln!(out, "\t.balign\t{}\n.Lcrypto_const{idx}:", constant.bits / 8)?;
-            for _ in 0..constant.bits / 128 {
-                let [lo, hi] = constant.lanes;
-                writeln!(out, "\t.quad\t0x{lo:016x}, 0x{hi:016x}")?;
+            let [lo, hi] = constant.lanes;
+            if constant.bits == 32 {
+                writeln!(out, "\t.long\t0x{:08x}", lo as u32)?;
+            } else {
+                for _ in 0..constant.bits / 128 {
+                    writeln!(out, "\t.quad\t0x{lo:016x}, 0x{hi:016x}")?;
+                }
             }
         }
     }

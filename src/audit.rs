@@ -50,6 +50,7 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Vmovdqu
             | Mnemonic::Vmovdqu32
             | Mnemonic::Vmovdqu64
+            | Mnemonic::Vpbroadcastd
             | Mnemonic::Vpaddd
             | Mnemonic::Vpsubd
             | Mnemonic::Vpxor

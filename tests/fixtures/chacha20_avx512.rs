@@ -105,6 +105,11 @@ pub unsafe fn chacha20_double_round_x16(s: &mut [__m512i; 16]) {
     }
 }
 
+#[target_feature(enable = "avx512f")]
+pub fn add_chacha_constant(s: &mut __m512i) {
+    *s = _mm512_add_epi32(*s, _mm512_set1_epi32(0x6170_7865));
+}
+
 #[cfg(ct_driver)]
 fn main() {
     unsafe {
@@ -127,6 +132,7 @@ fn main() {
             core::array::from_fn(|lane| (w as u32).wrapping_mul(0x9e37_79b9) ^ (lane as u32))
         }));
         fixture::chacha20_double_round_x16(&mut full);
+        fixture::add_chacha_constant(&mut full[0]);
         let full_out: [[u32; 16]; 16] = std::mem::transmute(full);
         for w in [0, 5, 10, 15] {
             println!("{:#x} {:#x}", full_out[w][0], full_out[w][15]);
@@ -153,6 +159,60 @@ fn main() {
 // CT: ret
 
 // FILECHECK-BEGIN MIR
+// MIR-LABEL: fn add_chacha_constant(_1: &mut std::arch::x86_64::__m512i) -> () {
+// MIR-NEXT:      debug s => _1;
+// MIR-NEXT:      let mut _0: ();
+// MIR-NEXT:      let mut _2: std::arch::x86_64::__m512i;
+// MIR-NEXT:      let mut _3: std::arch::x86_64::__m512i;
+// MIR-NEXT:      let mut _4: std::arch::x86_64::__m512i;
+// MIR-NEXT:      scope 1 (inlined std::arch::x86_64::_mm512_set1_epi32) {
+// MIR-NEXT:          let mut _5: core::core_arch::simd::Simd<i32, 16>;
+// MIR-NEXT:      }
+// MIR-NEXT:      scope 2 (inlined std::arch::x86_64::_mm512_add_epi32) {
+// MIR-NEXT:          let mut _6: core::core_arch::simd::Simd<i32, 16>;
+// MIR-NEXT:          let mut _7: core::core_arch::simd::Simd<i32, 16>;
+// MIR-NEXT:          let mut _8: core::core_arch::simd::Simd<i32, 16>;
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb0: {
+// MIR-NEXT:          StorageLive(_2);
+// MIR-NEXT:          StorageLive(_3);
+// MIR-NEXT:          _3 = copy (*_1);
+// MIR-NEXT:          StorageLive(_4);
+// MIR-NEXT:          StorageLive(_5);
+// MIR-NEXT:          _5 = core::core_arch::simd::Simd::<i32, 16>::splat(const 1634760805_i32) -> [return: bb1, unwind continue];
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb1: {
+// MIR-NEXT:          _4 = move _5 as std::arch::x86_64::__m512i (Transmute);
+// MIR-NEXT:          StorageDead(_5);
+// MIR-NEXT:          StorageLive(_6);
+// MIR-NEXT:          StorageLive(_7);
+// MIR-NEXT:          _7 = std::arch::x86_64::__m512i::as_i32x16(move _3) -> [return: bb2, unwind continue];
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb2: {
+// MIR-NEXT:          StorageLive(_8);
+// MIR-NEXT:          _8 = std::arch::x86_64::__m512i::as_i32x16(move _4) -> [return: bb3, unwind continue];
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb3: {
+// MIR-NEXT:          _6 = std::intrinsics::simd::simd_add::<core::core_arch::simd::Simd<i32, 16>>(move _7, move _8) -> [return: bb4, unwind unreachable];
+// MIR-NEXT:      }
+// MIR-EMPTY:
+// MIR-NEXT:      bb4: {
+// MIR-NEXT:          StorageDead(_8);
+// MIR-NEXT:          StorageDead(_7);
+// MIR-NEXT:          _2 = move _6 as std::arch::x86_64::__m512i (Transmute);
+// MIR-NEXT:          StorageDead(_6);
+// MIR-NEXT:          StorageDead(_4);
+// MIR-NEXT:          StorageDead(_3);
+// MIR-NEXT:          (*_1) = move _2;
+// MIR-NEXT:          StorageDead(_2);
+// MIR-NEXT:          _0 = const ();
+// MIR-NEXT:          return;
+// MIR-NEXT:      }
+// MIR-NEXT:  }
 // MIR-LABEL: fn chacha20_double_round_x16(_1: &mut [std::arch::x86_64::__m512i; 16]) -> () {
 // MIR-NEXT:      debug s => _1;
 // MIR-NEXT:      let mut _0: ();
@@ -6872,6 +6932,12 @@ fn main() {
 // FILECHECK-END MIR
 
 // FILECHECK-BEGIN ASM
+// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture19add_chacha_constant:
+// ASM-NEXT:      vpbroadcastd zmm0, dword ptr [rip + .Lcrypto_const0]
+// ASM-NEXT:      vpaddd zmm0, zmm0, zmmword ptr [rdi]
+// ASM-NEXT:      vmovdqu32 zmmword ptr [rdi], zmm0
+// ASM-NEXT:      vzeroupper
+// ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
 // ASM-NEXT:      vmovdqu32 zmm2, zmmword ptr [rdi+0x100]
 // ASM-NEXT:      vmovdqu32 zmm1, zmmword ptr [rdi+0x140]
@@ -7017,6 +7083,12 @@ fn main() {
 // FILECHECK-END ASM
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
+// RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture19add_chacha_constant:
+// RUSTC-ASM-NEXT:      vmovdqa64 zmm0, zmmword ptr [rdi]
+// RUSTC-ASM-NEXT:      vpaddd zmm0, zmm0, dword ptr [rip + .LCPI0_0]{1to16}
+// RUSTC-ASM-NEXT:      vmovdqa64 zmmword ptr [rdi], zmm0
+// RUSTC-ASM-NEXT:      vzeroupper
+// RUSTC-ASM-NEXT:      ret
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
 // RUSTC-ASM-NEXT:      vmovdqa64 zmm0, zmmword ptr [rdi + 256]
 // RUSTC-ASM-NEXT:      vmovdqa64 zmm2, zmmword ptr [rdi + 320]
@@ -7163,6 +7235,15 @@ fn main() {
 // FILECHECK-END RUSTC-ASM
 
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
+// MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture19add_chacha_constant:
+// MCA-NEXT:      Iterations: 100
+// MCA-NEXT:      Instructions: 400
+// MCA-NEXT:      Total Cycles: 210
+// MCA-NEXT:      Total uOps: 1000
+// MCA-NEXT:      Dispatch Width: 6
+// MCA-NEXT:      uOps Per Cycle: 4.76
+// MCA-NEXT:      IPC: 1.90
+// MCA-NEXT:      Block RThroughput: 1.7
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 11700
@@ -7184,6 +7265,15 @@ fn main() {
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
+// RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture19add_chacha_constant:
+// RUSTC-MCA-NEXT:      Iterations: 100
+// RUSTC-MCA-NEXT:      Instructions: 400
+// RUSTC-MCA-NEXT:      Total Cycles: 210
+// RUSTC-MCA-NEXT:      Total uOps: 1000
+// RUSTC-MCA-NEXT:      Dispatch Width: 6
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 4.76
+// RUSTC-MCA-NEXT:      IPC: 1.90
+// RUSTC-MCA-NEXT:      Block RThroughput: 1.7
 // RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
 // RUSTC-MCA-NEXT:      Iterations: 100
 // RUSTC-MCA-NEXT:      Instructions: 11700

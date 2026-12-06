@@ -838,7 +838,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
 
     let mut egraph = EGraph::<CryptoLang, ConstFold>::default();
     let mut vreg_to_id = vec![Id::from(0); func.next_vreg as usize];
-    let mut vconsts: Vec<[u64; 2]> = Vec::new();
+    let mut vconsts = Vec::new();
     let mut stack_args: Vec<(i32, IntKind)> = Vec::new();
     let mut mem_id = egraph.add(CryptoLang::Mem0);
 
@@ -903,7 +903,7 @@ fn optimize_block_with_egg(
             vreg_to_id[v] = egraph.add(CryptoLang::Ext(ExtVReg(v as u32)));
         }
     }
-    let mut vconsts: Vec<[u64; 2]> = Vec::new();
+    let mut vconsts = Vec::new();
     let mut stack_args: Vec<(i32, IntKind)> = Vec::new();
     let mut mem_id = egraph.add(CryptoLang::Mem0);
 
@@ -958,7 +958,7 @@ fn add_insts_to_egraph(
     insts: &[crate::ir::Inst],
     egraph: &mut EGraph<CryptoLang, ConstFold>,
     vreg_to_id: &mut [Id],
-    vconsts: &mut Vec<[u64; 2]>,
+    vconsts: &mut Vec<(IntKind, [u64; 2])>,
     stack_args: &mut Vec<(i32, IntKind)>,
     mem_id: &mut Id,
 ) -> Result<()> {
@@ -1043,7 +1043,7 @@ fn add_insts_to_egraph(
             }
             Op::VConst(val) => {
                 let idx = vconsts.len();
-                vconsts.push(val);
+                vconsts.push((inst.kind, val));
                 let idx_id = egraph.add(CryptoLang::Num(idx as u64));
                 egraph.add(CryptoLang::VConst(idx_id))
             }
@@ -1267,7 +1267,7 @@ fn add_insts_to_egraph(
 fn rebuild_ir(
     expr: &RecExpr<CryptoLang>,
     has_ret: bool,
-    vconsts: &[[u64; 2]],
+    vconsts: &[(IntKind, [u64; 2])],
     stack_args: &[(i32, IntKind)],
 ) -> Result<FuncIr> {
     let mut out = FuncIr::new();
@@ -1280,7 +1280,7 @@ fn rebuild_ir(
 fn rebuild_into(
     expr: &RecExpr<CryptoLang>,
     out: &mut FuncIr,
-    vconsts: &[[u64; 2]],
+    vconsts: &[(IntKind, [u64; 2])],
     stack_args: &[(i32, IntKind)],
     out_count: usize,
 ) -> Result<Vec<Option<VReg>>> {
@@ -1412,7 +1412,11 @@ fn rebuild_into(
             | CryptoLang::Ext(_)
             | CryptoLang::StackArg(_)
             | CryptoLang::Seq(_) => unreachable!(),
-            CryptoLang::VConst(id) => Op::VConst(vconsts[consts[usize::from(id)].unwrap() as usize]),
+            CryptoLang::VConst(id) => {
+                let (const_kind, val) = vconsts[consts[usize::from(id)].unwrap() as usize];
+                kind = const_kind;
+                Op::VConst(val)
+            }
             CryptoLang::VRolMask128(RolMask128(k)) | CryptoLang::VRolMask256(RolMask256(k)) => {
                 Op::VConst(rol_mask_128(k))
             }

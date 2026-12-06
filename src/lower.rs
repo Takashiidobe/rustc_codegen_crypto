@@ -1182,7 +1182,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     Op::VShr32 { lhs: a, imm }
                 }
             }
-            "splat" if args.len() == 1 => {
+            "splat" | "_mm_set1_epi32" | "_mm256_set1_epi32" | "_mm512_set1_epi32"
+                if args.len() == 1 =>
+            {
                 let val = self.load_scalar(&args[0].node, span)?;
                 let c = self
                     .const_u64_of_vreg(val)
