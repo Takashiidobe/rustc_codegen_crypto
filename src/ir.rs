@@ -25,10 +25,19 @@ pub enum CmpCond {
     Ge,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct CallArg {
+    pub val: VReg,
+    pub kind: IntKind,
+    pub reg_idx: Option<usize>,
+    pub stack_off: Option<i32>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Op {
     Arg { reg_idx: usize },
     StackArg { offset: i32, kind: IntKind },
+    Call { sym_idx: usize, args: Vec<CallArg>, has_ret: bool, has_ret2: bool },
     Const(u64),
     Copy(VReg),
     Norm { src: VReg, kind: IntKind },
@@ -165,6 +174,7 @@ pub struct Inst {
 pub struct FuncIr {
     pub blocks: Vec<BasicBlock>,
     pub next_vreg: u32,
+    pub call_syms: Vec<String>,
 }
 
 impl FuncIr {
@@ -176,6 +186,17 @@ impl FuncIr {
                 term: Terminator::Return { ret: None, ret2: None },
             }],
             next_vreg: 0,
+            call_syms: Vec::new(),
+        }
+    }
+
+    pub fn intern_call_sym(&mut self, sym: String) -> usize {
+        if let Some(pos) = self.call_syms.iter().position(|s| s == &sym) {
+            pos
+        } else {
+            let idx = self.call_syms.len();
+            self.call_syms.push(sym);
+            idx
         }
     }
 
@@ -254,6 +275,11 @@ impl Op {
                 r(b);
                 r(c);
             }
+            Op::Call { args, .. } => {
+                for a in args {
+                    r(&mut a.val);
+                }
+            }
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
@@ -279,7 +305,7 @@ impl Op {
     }
 
     pub(crate) fn visit_uses(&self, mut f: impl FnMut(VReg)) {
-        match *self {
+        match self {
             Op::Arg { .. } | Op::StackArg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
             Op::Copy(v)
             | Op::Norm { src: v, .. }
@@ -290,23 +316,28 @@ impl Op {
             | Op::VShl32 { lhs: v, .. }
             | Op::VShr32 { lhs: v, .. }
             | Op::VRol32 { lhs: v, .. }
-            | Op::VLoad { base: v, .. } => f(v),
+            | Op::VLoad { base: v, .. } => f(*v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
             | Op::VStore { base: a, val: b, .. } => {
-                f(a);
-                f(b);
+                f(*a);
+                f(*b);
             }
             Op::Add128 { lo1, hi1, lo2, hi2 } | Op::Sub128 { lo1, hi1, lo2, hi2 } => {
-                f(lo1);
-                f(hi1);
-                f(lo2);
-                f(hi2);
+                f(*lo1);
+                f(*hi1);
+                f(*lo2);
+                f(*hi2);
             }
             Op::VTernlog32 { a, b, c, .. } => {
-                f(a);
-                f(b);
-                f(c);
+                f(*a);
+                f(*b);
+                f(*c);
+            }
+            Op::Call { args, .. } => {
+                for a in args {
+                    f(a.val);
+                }
             }
             Op::Add(a, b)
             | Op::Sub(a, b)
@@ -326,8 +357,8 @@ impl Op {
             | Op::VAndNot(a, b)
             | Op::VOr(a, b)
             | Op::VPshufb { lhs: a, mask: b } => {
-                f(a);
-                f(b);
+                f(*a);
+                f(*b);
             }
         }
     }
@@ -396,7 +427,7 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
                 let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
                 if used[inst.dst.0 as usize]
                     || dst2_used
-                    || matches!(inst.op, Op::Store { .. } | Op::VStore { .. })
+                    || matches!(inst.op, Op::Store { .. } | Op::VStore { .. } | Op::Call { .. })
                 {
                     inst.op.visit_uses(|v| {
                         if !used[v.0 as usize] {
@@ -418,7 +449,7 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
             let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
             keep[i] = used[inst.dst.0 as usize]
                 || dst2_used
-                || matches!(inst.op, Op::Store { .. } | Op::VStore { .. });
+                || matches!(inst.op, Op::Store { .. } | Op::VStore { .. } | Op::Call { .. });
         }
         let mut idx = 0;
         bb.insts.retain(|_| {

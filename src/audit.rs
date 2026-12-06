@@ -76,11 +76,17 @@ fn format_inst(inst: &Instruction) -> String {
 
 /// Verifies that every emitted instruction is in the constant-time allowlist
 /// and that any memory operands are fixed-offset stack/spill accesses on `rbp`/`rsp`.
-pub fn verify_ct(symbol: &str, insts: &[Instruction], allow_branches: bool) -> Result<()> {
-    for inst in insts {
+pub fn verify_ct(
+    symbol: &str,
+    insts: &[Instruction],
+    allow_branches: bool,
+    allowed_call_indices: &[usize],
+) -> Result<()> {
+    for (idx, inst) in insts.iter().enumerate() {
         let m = inst.mnemonic();
         let branch_ok = allow_branches && matches!(m, Mnemonic::Jmp | Mnemonic::Jne);
-        if !is_ct_mnemonic(m) && !branch_ok {
+        let call_ok = m == Mnemonic::Call && allowed_call_indices.contains(&idx);
+        if !is_ct_mnemonic(m) && !branch_ok && !call_ok {
             return Err(CodegenError::NonConstantTimeInstruction {
                 symbol: symbol.to_string(),
                 inst: format_inst(inst),

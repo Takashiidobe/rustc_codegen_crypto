@@ -43,10 +43,6 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::lower::fn_abi))]
     FnAbi { span: Span },
 
-    #[error("stack-passed arguments are not supported")]
-    #[diagnostic(code(crypto::lower::stack_args_unsupported))]
-    StackArgsUnsupported { span: Span },
-
     #[error("only scalar arguments are supported")]
     #[diagnostic(code(crypto::lower::non_scalar_arg))]
     NonScalarArg { span: Span },
@@ -148,7 +144,6 @@ impl CodegenError {
             | Self::UnsupportedType { span, .. }
             | Self::UnsupportedPlaceProjection { span }
             | Self::FnAbi { span }
-            | Self::StackArgsUnsupported { span }
             | Self::NonScalarArg { span }
             | Self::NonScalarReturn { span }
             | Self::UnsupportedStatement { span }

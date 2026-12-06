@@ -774,7 +774,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
         Terminator::Return { ret, ret2 } => (ret, ret2),
         _ => return Ok(()),
     };
-    if ret2.is_some() || bb.insts.iter().any(|i| i.dst2.is_some()) {
+    if ret2.is_some() || bb.insts.iter().any(|i| i.dst2.is_some() || matches!(i.op, Op::Call { .. })) {
         return Ok(());
     }
     let has_mem = bb
@@ -821,7 +821,9 @@ fn optimize_block_with_egg(
     next_vreg: &mut u32,
     _ext_kinds: &[Option<IntKind>],
 ) -> Result<()> {
-    if bb.insts.is_empty() || bb.insts.iter().any(|i| i.dst2.is_some()) {
+    if bb.insts.is_empty()
+        || bb.insts.iter().any(|i| i.dst2.is_some() || matches!(i.op, Op::Call { .. }))
+    {
         return Ok(());
     }
     let mut live_outs = Vec::new();
@@ -885,6 +887,7 @@ fn optimize_block_with_egg(
     let mut new_ir = FuncIr {
         blocks: vec![BasicBlock { params: vec![], insts: vec![], term: bb.term.clone() }],
         next_vreg: *next_vreg,
+        call_syms: Vec::new(),
     };
     let new_outs = rebuild_into(&best, &mut new_ir, &vconsts, &stack_args, out_ids.len())?;
     *next_vreg = new_ir.next_vreg;
@@ -912,6 +915,7 @@ fn add_insts_to_egraph(
     for inst in insts {
         let id = match inst.op {
             Op::Arg { reg_idx } => egraph.add(CryptoLang::Arg(reg_idx)),
+            Op::Call { .. } => unreachable!("blocks with Op::Call skip egg"),
             Op::StackArg { offset, kind } => {
                 let idx = stack_args.len() as u64;
                 stack_args.push((offset, kind));

@@ -1,9 +1,13 @@
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use iced_x86::{Formatter, IntelFormatter, MemorySizeOptions};
-use object::write::{Object, StandardSection, Symbol, SymbolSection};
-use object::{Architecture, BinaryFormat, Endianness, SectionKind, SymbolFlags, SymbolKind, SymbolScope};
+use iced_x86::{Formatter, IntelFormatter, MemorySizeOptions, Mnemonic};
+use object::write::{Object, Relocation, StandardSection, Symbol, SymbolId, SymbolSection};
+use object::{
+    Architecture, BinaryFormat, Endianness, RelocationEncoding, RelocationFlags, RelocationKind,
+    SectionKind, SymbolFlags, SymbolKind, SymbolScope,
+};
 
 use crate::error::{CodegenError, Result};
 use crate::lower::LoweredFn;
@@ -11,9 +15,12 @@ use crate::lower::LoweredFn;
 pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
     let mut obj = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
     let text = obj.section_id(StandardSection::Text);
+    let mut sym_ids: HashMap<&str, SymbolId> = HashMap::new();
+    let mut fn_offsets: Vec<u64> = Vec::with_capacity(funcs.len());
     for f in funcs {
         let offset = obj.append_section_data(text, &f.code, 16);
-        obj.add_symbol(Symbol {
+        fn_offsets.push(offset);
+        let id = obj.add_symbol(Symbol {
             name: f.symbol.as_bytes().to_vec(),
             value: offset,
             size: f.code.len() as u64,
@@ -23,6 +30,25 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
             section: SymbolSection::Section(text),
             flags: SymbolFlags::None,
         });
+        sym_ids.insert(f.symbol.as_str(), id);
+    }
+    for (f, &fn_off) in funcs.iter().zip(&fn_offsets) {
+        for reloc in &f.relocs {
+            let symbol = sym_ids[reloc.target.as_str()];
+            obj.add_relocation(
+                text,
+                Relocation {
+                    offset: fn_off + reloc.offset,
+                    symbol,
+                    addend: -4,
+                    flags: RelocationFlags::Generic {
+                        kind: RelocationKind::PltRelative,
+                        encoding: RelocationEncoding::X86Branch,
+                        size: 32,
+                    },
+                },
+            )?;
+        }
     }
     obj.add_section(Vec::new(), b".note.GNU-stack".to_vec(), SectionKind::Linker);
     let bytes = obj.write()?;
@@ -44,7 +70,13 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
     for f in funcs {
         let sym = &f.symbol;
         writeln!(out, "\t.globl\t{sym}\n\t.type\t{sym},@function\n{sym}:")?;
-        for inst in &f.insts {
+        for (idx, inst) in f.insts.iter().enumerate() {
+            if inst.mnemonic() == Mnemonic::Call
+                && let Some(reloc) = f.relocs.iter().find(|r| r.insn_idx == idx)
+            {
+                writeln!(out, "\tcall\t{}", reloc.target)?;
+                continue;
+            }
             let mut line = String::new();
             formatter.format(inst, &mut line);
             writeln!(out, "\t{line}")?;

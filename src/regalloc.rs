@@ -1,5 +1,5 @@
 use iced_x86::code_asm::*;
-use iced_x86::Instruction;
+use iced_x86::{BlockEncoderOptions, Instruction};
 use regalloc2::{
     Allocation, Block, Edit, Function as _, Inst as RInst, InstRange, MachineEnv, Operand, PReg,
     PRegSet, ProgPoint, RegClass, RegallocOptions, SpillSlot, VReg as RVReg,
@@ -343,9 +343,28 @@ enum MOp {
     VTernlog32 { bits: u32, imm: u8 },
     VLoad { bits: u32, offset: i32 },
     VStore { bits: u32, offset: i32 },
+    Call { call_idx: usize },
     Jump { target: usize },
     CondJump { then_bb: usize, else_bb: usize },
     Ret { max_vec_bits: u32, ret_is_vec: bool },
+}
+
+pub struct CallReloc {
+    pub offset: u64,
+    pub insn_idx: usize,
+    pub target: String,
+}
+
+pub struct EmittedCode {
+    pub code: Vec<u8>,
+    pub insts: Vec<Instruction>,
+    pub relocs: Vec<CallReloc>,
+}
+
+struct CallMeta {
+    target: String,
+    stack_args: Vec<(i32, IntKind)>,
+    first_stack_op: usize,
 }
 
 struct MInst {
@@ -364,6 +383,8 @@ struct MBlock {
 struct MFunc {
     insts: Vec<MInst>,
     blocks: Vec<MBlock>,
+    calls: Vec<CallMeta>,
+    max_call_stack: i32,
     num_vregs: usize,
     max_vec_bits: u32,
 }
@@ -414,8 +435,33 @@ impl regalloc2::Function for MFunc {
         &self.insts[insn.index()].operands
     }
 
-    fn inst_clobbers(&self, _insn: RInst) -> PRegSet {
-        PRegSet::empty()
+    fn inst_clobbers(&self, insn: RInst) -> PRegSet {
+        if !matches!(self.insts[insn.index()].op, MOp::Call { .. }) {
+            return PRegSet::empty();
+        }
+        let mut set = PRegSet::from_iter([RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11]);
+        for r in [
+            XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7, XMM8, XMM9, XMM10, XMM11, XMM12,
+            XMM13, XMM14, XMM15,
+        ] {
+            set.add(r);
+        }
+        if self.max_vec_bits == 512 {
+            for r in [
+                XMM16, XMM17, XMM18, XMM19, XMM20, XMM21, XMM22, XMM23, XMM24, XMM25, XMM26,
+                XMM27, XMM28, XMM29, XMM30, XMM31,
+            ] {
+                set.add(r);
+            }
+        }
+        for op in &self.insts[insn.index()].operands {
+            if op.kind() == regalloc2::OperandKind::Def
+                && let Some(p) = op.as_fixed_nonallocatable()
+            {
+                set.remove(p);
+            }
+        }
+        set
     }
 
     fn num_vregs(&self) -> usize {
@@ -476,19 +522,61 @@ fn legalize(func: &FuncIr) -> MFunc {
     let mut per_block_insts: Vec<Vec<MInst>> = Vec::with_capacity(func.blocks.len());
     let mut blocks: Vec<MBlock> = Vec::with_capacity(func.blocks.len());
     let mut preds: Vec<Vec<Block>> = vec![Vec::new(); func.blocks.len()];
+    let mut calls: Vec<CallMeta> = Vec::new();
+    let mut max_call_stack: i32 = 0;
 
     for (bi, bb) in func.blocks.iter().enumerate() {
         let mut binsts = Vec::with_capacity(bb.insts.len() + 1);
         for inst in &bb.insts {
             let d = rv(inst.dst);
             let bits = inst.kind.bits;
-            let (op, operands) = match inst.op {
+            let (op, operands) = match inst.op.clone() {
             Op::Arg { reg_idx } => {
                 (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
             }
             Op::StackArg { offset, kind } => {
                 let dst = if kind.is_vec { rvv(inst.dst) } else { d };
                 (MOp::StackArg { offset, kind }, vec![Operand::reg_def(dst)])
+            }
+            Op::Call { sym_idx, args, has_ret, has_ret2 } => {
+                let mut ops = Vec::new();
+                if has_ret {
+                    if inst.kind.is_vec {
+                        ops.push(Operand::reg_fixed_def(rvv(inst.dst), XMM0));
+                    } else {
+                        ops.push(Operand::reg_fixed_def(d, RAX));
+                    }
+                }
+                if has_ret2 {
+                    ops.push(Operand::reg_fixed_def(rv(inst.dst2.unwrap()), RDX));
+                }
+                let mut stack_args = Vec::new();
+                for a in &args {
+                    if let Some(reg_idx) = a.reg_idx {
+                        if a.kind.is_vec {
+                            ops.push(Operand::reg_fixed_use(rvv(a.val), VEC_ARG_PREGS[reg_idx]));
+                        } else {
+                            ops.push(Operand::reg_fixed_use(rv(a.val), ARG_PREGS[reg_idx]));
+                        }
+                    }
+                }
+                let first_stack_op = ops.len();
+                for a in &args {
+                    if let Some(stack_off) = a.stack_off {
+                        let size = if a.kind.is_vec { (a.kind.bits / 8) as i32 } else { 8 };
+                        max_call_stack = max_call_stack.max(stack_off + size);
+                        let r = if a.kind.is_vec { rvv(a.val) } else { rv(a.val) };
+                        ops.push(Operand::reg_use(r));
+                        stack_args.push((stack_off, a.kind));
+                    }
+                }
+                let call_idx = calls.len();
+                calls.push(CallMeta {
+                    target: func.call_syms[sym_idx].clone(),
+                    stack_args,
+                    first_stack_op,
+                });
+                (MOp::Call { call_idx }, ops)
             }
             Op::Const(c) => (MOp::MovImm(c), vec![Operand::reg_def(d)]),
             Op::Copy(s) => {
@@ -836,7 +924,7 @@ fn legalize(func: &FuncIr) -> MFunc {
         blocks[bi].preds = std::mem::take(&mut preds[bi]);
     }
 
-    MFunc { insts, blocks, num_vregs: func.next_vreg as usize, max_vec_bits }
+    MFunc { insts, blocks, calls, max_call_stack, num_vregs: func.next_vreg as usize, max_vec_bits }
 }
 
 fn legal_bin(
@@ -866,7 +954,7 @@ fn legal_bin(
     )
 }
 
-pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
+pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
     let mfunc = legalize(func);
     let max_vec_bits = mfunc.max_vec_bits;
     let env = machine_env(max_vec_bits == 512);
@@ -886,11 +974,19 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
         }
     }
 
+    let has_calls = !mfunc.calls.is_empty();
     let spill_bytes = (out.num_spillslots as i32) * 8;
-    let frame = (spill_bytes + 15) & !15;
-    let has_frame = frame > 0 || !used_callee_saved.is_empty();
+    let frame = if has_calls {
+        let cs_bytes = (used_callee_saved.len() as i32) * 8;
+        let total = (spill_bytes + cs_bytes + mfunc.max_call_stack + 15) & !15;
+        (total - cs_bytes).max(0)
+    } else {
+        (spill_bytes + 15) & !15
+    };
+    let has_frame = frame > 0 || !used_callee_saved.is_empty() || has_calls;
 
     let mut a = CodeAssembler::new(64)?;
+    let mut pending_relocs: Vec<(usize, String)> = Vec::new();
     if has_frame {
         a.push(rbp)?;
         a.mov(rbp, rsp)?;
@@ -1229,6 +1325,28 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 }
                 emit_setcc(&mut a, cond, signed, dst)?;
             }
+            MOp::Call { call_idx } => {
+                let meta = &mfunc.calls[call_idx];
+                for (stack_idx, &(stack_off, kind)) in meta.stack_args.iter().enumerate() {
+                    let reg = allocs[meta.first_stack_op + stack_idx].as_reg().unwrap();
+                    if kind.is_vec {
+                        let evex = is_evex(reg);
+                        match kind.bits {
+                            512 => a.vmovdqu32(zmmword_ptr(rsp + stack_off), zmm(reg))?,
+                            256 if evex => a.vmovdqu32(ymmword_ptr(rsp + stack_off), ymm(reg))?,
+                            256 => a.vmovdqu(ymmword_ptr(rsp + stack_off), ymm(reg))?,
+                            _ if evex => a.vmovdqu32(xmmword_ptr(rsp + stack_off), xmm(reg))?,
+                            _ => a.vmovdqu(xmmword_ptr(rsp + stack_off), xmm(reg))?,
+                        }
+                    } else {
+                        emit_store(&mut a, rsp, stack_off, reg, kind)?;
+                    }
+                }
+                let mut stub = a.create_label();
+                a.call(stub)?;
+                a.set_label(&mut stub)?;
+                pending_relocs.push((a.instructions().len() - 1, meta.target.clone()));
+            }
             MOp::Jump { target } => {
                 if target != bi + 1 {
                     a.jmp(labels[target])?;
@@ -1262,8 +1380,13 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
     }
 
     let insts = a.instructions().to_vec();
-    let code = a.assemble(0)?;
-    Ok((code, insts))
+    let res = a.assemble_options(0, BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS)?;
+    let mut relocs = Vec::with_capacity(pending_relocs.len());
+    for (insn_idx, target) in pending_relocs {
+        let off = res.inner.new_instruction_offsets[insn_idx] as u64;
+        relocs.push(CallReloc { offset: off + 1, insn_idx, target });
+    }
+    Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs })
 }
 
 fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
