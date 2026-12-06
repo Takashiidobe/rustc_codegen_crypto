@@ -59,6 +59,13 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::lower::unsupported_statement))]
     UnsupportedStatement { span: Span },
 
+    #[error("secret-dependent branch violates constant-time execution")]
+    #[diagnostic(
+        code(crypto::ct::secret_dependent_branch),
+        help("only branches whose condition depends solely on compile-time constants/loop counters are allowed")
+    )]
+    SecretDependentBranch { span: Span },
+
     #[error("unsupported terminator `{kind}`: control flow is not lowered yet")]
     #[diagnostic(code(crypto::lower::unsupported_terminator))]
     UnsupportedTerminator { span: Span, kind: &'static str },
@@ -145,6 +152,7 @@ impl CodegenError {
             | Self::NonScalarArg { span }
             | Self::NonScalarReturn { span }
             | Self::UnsupportedStatement { span }
+            | Self::SecretDependentBranch { span }
             | Self::UnsupportedTerminator { span, .. }
             | Self::ConstEval { span }
             | Self::RuntimeChecksUnsupported { span }

@@ -61,7 +61,7 @@ def mca_functions(funcs, llvm_mca, mcpu):
     out = []
     for body in funcs:
         insts = [line.strip() for line in body[1:] if line.strip() and line.strip() != "ret"]
-        if not insts:
+        if not insts or any(i.endswith(":") or i.startswith("j") for i in insts):
             continue
         asm = ".intel_syntax noprefix\n" + "\n".join(insts) + "\n"
         cpu = "skylake-avx512" if mcpu == "skylake" and any("zmm" in i for i in insts) else mcpu

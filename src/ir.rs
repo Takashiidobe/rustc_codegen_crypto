@@ -68,6 +68,91 @@ pub enum Op {
     VStore { base: VReg, offset: i32, val: VReg },
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BlockId(pub u32);
+
+#[derive(Clone, Debug)]
+pub enum Terminator {
+    Goto {
+        target: BlockId,
+        args: Vec<VReg>,
+    },
+    Branch {
+        cond: VReg,
+        then_bb: BlockId,
+        then_args: Vec<VReg>,
+        else_bb: BlockId,
+        else_args: Vec<VReg>,
+    },
+    Return {
+        ret: Option<VReg>,
+        ret2: Option<VReg>,
+    },
+}
+
+impl Terminator {
+    pub fn remap(&mut self, map: &[VReg]) {
+        match self {
+            Terminator::Goto { args, .. } => {
+                for v in args {
+                    *v = map[v.0 as usize];
+                }
+            }
+            Terminator::Branch { cond, then_args, else_args, .. } => {
+                *cond = map[cond.0 as usize];
+                for v in then_args {
+                    *v = map[v.0 as usize];
+                }
+                for v in else_args {
+                    *v = map[v.0 as usize];
+                }
+            }
+            Terminator::Return { ret, ret2 } => {
+                if let Some(v) = ret {
+                    *v = map[v.0 as usize];
+                }
+                if let Some(v) = ret2 {
+                    *v = map[v.0 as usize];
+                }
+            }
+        }
+    }
+
+    pub fn visit_uses(&self, mut f: impl FnMut(VReg)) {
+        match self {
+            Terminator::Goto { args, .. } => {
+                for &v in args {
+                    f(v);
+                }
+            }
+            Terminator::Branch { cond, then_args, else_args, .. } => {
+                f(*cond);
+                for &v in then_args {
+                    f(v);
+                }
+                for &v in else_args {
+                    f(v);
+                }
+            }
+            Terminator::Return { ret, ret2 } => {
+                if let Some(v) = *ret {
+                    f(v);
+                }
+                if let Some(v) = *ret2 {
+                    f(v);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BasicBlock {
+    pub params: Vec<(VReg, IntKind)>,
+    pub insts: Vec<Inst>,
+    pub term: Terminator,
+}
+
 #[derive(Clone, Debug)]
 pub struct Inst {
     pub dst: VReg,
@@ -77,15 +162,30 @@ pub struct Inst {
 }
 
 pub struct FuncIr {
-    pub insts: Vec<Inst>,
-    pub ret: Option<VReg>,
-    pub ret2: Option<VReg>,
+    pub blocks: Vec<BasicBlock>,
     pub next_vreg: u32,
 }
 
 impl FuncIr {
     pub fn new() -> Self {
-        Self { insts: Vec::new(), ret: None, ret2: None, next_vreg: 0 }
+        Self {
+            blocks: vec![BasicBlock {
+                params: Vec::new(),
+                insts: Vec::new(),
+                term: Terminator::Return { ret: None, ret2: None },
+            }],
+            next_vreg: 0,
+        }
+    }
+
+    pub fn new_block(&mut self) -> BlockId {
+        let id = BlockId(self.blocks.len() as u32);
+        self.blocks.push(BasicBlock {
+            params: Vec::new(),
+            insts: Vec::new(),
+            term: Terminator::Return { ret: None, ret2: None },
+        });
+        id
     }
 
     pub fn fresh(&mut self) -> VReg {
@@ -95,16 +195,29 @@ impl FuncIr {
     }
 
     pub fn push(&mut self, kind: IntKind, op: Op) -> VReg {
+        self.push_in(BlockId(0), kind, op)
+    }
+
+    #[allow(dead_code)]
+    pub fn push2(&mut self, kind: IntKind, op: Op) -> (VReg, VReg) {
+        self.push2_in(BlockId(0), kind, op)
+    }
+
+    pub fn push_in(&mut self, bb: BlockId, kind: IntKind, op: Op) -> VReg {
         let dst = self.fresh();
-        self.insts.push(Inst { dst, dst2: None, kind, op });
+        self.blocks[bb.0 as usize].insts.push(Inst { dst, dst2: None, kind, op });
         dst
     }
 
-    pub fn push2(&mut self, kind: IntKind, op: Op) -> (VReg, VReg) {
+    pub fn push2_in(&mut self, bb: BlockId, kind: IntKind, op: Op) -> (VReg, VReg) {
         let dst = self.fresh();
         let dst2 = self.fresh();
-        self.insts.push(Inst { dst, dst2: Some(dst2), kind, op });
+        self.blocks[bb.0 as usize].insts.push(Inst { dst, dst2: Some(dst2), kind, op });
         (dst, dst2)
+    }
+
+    pub fn is_single_block(&self) -> bool {
+        self.blocks.len() == 1
     }
 }
 
@@ -164,7 +277,7 @@ impl Op {
         }
     }
 
-    fn visit_uses(&self, mut f: impl FnMut(VReg)) {
+    pub(crate) fn visit_uses(&self, mut f: impl FnMut(VReg)) {
         match *self {
             Op::Arg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
             Op::Copy(v)
@@ -241,56 +354,80 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
     let mut remap: Vec<VReg> = (0..func.next_vreg).map(VReg).collect();
     let mut consts: Vec<Option<u64>> = vec![None; n];
     let mut kinds: Vec<Option<IntKind>> = vec![None; n];
-    let mut defs: Vec<Option<usize>> = vec![None; n];
 
-    for i in 0..func.insts.len() {
-        func.insts[i].op.remap(&remap);
-        let kind = func.insts[i].kind;
-        let dst = func.insts[i].dst;
-        kinds[dst.0 as usize] = Some(kind);
-
-        let simplified = simplify_op(&func.insts[i].op, kind, &consts, &kinds, &defs, &func.insts)?;
-        func.insts[i].op = simplified;
-        defs[dst.0 as usize] = Some(i);
-
-        match func.insts[i].op {
-            Op::Copy(src) => remap[dst.0 as usize] = src,
-            Op::Const(c) => consts[dst.0 as usize] = Some(c),
-            _ => {}
+    for bb in &func.blocks {
+        for &(v, k) in &bb.params {
+            kinds[v.0 as usize] = Some(k);
         }
     }
 
-    if let Some(ret) = &mut func.ret {
-        *ret = remap[ret.0 as usize];
-    }
-    if let Some(ret2) = &mut func.ret2 {
-        *ret2 = remap[ret2.0 as usize];
+    for bb in &mut func.blocks {
+        let mut defs: Vec<Option<usize>> = vec![None; n];
+        for i in 0..bb.insts.len() {
+            bb.insts[i].op.remap(&remap);
+            let kind = bb.insts[i].kind;
+            let dst = bb.insts[i].dst;
+            kinds[dst.0 as usize] = Some(kind);
+
+            let simplified = simplify_op(&bb.insts[i].op, kind, &consts, &kinds, &defs, &bb.insts)?;
+            bb.insts[i].op = simplified;
+            defs[dst.0 as usize] = Some(i);
+
+            match bb.insts[i].op {
+                Op::Copy(src) => remap[dst.0 as usize] = src,
+                Op::Const(c) => consts[dst.0 as usize] = Some(c),
+                _ => {}
+            }
+        }
+        bb.term.remap(&remap);
     }
 
     // Dead code elimination (reverse pass over SSA).
     let mut used = vec![false; n];
-    if let Some(ret) = func.ret {
-        used[ret.0 as usize] = true;
+    for bb in &func.blocks {
+        bb.term.visit_uses(|v| used[v.0 as usize] = true);
     }
-    if let Some(ret2) = func.ret2 {
-        used[ret2.0 as usize] = true;
-    }
-    let mut keep = vec![false; func.insts.len()];
-    for (i, inst) in func.insts.iter().enumerate().rev() {
-        let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
-        if used[inst.dst.0 as usize] || dst2_used || matches!(inst.op, Op::Store { .. } | Op::VStore { .. }) {
-            keep[i] = true;
-            inst.op.visit_uses(|v| used[v.0 as usize] = true);
+    // Iterate until fixed point for loop-carried uses across back-edges.
+    loop {
+        let mut changed = false;
+        for bb in func.blocks.iter().rev() {
+            for inst in bb.insts.iter().rev() {
+                let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
+                if used[inst.dst.0 as usize]
+                    || dst2_used
+                    || matches!(inst.op, Op::Store { .. } | Op::VStore { .. })
+                {
+                    inst.op.visit_uses(|v| {
+                        if !used[v.0 as usize] {
+                            used[v.0 as usize] = true;
+                            changed = true;
+                        }
+                    });
+                }
+            }
+        }
+        if !changed {
+            break;
         }
     }
-    let mut idx = 0;
-    func.insts.retain(|_| {
-        let k = keep[idx];
-        idx += 1;
-        k
-    });
 
-    schedule(func);
+    for bb in &mut func.blocks {
+        let mut keep = vec![false; bb.insts.len()];
+        for (i, inst) in bb.insts.iter().enumerate() {
+            let dst2_used = inst.dst2.is_some_and(|d| used[d.0 as usize]);
+            keep[i] = used[inst.dst.0 as usize]
+                || dst2_used
+                || matches!(inst.op, Op::Store { .. } | Op::VStore { .. });
+        }
+        let mut idx = 0;
+        bb.insts.retain(|_| {
+            let k = keep[idx];
+            idx += 1;
+            k
+        });
+        schedule_block(&mut bb.insts, n);
+    }
+
     Ok(())
 }
 
@@ -303,13 +440,13 @@ fn op_latency(op: &Op) -> u32 {
     }
 }
 
-fn schedule(func: &mut FuncIr) {
-    let m = func.insts.len();
+fn schedule_block(insts: &mut Vec<Inst>, next_vreg: usize) {
+    let m = insts.len();
     if m <= 2 {
         return;
     }
-    let mut def_inst = vec![usize::MAX; func.next_vreg as usize];
-    for (i, inst) in func.insts.iter().enumerate() {
+    let mut def_inst = vec![usize::MAX; next_vreg];
+    for (i, inst) in insts.iter().enumerate() {
         def_inst[inst.dst.0 as usize] = i;
         if let Some(d2) = inst.dst2 {
             def_inst[d2.0 as usize] = i;
@@ -327,7 +464,7 @@ fn schedule(func: &mut FuncIr) {
 
     let mut last_store: Option<usize> = None;
     let mut loads_since_store: Vec<usize> = Vec::new();
-    for (i, inst) in func.insts.iter().enumerate() {
+    for (i, inst) in insts.iter().enumerate() {
         inst.op.visit_uses(|v| {
             let u = def_inst[v.0 as usize];
             if u != usize::MAX {
@@ -358,7 +495,7 @@ fn schedule(func: &mut FuncIr) {
     let mut height = vec![0u32; m];
     for i in (0..m).rev() {
         let max_succ = succs[i].iter().map(|&s| height[s]).max().unwrap_or(0);
-        height[i] = op_latency(&func.insts[i].op) + max_succ;
+        height[i] = op_latency(&insts[i].op) + max_succ;
     }
 
     let mut ready: Vec<usize> = (0..m).filter(|&i| indegree[i] == 0).collect();
@@ -368,7 +505,7 @@ fn schedule(func: &mut FuncIr) {
             .iter()
             .enumerate()
             .max_by_key(|&(_, &idx)| {
-                let is_arg = matches!(func.insts[idx].op, Op::Arg { .. } | Op::VArg { .. });
+                let is_arg = matches!(insts[idx].op, Op::Arg { .. } | Op::VArg { .. });
                 (is_arg, height[idx], std::cmp::Reverse(idx))
             })
             .map(|(pos, _)| pos)
@@ -383,9 +520,9 @@ fn schedule(func: &mut FuncIr) {
         }
     }
 
-    let old = std::mem::take(&mut func.insts);
+    let old = std::mem::take(insts);
     let mut slots: Vec<Option<Inst>> = old.into_iter().map(Some).collect();
-    func.insts = order.into_iter().map(|idx| slots[idx].take().unwrap()).collect();
+    *insts = order.into_iter().map(|idx| slots[idx].take().unwrap()).collect();
 }
 
 fn simplify_op(

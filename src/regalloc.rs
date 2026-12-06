@@ -6,7 +6,7 @@ use regalloc2::{
 };
 
 use crate::error::Result;
-use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, VReg};
+use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, Terminator, VReg};
 
 const RAX: PReg = PReg::new(0, RegClass::Int);
 const RCX: PReg = PReg::new(1, RegClass::Int);
@@ -342,7 +342,9 @@ enum MOp {
     VTernlog32 { bits: u32, imm: u8 },
     VLoad { bits: u32, offset: i32 },
     VStore { bits: u32, offset: i32 },
-    Ret { max_vec_bits: u32 },
+    Jump { target: usize },
+    CondJump { then_bb: usize, else_bb: usize },
+    Ret { max_vec_bits: u32, ret_is_vec: bool },
 }
 
 struct MInst {
@@ -350,9 +352,19 @@ struct MInst {
     operands: Vec<Operand>,
 }
 
+struct MBlock {
+    insns: std::ops::Range<usize>,
+    succs: Vec<Block>,
+    preds: Vec<Block>,
+    params: Vec<RVReg>,
+    succ_args: Vec<Vec<RVReg>>,
+}
+
 struct MFunc {
     insts: Vec<MInst>,
+    blocks: Vec<MBlock>,
     num_vregs: usize,
+    max_vec_bits: u32,
 }
 
 impl regalloc2::Function for MFunc {
@@ -361,39 +373,40 @@ impl regalloc2::Function for MFunc {
     }
 
     fn num_blocks(&self) -> usize {
-        1
+        self.blocks.len()
     }
 
     fn entry_block(&self) -> Block {
         Block::new(0)
     }
 
-    fn block_insns(&self, _block: Block) -> InstRange {
-        InstRange::new(RInst::new(0), RInst::new(self.insts.len()))
+    fn block_insns(&self, block: Block) -> InstRange {
+        let r = &self.blocks[block.index()].insns;
+        InstRange::new(RInst::new(r.start), RInst::new(r.end))
     }
 
-    fn block_succs(&self, _block: Block) -> &[Block] {
-        &[]
+    fn block_succs(&self, block: Block) -> &[Block] {
+        &self.blocks[block.index()].succs
     }
 
-    fn block_preds(&self, _block: Block) -> &[Block] {
-        &[]
+    fn block_preds(&self, block: Block) -> &[Block] {
+        &self.blocks[block.index()].preds
     }
 
-    fn block_params(&self, _block: Block) -> &[RVReg] {
-        &[]
+    fn block_params(&self, block: Block) -> &[RVReg] {
+        &self.blocks[block.index()].params
     }
 
     fn is_ret(&self, insn: RInst) -> bool {
         matches!(self.insts[insn.index()].op, MOp::Ret { .. })
     }
 
-    fn is_branch(&self, _insn: RInst) -> bool {
-        false
+    fn is_branch(&self, insn: RInst) -> bool {
+        matches!(self.insts[insn.index()].op, MOp::Jump { .. } | MOp::CondJump { .. })
     }
 
-    fn branch_blockparams(&self, _block: Block, _insn: RInst, _succ_idx: usize) -> &[RVReg] {
-        &[]
+    fn branch_blockparams(&self, block: Block, _insn: RInst, succ_idx: usize) -> &[RVReg] {
+        &self.blocks[block.index()].succ_args[succ_idx]
     }
 
     fn inst_operands(&self, insn: RInst) -> &[Operand] {
@@ -428,13 +441,21 @@ fn legalize(func: &FuncIr) -> MFunc {
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
     let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
     let mut max_vec_bits: u32 = 0;
-    for inst in &func.insts {
-        if let Op::Const(c) = inst.op {
-            consts[inst.dst.0 as usize] = Some(c);
+    for bb in &func.blocks {
+        for &(v, k) in &bb.params {
+            is_vec[v.0 as usize] = k.is_vec;
+            if k.is_vec {
+                max_vec_bits = max_vec_bits.max(k.bits);
+            }
         }
-        is_vec[inst.dst.0 as usize] = inst.kind.is_vec;
-        if inst.kind.is_vec {
-            max_vec_bits = max_vec_bits.max(inst.kind.bits);
+        for inst in &bb.insts {
+            if let Op::Const(c) = inst.op {
+                consts[inst.dst.0 as usize] = Some(c);
+            }
+            is_vec[inst.dst.0 as usize] = inst.kind.is_vec;
+            if inst.kind.is_vec {
+                max_vec_bits = max_vec_bits.max(inst.kind.bits);
+            }
         }
     }
     let imm32_of = |v: VReg| -> Option<i32> {
@@ -443,12 +464,20 @@ fn legalize(func: &FuncIr) -> MFunc {
     let imm8_of = |v: VReg, bits: u32| -> Option<u8> {
         consts[v.0 as usize].map(|c| ((c as u32) & (bits - 1)) as u8)
     };
+    let to_rv = |v: VReg| -> RVReg {
+        if is_vec[v.0 as usize] { rvv(v) } else { rv(v) }
+    };
 
-    let mut insts = Vec::with_capacity(func.insts.len() + 1);
-    for inst in &func.insts {
-        let d = rv(inst.dst);
-        let bits = inst.kind.bits;
-        let (op, operands) = match inst.op {
+    let mut per_block_insts: Vec<Vec<MInst>> = Vec::with_capacity(func.blocks.len());
+    let mut blocks: Vec<MBlock> = Vec::with_capacity(func.blocks.len());
+    let mut preds: Vec<Vec<Block>> = vec![Vec::new(); func.blocks.len()];
+
+    for (bi, bb) in func.blocks.iter().enumerate() {
+        let mut binsts = Vec::with_capacity(bb.insts.len() + 1);
+        for inst in &bb.insts {
+            let d = rv(inst.dst);
+            let bits = inst.kind.bits;
+            let (op, operands) = match inst.op {
             Op::Arg { reg_idx } => {
                 (MOp::Arg, vec![Operand::reg_fixed_def(d, ARG_PREGS[reg_idx])])
             }
@@ -710,37 +739,95 @@ fn legalize(func: &FuncIr) -> MFunc {
                 }
             }
         };
-        insts.push(MInst { op, operands });
-    }
-
-    let mut ret_operands = Vec::new();
-    if let Some(v) = func.ret {
-        if is_vec[v.0 as usize] {
-            ret_operands.push(Operand::reg_fixed_use(rvv(v), XMM0));
-        } else {
-            ret_operands.push(Operand::reg_fixed_use(rv(v), RAX));
+            binsts.push(MInst { op, operands });
         }
+
+        let mut succs = Vec::new();
+        let mut succ_args = Vec::new();
+        match &bb.term {
+            Terminator::Return { ret, ret2 } => {
+                let mut ret_operands = Vec::new();
+                let ret_is_vec = ret.is_some_and(|v| is_vec[v.0 as usize]);
+                if let Some(v) = *ret {
+                    if is_vec[v.0 as usize] {
+                        ret_operands.push(Operand::reg_fixed_use(rvv(v), XMM0));
+                    } else {
+                        ret_operands.push(Operand::reg_fixed_use(rv(v), RAX));
+                    }
+                }
+                if let Some(v2) = *ret2 {
+                    ret_operands.push(Operand::reg_fixed_use(rv(v2), RDX));
+                }
+                binsts.push(MInst {
+                    op: MOp::Ret { max_vec_bits, ret_is_vec },
+                    operands: ret_operands,
+                });
+            }
+            Terminator::Goto { target, args } => {
+                let t = target.0 as usize;
+                succs.push(Block::new(t));
+                preds[t].push(Block::new(bi));
+                succ_args.push(args.iter().copied().map(to_rv).collect());
+                binsts.push(MInst { op: MOp::Jump { target: t }, operands: Vec::new() });
+            }
+            Terminator::Branch { cond, then_bb, then_args, else_bb, else_args } => {
+                let t = then_bb.0 as usize;
+                let e = else_bb.0 as usize;
+                succs.push(Block::new(t));
+                succs.push(Block::new(e));
+                preds[t].push(Block::new(bi));
+                preds[e].push(Block::new(bi));
+                succ_args.push(then_args.iter().copied().map(to_rv).collect());
+                succ_args.push(else_args.iter().copied().map(to_rv).collect());
+                binsts.push(MInst {
+                    op: MOp::CondJump { then_bb: t, else_bb: e },
+                    operands: vec![Operand::reg_use(rv(*cond))],
+                });
+            }
+        }
+        per_block_insts.push(binsts);
+        blocks.push(MBlock {
+            insns: 0..0,
+            succs,
+            preds: Vec::new(),
+            params: bb.params.iter().map(|&(v, _)| to_rv(v)).collect(),
+            succ_args,
+        });
     }
-    if let Some(v2) = func.ret2 {
-        ret_operands.push(Operand::reg_fixed_use(rv(v2), RDX));
-    }
-    insts.push(MInst { op: MOp::Ret { max_vec_bits }, operands: ret_operands });
 
     // Drop MovImm instructions whose destination was only used as an immediate.
     let mut reg_used = vec![false; func.next_vreg as usize];
-    for minst in &insts {
-        for op in &minst.operands {
-            if op.kind() == regalloc2::OperandKind::Use {
-                reg_used[op.vreg().vreg()] = true;
+    for binsts in &per_block_insts {
+        for minst in binsts {
+            for op in &minst.operands {
+                if op.kind() == regalloc2::OperandKind::Use {
+                    reg_used[op.vreg().vreg()] = true;
+                }
             }
         }
     }
-    insts.retain(|minst| match minst.op {
-        MOp::MovImm(_) => reg_used[minst.operands[0].vreg().vreg()],
-        _ => true,
-    });
+    for blk in &blocks {
+        for args in &blk.succ_args {
+            for &rv in args {
+                reg_used[rv.vreg()] = true;
+            }
+        }
+    }
 
-    MFunc { insts, num_vregs: func.next_vreg as usize }
+    let mut insts = Vec::new();
+    for (bi, mut binsts) in per_block_insts.into_iter().enumerate() {
+        binsts.retain(|minst| match minst.op {
+            MOp::MovImm(_) => reg_used[minst.operands[0].vreg().vreg()],
+            _ => true,
+        });
+        let start = insts.len();
+        insts.extend(binsts);
+        let end = insts.len();
+        blocks[bi].insns = start..end;
+        blocks[bi].preds = std::mem::take(&mut preds[bi]);
+    }
+
+    MFunc { insts, blocks, num_vregs: func.next_vreg as usize, max_vec_bits }
 }
 
 fn legal_bin(
@@ -772,15 +859,7 @@ fn legal_bin(
 
 pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
     let mfunc = legalize(func);
-    let max_vec_bits = mfunc
-        .insts
-        .iter()
-        .rev()
-        .find_map(|i| match i.op {
-            MOp::Ret { max_vec_bits } => Some(max_vec_bits),
-            _ => None,
-        })
-        .unwrap_or(0);
+    let max_vec_bits = mfunc.max_vec_bits;
     let env = machine_env(max_vec_bits == 512);
     let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
 
@@ -814,17 +893,6 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
         }
     }
 
-    let max_vec_bits = mfunc
-        .insts
-        .iter()
-        .find_map(|m| match m.op {
-            MOp::Ret { max_vec_bits } => Some(max_vec_bits),
-            _ => None,
-        })
-        .unwrap_or(0);
-    let ret_is_vec = func
-        .ret
-        .is_some_and(|v| func.insts.iter().any(|i| i.dst == v && i.kind.is_vec));
     let mut edit_idx = 0;
     let edits = &out.edits;
     let emit_edits_at = |a: &mut CodeAssembler, edit_idx: &mut usize, pos: ProgPoint| -> Result<()> {
@@ -836,12 +904,17 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
         Ok(())
     };
 
-    for i in 0..mfunc.num_insts() {
-        let rinst = RInst::new(i);
-        emit_edits_at(&mut a, &mut edit_idx, ProgPoint::before(rinst))?;
+    let mut labels: Vec<CodeLabel> = (0..mfunc.blocks.len()).map(|_| a.create_label()).collect();
+    for (bi, blk) in mfunc.blocks.iter().enumerate() {
+        if bi > 0 {
+            a.set_label(&mut labels[bi])?;
+        }
+        for i in blk.insns.clone() {
+            let rinst = RInst::new(i);
+            emit_edits_at(&mut a, &mut edit_idx, ProgPoint::before(rinst))?;
 
-        let allocs = out.inst_allocs(rinst);
-        match mfunc.insts[i].op {
+            let allocs = out.inst_allocs(rinst);
+            match mfunc.insts[i].op {
             MOp::Arg => {}
             MOp::MovImm(imm) => {
                 let dst = reg64(allocs[0].as_reg().unwrap());
@@ -1131,7 +1204,20 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 }
                 emit_setcc(&mut a, cond, signed, dst)?;
             }
-            MOp::Ret { max_vec_bits } => {
+            MOp::Jump { target } => {
+                if target != bi + 1 {
+                    a.jmp(labels[target])?;
+                }
+            }
+            MOp::CondJump { then_bb, else_bb } => {
+                let cond = reg64(allocs[0].as_reg().unwrap());
+                a.test(cond, cond)?;
+                a.jne(labels[then_bb])?;
+                if else_bb != bi + 1 {
+                    a.jmp(labels[else_bb])?;
+                }
+            }
+            MOp::Ret { max_vec_bits, ret_is_vec } => {
                 if max_vec_bits >= 256 && !ret_is_vec {
                     a.vzeroupper()?;
                 }
@@ -1146,7 +1232,8 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
             }
         }
 
-        emit_edits_at(&mut a, &mut edit_idx, ProgPoint::after(rinst))?;
+            emit_edits_at(&mut a, &mut edit_idx, ProgPoint::after(rinst))?;
+        }
     }
 
     let insts = a.instructions().to_vec();

@@ -725,15 +725,23 @@ fn unpack_kind(v: u64) -> IntKind {
 }
 
 pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
-    if func.ret2.is_some() || func.insts.iter().any(|i| i.dst2.is_some()) {
+    if !func.is_single_block() {
         return Ok(());
     }
-    let has_mem = func
+    let bb = &mut func.blocks[0];
+    let (ret, ret2) = match bb.term {
+        crate::ir::Terminator::Return { ret, ret2 } => (ret, ret2),
+        _ => return Ok(()),
+    };
+    if ret2.is_some() || bb.insts.iter().any(|i| i.dst2.is_some()) {
+        return Ok(());
+    }
+    let has_mem = bb
         .insts
         .iter()
         .any(|i| matches!(i.op, Op::Load { .. } | Op::Store { .. } | Op::VLoad { .. } | Op::VStore { .. }));
-    if func.ret.is_none() && !has_mem {
-        func.insts.clear();
+    if ret.is_none() && !has_mem {
+        bb.insts.clear();
         return Ok(());
     }
 
@@ -742,7 +750,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let mut vconsts: Vec<[u64; 2]> = Vec::new();
     let mut mem_id = egraph.add(CryptoLang::Mem0);
 
-    for inst in &func.insts {
+    for inst in &bb.insts {
         let id = match inst.op {
             Op::Arg { reg_idx } => egraph.add(CryptoLang::Arg(reg_idx)),
             Op::Const(c) => egraph.add(CryptoLang::Num(c)),
@@ -1035,7 +1043,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
         vreg_to_id[inst.dst.0 as usize] = id;
     }
 
-    let root = match (func.ret, has_mem) {
+    let root = match (ret, has_mem) {
         (Some(ret), false) => vreg_to_id[ret.0 as usize],
         (Some(ret), true) => {
             let r = vreg_to_id[ret.0 as usize];
@@ -1053,7 +1061,7 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let extractor = Extractor::new(&runner.egraph, CryptoCost);
     let (_, best) = extractor.find_best(root);
 
-    *func = rebuild_ir(&best, func.ret.is_some(), &vconsts)?;
+    *func = rebuild_ir(&best, ret.is_some(), &vconsts)?;
     ir::optimize(func)
 }
 
@@ -1295,10 +1303,11 @@ fn rebuild_ir(expr: &RecExpr<CryptoLang>, has_ret: bool, vconsts: &[[u64; 2]]) -
         consts.push(if let CryptoLang::Num(c) = *node { Some(c) } else { None });
     }
 
-    out.ret = if has_ret {
+    let ret = if has_ret {
         ret_vreg.or_else(|| node_to_vreg.last().copied().flatten())
     } else {
         None
     };
+    out.blocks[0].term = crate::ir::Terminator::Return { ret, ret2: None };
     Ok(out)
 }
