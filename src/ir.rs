@@ -61,6 +61,7 @@ pub enum Op {
     Rol { lhs: VReg, rhs: VReg, bits: u32 },
     Ror { lhs: VReg, rhs: VReg, bits: u32 },
     Cmp { cond: CmpCond, signed: bool, lhs: VReg, rhs: VReg },
+    Select { cond: VReg, true_val: VReg, false_val: VReg, bits: u32 },
     // 128-bit SIMD operations
     VArg { reg_idx: usize },
     VConst([u64; 2]),
@@ -271,7 +272,8 @@ impl Op {
                 r(lo2);
                 r(hi2);
             }
-            Op::VTernlog32 { a, b, c, .. } => {
+            Op::VTernlog32 { a, b, c, .. }
+            | Op::Select { cond: a, true_val: b, false_val: c, .. } => {
                 r(a);
                 r(b);
                 r(c);
@@ -331,7 +333,8 @@ impl Op {
                 f(*lo2);
                 f(*hi2);
             }
-            Op::VTernlog32 { a, b, c, .. } => {
+            Op::VTernlog32 { a, b, c, .. }
+            | Op::Select { cond: a, true_val: b, false_val: c, .. } => {
                 f(*a);
                 f(*b);
                 f(*c);

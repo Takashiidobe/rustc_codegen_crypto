@@ -345,6 +345,7 @@ enum MOp {
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool },
     CmpImm { cond: CmpCond, signed: bool, imm: i32 },
+    Select { bits: u32 },
     VArg,
     VConst { bits: u32, val: [u64; 2] },
     VAdd32 { bits: u32 },
@@ -1080,6 +1081,15 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     )
                 }
             }
+            Op::Select { cond, true_val, false_val, bits } => (
+                MOp::Select { bits },
+                vec![
+                    Operand::reg_reuse_def(d, 1),
+                    Operand::reg_use(rv(false_val)),
+                    Operand::reg_use(rv(true_val)),
+                    Operand::reg_use(rv(cond)),
+                ],
+            ),
                 }
             };
             binsts.push(MInst { op, operands });
@@ -1648,6 +1658,17 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     a.cmp(lhs, imm)?;
                 }
                 emit_setcc(&mut a, cond, signed, dst)?;
+            }
+            MOp::Select { bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let src = allocs[2].as_reg().unwrap();
+                let cond = reg32(allocs[3].as_reg().unwrap());
+                a.test(cond, cond)?;
+                if bits == 64 {
+                    a.cmovne(reg64(dst), reg64(src))?;
+                } else {
+                    a.cmovne(reg32(dst), reg32(src))?;
+                }
             }
             MOp::StoreStackArg { offset, kind } => {
                 let reg = allocs[0].as_reg().unwrap();

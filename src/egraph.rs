@@ -119,6 +119,8 @@ define_language! {
         "gtu" = CmpGtU([Id; 2]),
         "ges" = CmpGeS([Id; 2]),
         "geu" = CmpGeU([Id; 2]),
+        "select" = Select([Id; 3]),
+        "select32" = Select32([Id; 3]),
         "mem0" = Mem0,
         "indexed_addr" = IndexedAddr([Id; 3]),
         "load" = Load([Id; 4]),
@@ -222,6 +224,15 @@ impl Analysis<CryptoLang> for ConstFold {
             CryptoLang::NormI16(a) => Some(((x(a)? as i16) as i64) as u64),
             CryptoLang::NormU32(a) => Some((x(a)? as u32) as u64),
             CryptoLang::NormI32(a) => Some(((x(a)? as i32) as i64) as u64),
+            CryptoLang::Select([c, t, f]) => {
+                let cv = x(c)?;
+                if cv != 0 { x(t) } else { x(f) }
+            }
+            CryptoLang::Select32([c, t, f]) => {
+                let cv = x(c)?;
+                let v = if cv != 0 { x(t)? } else { x(f)? };
+                Some((v as u32) as u64)
+            }
             _ => None,
         }
     }
@@ -249,6 +260,14 @@ fn is_rot_pair(v1: &'static str, v2: &'static str, width: u64) -> impl Fn(&mut E
             (egraph[subst[k1]].data, egraph[subst[k2]].data),
             (Some(a), Some(b)) if a > 0 && a < width && a + b == width
         )
+    }
+}
+
+fn is_bool_eclass(v: &'static str) -> impl Fn(&mut EGraph<CryptoLang, ConstFold>, Id, &Subst) -> bool {
+    let var: Var = v.parse().unwrap();
+    move |egraph, _, subst| {
+        egraph[subst[var]].nodes.iter().any(|n| kind_of(n).is_bool)
+            || matches!(egraph[subst[var]].data, Some(0 | 1))
     }
 }
 
@@ -406,6 +425,42 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("demorgan-or"; "(| (not ?a) (not ?b))" => "(not (& ?a ?b))"),
         rewrite!("select-same"; "(| (& ?a ?m) (& ?a (not ?m)))" => "?a"),
         rewrite!("select-xor"; "(| (& ?a ?m) (& ?b (not ?m)))" => "(^ ?b (& ?m (^ ?a ?b)))"),
+        Rewrite::new(
+            "select64-mask",
+            "(| (& ?a (neg ?c)) (& ?b (not (neg ?c))))".parse::<Pattern<CryptoLang>>().unwrap(),
+            ConditionalApplier {
+                condition: is_bool_eclass("?c"),
+                applier: "(select ?c ?a ?b)".parse::<Pattern<CryptoLang>>().unwrap(),
+            },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "select64-xor-mask",
+            "(^ ?b (& (neg ?c) (^ ?a ?b)))".parse::<Pattern<CryptoLang>>().unwrap(),
+            ConditionalApplier {
+                condition: is_bool_eclass("?c"),
+                applier: "(select ?c ?a ?b)".parse::<Pattern<CryptoLang>>().unwrap(),
+            },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "select32-mask",
+            "(|32 (&32 ?a (neg32 ?c)) (&32 ?b (not32 (neg32 ?c))))".parse::<Pattern<CryptoLang>>().unwrap(),
+            ConditionalApplier {
+                condition: is_bool_eclass("?c"),
+                applier: "(select32 ?c ?a ?b)".parse::<Pattern<CryptoLang>>().unwrap(),
+            },
+        )
+        .unwrap(),
+        Rewrite::new(
+            "select32-xor-mask",
+            "(^32 ?b (&32 (neg32 ?c) (^32 ?a ?b)))".parse::<Pattern<CryptoLang>>().unwrap(),
+            ConditionalApplier {
+                condition: is_bool_eclass("?c"),
+                applier: "(select32 ?c ?a ?b)".parse::<Pattern<CryptoLang>>().unwrap(),
+            },
+        )
+        .unwrap(),
         rewrite!("nonzero-bit-test"; "(eq (shr64 (| ?x (neg ?x)) 63) 0)" => "(eq ?x 0)"),
         rewrite!("xor-eq-zero"; "(eq (^ ?a ?b) 0)" => "(eq ?a ?b)"),
         rewrite!("sub-borrow-bit"; "(shr64 (^ ?a (| (^ ?a ?b) (^ (- ?a ?b) ?b))) 63)" => "(ltu ?a ?b)"),
@@ -742,7 +797,8 @@ fn kind_of(node: &CryptoLang) -> IntKind {
         | CryptoLang::Shr32(_)
         | CryptoLang::Sar32(_)
         | CryptoLang::Rol32(_)
-        | CryptoLang::Ror32(_) => IntKind { bits: 32, signed: false, is_bool: false, is_vec: false },
+        | CryptoLang::Ror32(_)
+        | CryptoLang::Select32(_) => IntKind { bits: 32, signed: false, is_bool: false, is_vec: false },
         CryptoLang::NormI32(_) => IntKind { bits: 32, signed: true, is_bool: false, is_vec: false },
         CryptoLang::Shl16(_) | CryptoLang::Shr16(_) | CryptoLang::Sar16(_) => {
             IntKind { bits: 16, signed: false, is_bool: false, is_vec: false }
@@ -1265,6 +1321,18 @@ fn add_insts_to_egraph(
                     (CmpCond::Ge, false) => egraph.add(CryptoLang::CmpGeU(pair)),
                 }
             }
+            Op::Select { cond, true_val, false_val, bits } => {
+                let args = [
+                    vreg_to_id[cond.0 as usize],
+                    vreg_to_id[true_val.0 as usize],
+                    vreg_to_id[false_val.0 as usize],
+                ];
+                if bits <= 32 {
+                    egraph.add(CryptoLang::Select32(args))
+                } else {
+                    egraph.add(CryptoLang::Select(args))
+                }
+            }
         };
         vreg_to_id[inst.dst.0 as usize] = id;
     }
@@ -1541,6 +1609,8 @@ fn rebuild_into(
             CryptoLang::CmpGtU([a, b]) => Op::Cmp { cond: CmpCond::Gt, signed: false, lhs: g(a), rhs: g(b) },
             CryptoLang::CmpGeS([a, b]) => Op::Cmp { cond: CmpCond::Ge, signed: true, lhs: g(a), rhs: g(b) },
             CryptoLang::CmpGeU([a, b]) => Op::Cmp { cond: CmpCond::Ge, signed: false, lhs: g(a), rhs: g(b) },
+            CryptoLang::Select([c, t, f]) => Op::Select { cond: g(c), true_val: g(t), false_val: g(f), bits: 64 },
+            CryptoLang::Select32([c, t, f]) => Op::Select { cond: g(c), true_val: g(t), false_val: g(f), bits: 32 },
         };
         let v = out.push(kind, op);
         if !matches!(

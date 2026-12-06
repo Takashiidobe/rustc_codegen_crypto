@@ -3,6 +3,28 @@ use iced_x86::{Code, Formatter, Instruction, IntelFormatter, Mnemonic, OpKind, R
 use crate::error::{CodegenError, Result};
 use crate::regalloc::ConstantReloc;
 
+fn is_cmov_mnemonic(m: Mnemonic) -> bool {
+    matches!(
+        m,
+        Mnemonic::Cmove
+            | Mnemonic::Cmovne
+            | Mnemonic::Cmovl
+            | Mnemonic::Cmovle
+            | Mnemonic::Cmovg
+            | Mnemonic::Cmovge
+            | Mnemonic::Cmovb
+            | Mnemonic::Cmovbe
+            | Mnemonic::Cmova
+            | Mnemonic::Cmovae
+            | Mnemonic::Cmovs
+            | Mnemonic::Cmovns
+            | Mnemonic::Cmovo
+            | Mnemonic::Cmovno
+            | Mnemonic::Cmovp
+            | Mnemonic::Cmovnp
+    )
+}
+
 fn is_ct_mnemonic(m: Mnemonic) -> bool {
     matches!(
         m,
@@ -94,11 +116,23 @@ pub fn verify_ct(
         let m = inst.mnemonic();
         let branch_ok = allow_branches && matches!(m, Mnemonic::Jmp | Mnemonic::Jne);
         let call_ok = m == Mnemonic::Call && allowed_call_indices.contains(&idx);
-        if !is_ct_mnemonic(m) && !branch_ok && !call_ok {
+        let cmov_ok = is_cmov_mnemonic(m);
+        if !is_ct_mnemonic(m) && !branch_ok && !call_ok && !cmov_ok {
             return Err(CodegenError::NonConstantTimeInstruction {
                 symbol: symbol.to_string(),
                 inst: format_inst(inst),
             });
+        }
+
+        if cmov_ok {
+            for i in 0..inst.op_count() {
+                if inst.op_kind(i) != OpKind::Register {
+                    return Err(CodegenError::UnsafeMemoryOperand {
+                        symbol: symbol.to_string(),
+                        inst: format_inst(inst),
+                    });
+                }
+            }
         }
 
         if inst.mnemonic() != Mnemonic::Lea {
@@ -121,4 +155,24 @@ pub fn verify_ct(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_x86::MemoryOperand;
+
+    #[test]
+    fn cmov_rr_is_allowed() {
+        let inst = Instruction::with2(Code::Cmovne_r64_rm64, Register::RAX, Register::RSI).unwrap();
+        assert!(verify_ct("test_fn", &[inst], false, &[], &[], &[]).is_ok());
+    }
+
+    #[test]
+    fn cmov_mem_is_rejected() {
+        let mem = MemoryOperand::with_base(Register::RDI);
+        let inst = Instruction::with2(Code::Cmovne_r64_rm64, Register::RAX, mem).unwrap();
+        let err = verify_ct("test_fn", &[inst], false, &[], &[], &[]).unwrap_err();
+        assert!(matches!(err, CodegenError::UnsafeMemoryOperand { .. }));
+    }
 }

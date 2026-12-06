@@ -1,4 +1,4 @@
-// stock rustc rewrites this mask idiom into `test; cmove` (see RUSTC-ASM); we must emit it as written.
+// Lower mask-based select to register-only `cmov` (see RUSTC-ASM); non-rr `cmov` is rejected by audit.
 pub fn ct_select(choice: bool, a: u64, b: u64) -> u64 {
     let mask = (choice as u64).wrapping_neg();
     (a & mask) | (b & !mask)
@@ -32,7 +32,8 @@ fn main() {
 }
 
 // CT-LABEL: {{.*}}ct_select:
-// CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|set[a-z]+|call|div|idiv)[[:space:]]}}
+// CT-NOT: {{^[[:space:]]+(j[a-z]+|set[a-z]+|call|div|idiv)[[:space:]]}}
+// CT: cmovne
 // CT: ret
 
 // FILECHECK-BEGIN MIR
@@ -78,12 +79,10 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
-// ASM-NEXT:      movzx rcx, dil
-// ASM-NEXT:      xor rsi, rdx
-// ASM-NEXT:      neg rcx
-// ASM-NEXT:      and rcx, rsi
+// ASM-NEXT:      movzx r9, dil
 // ASM-NEXT:      mov rax, rdx
-// ASM-NEXT:      xor rax, rcx
+// ASM-NEXT:      test r9d, r9d
+// ASM-NEXT:      cmovne rax, rsi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -98,13 +97,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 600
-// MCA-NEXT:      Total Cycles: 155
-// MCA-NEXT:      Total uOps: 600
+// MCA-NEXT:      Instructions: 400
+// MCA-NEXT:      Total Cycles: 104
+// MCA-NEXT:      Total uOps: 400
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.87
-// MCA-NEXT:      IPC: 3.87
-// MCA-NEXT:      Block RThroughput: 1.5
+// MCA-NEXT:      uOps Per Cycle: 3.85
+// MCA-NEXT:      IPC: 3.85
+// MCA-NEXT:      Block RThroughput: 0.8
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
