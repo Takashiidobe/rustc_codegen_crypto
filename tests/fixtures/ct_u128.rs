@@ -159,7 +159,7 @@ fn main() {
 // ASM-NEXT:      mov qword ptr [rdi+8], rax
 // ASM-NEXT:      mov rcx, qword ptr [rdi+0x10]
 // ASM-NEXT:      mov rdx, qword ptr [rdi+0x18]
-// ASM-NEXT:      mov r8, 0
+// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      mov rsi, rdx
 // ASM-NEXT:      add rcx, rax
 // ASM-NEXT:      adc rsi, r8
@@ -181,11 +181,11 @@ fn main() {
 // ASM-NEXT:      mov rdx, 0xfffffffffff
 // ASM-NEXT:      and rdi, rdx
 // ASM-NEXT:      mov rsi, 1
-// ASM-NEXT:      mov r8, 0
+// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      mov r9, rcx
 // ASM-NEXT:      sub r10, rsi
 // ASM-NEXT:      sbb r9, r8
-// ASM-NEXT:      mov rcx, 0
+// ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      mov rax, rdi
 // ASM-NEXT:      mov rdx, rcx
 // ASM-NEXT:      add rax, r10

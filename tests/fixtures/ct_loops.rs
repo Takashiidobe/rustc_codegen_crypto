@@ -1225,7 +1225,7 @@ fn main() {
 // ASM-NEXT:      mov r12d, dword ptr [rdi]
 // ASM-NEXT:      mov qword ptr [rbp-0x60], rdi
 // ASM-NEXT:      mov qword ptr [rbp-0x68], r12
-// ASM-NEXT:      mov rdi, 0
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      mov qword ptr [rbp-0x70], rdi
 // ASM-NEXT:      mov r12, qword ptr [rbp-0x70]
 // ASM-NEXT:      cmp r12, 0xa
@@ -1397,7 +1397,7 @@ fn main() {
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7sum_for:
 // ASM-NEXT:      mov eax, edi
-// ASM-NEXT:      mov r8, 0
+// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      cmp r8, 0xa
 // ASM-NEXT:      setb cl
 // ASM-NEXT:      movzx rcx, cl
@@ -1414,7 +1414,7 @@ fn main() {
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9sum_while:
-// ASM-NEXT:      mov rcx, 0
+// ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      mov rax, rdi
 // ASM-NEXT:      cmp rcx, 0xa
 // ASM-NEXT:      setb dl

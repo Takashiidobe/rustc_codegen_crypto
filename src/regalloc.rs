@@ -1045,8 +1045,13 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
                 }
             }
             MOp::MovImm(imm) => {
-                let dst = reg64(allocs[0].as_reg().unwrap());
-                a.mov(dst, imm)?;
+                let dst_p = allocs[0].as_reg().unwrap();
+                if imm == 0 {
+                    let d32 = reg32(dst_p);
+                    a.xor(d32, d32)?;
+                } else {
+                    a.mov(reg64(dst_p), imm)?;
+                }
             }
             MOp::Copy => {
                 let dst = allocs[0].as_reg().unwrap();
@@ -1156,12 +1161,21 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<EmittedCode> {
             }
             MOp::VArg => {}
             MOp::VConst([lo, hi]) => {
-                let dst = xmm(allocs[0].as_reg().unwrap());
-                a.mov(reg64(R11), lo)?;
-                a.vmovq(dst, reg64(R11))?;
-                if hi != 0 {
-                    a.mov(reg64(R11), hi)?;
-                    a.vpinsrq(dst, dst, reg64(R11), 1)?;
+                let dst_p = allocs[0].as_reg().unwrap();
+                let dst = xmm(dst_p);
+                if lo == 0 && hi == 0 {
+                    if is_evex(dst_p) {
+                        a.vpxord(dst, dst, dst)?;
+                    } else {
+                        a.vpxor(dst, dst, dst)?;
+                    }
+                } else {
+                    a.mov(reg64(R11), lo)?;
+                    a.vmovq(dst, reg64(R11))?;
+                    if hi != 0 {
+                        a.mov(reg64(R11), hi)?;
+                        a.vpinsrq(dst, dst, reg64(R11), 1)?;
+                    }
                 }
             }
             MOp::VAdd32 { bits } => {
