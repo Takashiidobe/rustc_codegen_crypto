@@ -202,7 +202,99 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
         k
     });
 
+    schedule(func);
     Ok(())
+}
+
+fn op_latency(op: &Op) -> u32 {
+    match op {
+        Op::Arg { .. } | Op::Const(_) | Op::Copy(_) => 0,
+        Op::Mul(_, _) => 3,
+        Op::Load { .. } => 4,
+        _ => 1,
+    }
+}
+
+fn schedule(func: &mut FuncIr) {
+    let m = func.insts.len();
+    if m <= 2 {
+        return;
+    }
+    let mut def_inst = vec![usize::MAX; func.next_vreg as usize];
+    for (i, inst) in func.insts.iter().enumerate() {
+        def_inst[inst.dst.0 as usize] = i;
+    }
+
+    let mut succs: Vec<Vec<usize>> = vec![Vec::new(); m];
+    let mut indegree = vec![0usize; m];
+    let mut add_edge = |u: usize, v: usize| {
+        if u != v && !succs[u].contains(&v) {
+            succs[u].push(v);
+            indegree[v] += 1;
+        }
+    };
+
+    let mut last_store: Option<usize> = None;
+    let mut loads_since_store: Vec<usize> = Vec::new();
+    for (i, inst) in func.insts.iter().enumerate() {
+        inst.op.visit_uses(|v| {
+            let u = def_inst[v.0 as usize];
+            if u != usize::MAX {
+                add_edge(u, i);
+            }
+        });
+        match inst.op {
+            Op::Load { .. } => {
+                if let Some(s) = last_store {
+                    add_edge(s, i);
+                }
+                loads_since_store.push(i);
+            }
+            Op::Store { .. } => {
+                if let Some(s) = last_store {
+                    add_edge(s, i);
+                }
+                for &l in &loads_since_store {
+                    add_edge(l, i);
+                }
+                loads_since_store.clear();
+                last_store = Some(i);
+            }
+            _ => {}
+        }
+    }
+
+    let mut height = vec![0u32; m];
+    for i in (0..m).rev() {
+        let max_succ = succs[i].iter().map(|&s| height[s]).max().unwrap_or(0);
+        height[i] = op_latency(&func.insts[i].op) + max_succ;
+    }
+
+    let mut ready: Vec<usize> = (0..m).filter(|&i| indegree[i] == 0).collect();
+    let mut order = Vec::with_capacity(m);
+    while !ready.is_empty() {
+        let best_pos = ready
+            .iter()
+            .enumerate()
+            .max_by_key(|&(_, &idx)| {
+                let is_arg = matches!(func.insts[idx].op, Op::Arg { .. });
+                (is_arg, height[idx], std::cmp::Reverse(idx))
+            })
+            .map(|(pos, _)| pos)
+            .unwrap();
+        let u = ready.swap_remove(best_pos);
+        order.push(u);
+        for &v in &succs[u] {
+            indegree[v] -= 1;
+            if indegree[v] == 0 {
+                ready.push(v);
+            }
+        }
+    }
+
+    let old = std::mem::take(&mut func.insts);
+    let mut slots: Vec<Option<Inst>> = old.into_iter().map(Some).collect();
+    func.insts = order.into_iter().map(|idx| slots[idx].take().unwrap()).collect();
 }
 
 fn simplify_op(

@@ -329,42 +329,43 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9argon2_gb:
-// ASM-NEXT:      mov r8d, esi
+// ASM-NEXT:      mov r8, rdx
+// ASM-NEXT:      mov edx, esi
 // ASM-NEXT:      mov eax, edi
-// ASM-NEXT:      imul rax, r8
+// ASM-NEXT:      imul rax, rdx
+// ASM-NEXT:      lea rdx, [rdi+rsi]
 // ASM-NEXT:      shl rax, 1
-// ASM-NEXT:      add rdi, rsi
-// ASM-NEXT:      add rdi, rax
-// ASM-NEXT:      xor rcx, rdi
+// ASM-NEXT:      lea rdx, [rax+rdx]
+// ASM-NEXT:      xor rcx, rdx
 // ASM-NEXT:      rol rcx, 0x20
-// ASM-NEXT:      mov r8d, ecx
-// ASM-NEXT:      mov eax, edx
-// ASM-NEXT:      imul rax, r8
+// ASM-NEXT:      mov edi, ecx
+// ASM-NEXT:      mov eax, r8d
+// ASM-NEXT:      imul rax, rdi
+// ASM-NEXT:      lea rdi, [r8+rcx]
 // ASM-NEXT:      shl rax, 1
-// ASM-NEXT:      add rdx, rcx
-// ASM-NEXT:      add rdx, rax
-// ASM-NEXT:      xor rsi, rdx
+// ASM-NEXT:      lea rax, [rax+rdi]
+// ASM-NEXT:      xor rsi, rax
 // ASM-NEXT:      rol rsi, 0x28
 // ASM-NEXT:      mov r8d, esi
-// ASM-NEXT:      mov eax, edi
-// ASM-NEXT:      imul rax, r8
-// ASM-NEXT:      shl rax, 1
-// ASM-NEXT:      add rdi, rsi
-// ASM-NEXT:      add rdi, rax
-// ASM-NEXT:      xor rcx, rdi
+// ASM-NEXT:      mov edi, edx
+// ASM-NEXT:      imul rdi, r8
+// ASM-NEXT:      lea rdx, [rdx+rsi]
+// ASM-NEXT:      shl rdi, 1
+// ASM-NEXT:      lea rdx, [rdi+rdx]
+// ASM-NEXT:      xor rcx, rdx
 // ASM-NEXT:      rol rcx, 0x30
 // ASM-NEXT:      mov r8d, ecx
-// ASM-NEXT:      mov eax, edx
-// ASM-NEXT:      imul rax, r8
-// ASM-NEXT:      shl rax, 1
-// ASM-NEXT:      add rdx, rcx
-// ASM-NEXT:      add rdx, rax
-// ASM-NEXT:      xor rsi, rdx
+// ASM-NEXT:      mov edi, eax
+// ASM-NEXT:      imul rdi, r8
+// ASM-NEXT:      lea rax, [rax+rcx]
+// ASM-NEXT:      shl rdi, 1
+// ASM-NEXT:      lea r10, [rdi+rax]
+// ASM-NEXT:      xor rsi, r10
 // ASM-NEXT:      rol rsi, 1
-// ASM-NEXT:      xor rdi, rsi
-// ASM-NEXT:      xor rdx, rdi
+// ASM-NEXT:      xor rdx, rsi
+// ASM-NEXT:      xor r10, rdx
 // ASM-NEXT:      mov rax, rcx
-// ASM-NEXT:      xor rax, rdx
+// ASM-NEXT:      xor rax, r10
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -411,13 +412,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9argon2_gb:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 3600
-// MCA-NEXT:      Total Cycles: 3504
-// MCA-NEXT:      Total uOps: 3700
+// MCA-NEXT:      Instructions: 3700
+// MCA-NEXT:      Total Cycles: 3331
+// MCA-NEXT:      Total uOps: 3800
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 1.06
-// MCA-NEXT:      IPC: 1.03
-// MCA-NEXT:      Block RThroughput: 6.2
+// MCA-NEXT:      uOps Per Cycle: 1.14
+// MCA-NEXT:      IPC: 1.11
+// MCA-NEXT:      Block RThroughput: 6.3
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

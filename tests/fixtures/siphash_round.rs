@@ -194,29 +194,32 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture8sipround:
-// ASM-NEXT:      mov r8, rsi
-// ASM-NEXT:      rol r8, 0xd
-// ASM-NEXT:      add rdi, rsi
-// ASM-NEXT:      mov r9, rdi
-// ASM-NEXT:      xor r9, r8
-// ASM-NEXT:      mov r8, r9
-// ASM-NEXT:      rol r8, 0x11
-// ASM-NEXT:      add rdx, rcx
-// ASM-NEXT:      add r9, rdx
-// ASM-NEXT:      mov rsi, r9
-// ASM-NEXT:      xor rsi, r8
+// ASM-NEXT:      mov r8, rdx
+// ASM-NEXT:      mov rax, rsi
+// ASM-NEXT:      rol rax, 0xd
+// ASM-NEXT:      lea rdx, [rsi+rdi]
+// ASM-NEXT:      mov rdi, rdx
+// ASM-NEXT:      xor rdi, rax
+// ASM-NEXT:      mov rax, r8
+// ASM-NEXT:      lea rsi, [rcx+rax]
 // ASM-NEXT:      rol rcx, 0x10
-// ASM-NEXT:      xor rdx, rcx
-// ASM-NEXT:      rol rdi, 0x20
-// ASM-NEXT:      add rdi, rdx
-// ASM-NEXT:      mov rcx, rdi
-// ASM-NEXT:      xor rcx, rsi
-// ASM-NEXT:      rol r9, 0x20
-// ASM-NEXT:      xor r9, rcx
-// ASM-NEXT:      rol rdx, 0x15
-// ASM-NEXT:      xor rdi, rdx
+// ASM-NEXT:      mov r8, rcx
 // ASM-NEXT:      mov rax, rdi
-// ASM-NEXT:      xor rax, r9
+// ASM-NEXT:      rol rax, 0x11
+// ASM-NEXT:      lea rcx, [rdi+rsi]
+// ASM-NEXT:      mov rdi, r8
+// ASM-NEXT:      xor rsi, rdi
+// ASM-NEXT:      rol rdx, 0x20
+// ASM-NEXT:      mov rdi, rcx
+// ASM-NEXT:      xor rdi, rax
+// ASM-NEXT:      lea rax, [rdx+rsi]
+// ASM-NEXT:      mov rdx, rax
+// ASM-NEXT:      xor rdx, rdi
+// ASM-NEXT:      rol rcx, 0x20
+// ASM-NEXT:      rol rsi, 0x15
+// ASM-NEXT:      xor rcx, rdx
+// ASM-NEXT:      xor rax, rsi
+// ASM-NEXT:      xor rax, rcx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -242,12 +245,12 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture8sipround:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 2300
-// MCA-NEXT:      Total Cycles: 705
-// MCA-NEXT:      Total uOps: 2300
+// MCA-NEXT:      Instructions: 2600
+// MCA-NEXT:      Total Cycles: 806
+// MCA-NEXT:      Total uOps: 2600
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.26
-// MCA-NEXT:      IPC: 3.26
+// MCA-NEXT:      uOps Per Cycle: 3.23
+// MCA-NEXT:      IPC: 3.23
 // MCA-NEXT:      Block RThroughput: 4.3
 // FILECHECK-END MCA
 

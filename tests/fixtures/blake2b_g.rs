@@ -201,22 +201,22 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9blake2b_g:
-// ASM-NEXT:      add rdi, rsi
-// ASM-NEXT:      add r8, rdi
-// ASM-NEXT:      xor rcx, r8
+// ASM-NEXT:      lea rax, [rdi+rsi]
+// ASM-NEXT:      lea rax, [r8+rax]
+// ASM-NEXT:      xor rcx, rax
 // ASM-NEXT:      rol rcx, 0x20
-// ASM-NEXT:      add rdx, rcx
+// ASM-NEXT:      lea rdx, [rdx+rcx]
 // ASM-NEXT:      xor rsi, rdx
 // ASM-NEXT:      rol rsi, 0x28
-// ASM-NEXT:      add r8, rsi
-// ASM-NEXT:      add r9, r8
-// ASM-NEXT:      xor rcx, r9
+// ASM-NEXT:      lea rax, [rax+rsi]
+// ASM-NEXT:      lea rax, [r9+rax]
+// ASM-NEXT:      xor rcx, rax
 // ASM-NEXT:      rol rcx, 0x30
-// ASM-NEXT:      add rdx, rcx
+// ASM-NEXT:      lea rdx, [rdx+rcx]
 // ASM-NEXT:      xor rsi, rdx
 // ASM-NEXT:      rol rsi, 1
-// ASM-NEXT:      xor r9, rsi
-// ASM-NEXT:      xor rdx, r9
+// ASM-NEXT:      xor rax, rsi
+// ASM-NEXT:      xor rdx, rax
 // ASM-NEXT:      mov rax, rcx
 // ASM-NEXT:      xor rax, rdx
 // ASM-NEXT:      ret
@@ -253,7 +253,7 @@ fn main() {
 // MCA-NEXT:      Dispatch Width: 6
 // MCA-NEXT:      uOps Per Cycle: 1.26
 // MCA-NEXT:      IPC: 1.20
-// MCA-NEXT:      Block RThroughput: 3.5
+// MCA-NEXT:      Block RThroughput: 3.2
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

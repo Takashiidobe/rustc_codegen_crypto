@@ -150,6 +150,7 @@ enum MOp {
     Neg { bits: u32 },
     Not { is_bool: bool, bits: u32 },
     LeaScale { bits: u32, scale: u8 },
+    LeaAdd { bits: u32 },
     Load { offset: i32, kind: IntKind },
     Store { offset: i32, kind: IntKind },
     Bin { alu: BinAlu, bits: u32 },
@@ -280,7 +281,24 @@ fn legalize(func: &FuncIr) -> MFunc {
                 MOp::Store { offset, kind },
                 vec![Operand::reg_use(rv(base)), Operand::reg_use(rv(val))],
             ),
-            Op::Add(a, b) => legal_bin(BinAlu::Add, bits, d, a, b, &imm32_of, true),
+            Op::Add(a, b) => {
+                if let Some(imm) = imm32_of(b) {
+                    (
+                        MOp::BinImm { alu: BinAlu::Add, bits, imm },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a))],
+                    )
+                } else if let Some(imm) = imm32_of(a) {
+                    (
+                        MOp::BinImm { alu: BinAlu::Add, bits, imm },
+                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))],
+                    )
+                } else {
+                    (
+                        MOp::LeaAdd { bits },
+                        vec![Operand::reg_def(d), Operand::reg_use(rv(a)), Operand::reg_use(rv(b))],
+                    )
+                }
+            }
             Op::Sub(a, b) => legal_bin(BinAlu::Sub, bits, d, a, b, &imm32_of, false),
             Op::Mul(a, b) => (
                 MOp::Bin { alu: BinAlu::Mul, bits },
@@ -504,6 +522,17 @@ pub fn allocate_and_emit(func: &FuncIr) -> Result<(Vec<u8>, Vec<Instruction>)> {
                 let dst = allocs[0].as_reg().unwrap();
                 let base = reg64(allocs[1].as_reg().unwrap());
                 let mem = base + base * (scale as i32);
+                if bits == 32 {
+                    a.lea(reg32(dst), ptr(mem))?;
+                } else {
+                    a.lea(reg64(dst), ptr(mem))?;
+                }
+            }
+            MOp::LeaAdd { bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let base = reg64(allocs[1].as_reg().unwrap());
+                let index = reg64(allocs[2].as_reg().unwrap());
+                let mem = base + index;
                 if bits == 32 {
                     a.lea(reg32(dst), ptr(mem))?;
                 } else {
