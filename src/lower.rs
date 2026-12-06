@@ -44,6 +44,7 @@ struct Lowerer<'a, 'tcx> {
     body: &'a Body<'tcx>,
     ir: FuncIr,
     cur_bb: BlockId,
+    sret_ptr: Option<VReg>,
     locals: Vec<Option<LocalVal>>,
     splats: std::collections::HashMap<VReg, u64>,
 }
@@ -63,6 +64,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         body: &body,
         ir: FuncIr::new(),
         cur_bb: BlockId(0),
+        sret_ptr: None,
         locals: vec![None; body.local_decls.len()],
         splats: std::collections::HashMap::new(),
     };
@@ -117,6 +119,38 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             {
                 (64, false, false)
             }
+            ty::Tuple(elems) if elems.len() == 2 => {
+                let k0 = self.int_kind(elems[0], span)?;
+                let k1 = self.int_kind(elems[1], span)?;
+                if !k0.is_vec && !k1.is_vec && k0.bits <= 64 && k1.bits <= 64 {
+                    (128, false, false)
+                } else {
+                    return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() });
+                }
+            }
+            ty::Adt(adt_def, args) if adt_def.is_struct() => {
+                let variant = adt_def.non_enum_variant();
+                if variant.fields.len() == 2 {
+                    let typing_env = TypingEnv::fully_monomorphized();
+                    let f0 = self.tcx.normalize_erasing_regions(
+                        typing_env,
+                        variant.fields.raw[0].ty(self.tcx, *args),
+                    );
+                    let f1 = self.tcx.normalize_erasing_regions(
+                        typing_env,
+                        variant.fields.raw[1].ty(self.tcx, *args),
+                    );
+                    let k0 = self.int_kind(f0, span)?;
+                    let k1 = self.int_kind(f1, span)?;
+                    if !k0.is_vec && !k1.is_vec && k0.bits <= 64 && k1.bits <= 64 {
+                        (128, false, false)
+                    } else {
+                        return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() });
+                    }
+                } else {
+                    return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() });
+                }
+            }
             _ => return Err(CodegenError::UnsupportedType { span, ty: ty.to_string() }),
         };
         if bits > 128 {
@@ -164,7 +198,11 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         }
         let typing_env = TypingEnv::fully_monomorphized();
         let mut curr_ty = self.body.local_decls[place.local].ty;
-        let mut mem: Option<(VReg, i64)> = None;
+        let mut mem: Option<(VReg, i64)> = if place.local == Local::ZERO {
+            self.sret_ptr.map(|p| (p, 0))
+        } else {
+            None
+        };
 
         for elem in place.projection {
             match elem {
@@ -258,6 +296,11 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         let mut reg_idx = 0;
         let mut vec_reg_idx = 0;
         let mut stack_off: i32 = 0;
+        if matches!(fn_abi.ret.mode, PassMode::Indirect { .. }) {
+            let sret = self.push(RAW_U64, Op::Arg { reg_idx: 0 });
+            self.sret_ptr = Some(sret);
+            reg_idx = 1;
+        }
         for (i, arg) in fn_abi.args.iter().enumerate() {
             let local = Local::from_usize(i + 1);
             match arg.mode {
@@ -377,40 +420,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     let span = stmt.source_info.span;
                     match &stmt.kind {
                         StatementKind::Assign(assign) => {
-                            let (place, rvalue) = &**assign;
-                            if place.projection.is_empty()
-                                && self.body.local_decls[place.local].ty.is_unit()
-                            {
-                                continue;
-                            }
-                            match self.resolve_place(place, span)? {
-                                ResolvedPlace::Local(dest) => {
-                                    let kind = self.local_kind(dest, span)?;
-                                    let val = self.rvalue_val(rvalue, kind, span)?;
-                                    let stored = match val {
-                                        LocalVal::Scalar(v) if kind.is_vec => LocalVal::Scalar(v),
-                                        LocalVal::Scalar(v) => {
-                                            LocalVal::Scalar(self.push(kind, Op::Norm { src: v, kind }))
-                                        }
-                                        LocalVal::Pair(lo, hi) => LocalVal::Pair(lo, hi),
-                                    };
-                                    self.locals[dest.as_usize()] = Some(stored);
-                                }
-                                ResolvedPlace::Mem { base, offset, kind } => {
-                                    match self.rvalue_val(rvalue, kind, span)? {
-                                        LocalVal::Scalar(val) if kind.is_vec => {
-                                            self.push(kind, Op::VStore { base, offset, val });
-                                        }
-                                        LocalVal::Scalar(val) => {
-                                            self.push(kind, Op::Store { base, offset, val, kind });
-                                        }
-                                        LocalVal::Pair(lo, hi) => {
-                                            self.push(RAW_U64, Op::Store { base, offset, val: lo, kind: RAW_U64 });
-                                            self.push(RAW_U64, Op::Store { base, offset: offset + 8, val: hi, kind: RAW_U64 });
-                                        }
-                                    }
-                                }
-                            }
+                            self.lower_assign(&assign.0, &assign.1, span)?;
                         }
                         StatementKind::StorageLive(_)
                         | StatementKind::StorageDead(_)
@@ -424,15 +434,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 let span = term.source_info.span;
                 match &term.kind {
                     TerminatorKind::Return => {
-                        let (ret, ret2) = match ret_mode {
-                            PassMode::Ignore => (None, None),
-                            PassMode::Direct(_) => match self.locals[Local::ZERO.as_usize()] {
-                                Some(LocalVal::Scalar(v)) => (Some(v), None),
-                                Some(LocalVal::Pair(lo, hi)) => (Some(lo), Some(hi)),
-                                None => (None, None),
-                            },
-                            _ => return Err(CodegenError::NonScalarReturn { span: fn_span }),
-                        };
+                        let (ret, ret2) = self.lower_return(ret_mode, fn_span)?;
                         self.ir.blocks[0].term = Terminator::Return { ret, ret2 };
                     }
                     TerminatorKind::Goto { .. } => {}
@@ -602,40 +604,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 let span = stmt.source_info.span;
                 match &stmt.kind {
                     StatementKind::Assign(assign) => {
-                        let (place, rvalue) = &**assign;
-                        if place.projection.is_empty()
-                            && self.body.local_decls[place.local].ty.is_unit()
-                        {
-                            continue;
-                        }
-                        match self.resolve_place(place, span)? {
-                            ResolvedPlace::Local(dest) => {
-                                let kind = self.local_kind(dest, span)?;
-                                let val = self.rvalue_val(rvalue, kind, span)?;
-                                let stored = match val {
-                                    LocalVal::Scalar(v) if kind.is_vec => LocalVal::Scalar(v),
-                                    LocalVal::Scalar(v) => {
-                                        LocalVal::Scalar(self.push(kind, Op::Norm { src: v, kind }))
-                                    }
-                                    LocalVal::Pair(lo, hi) => LocalVal::Pair(lo, hi),
-                                };
-                                self.locals[dest.as_usize()] = Some(stored);
-                            }
-                            ResolvedPlace::Mem { base, offset, kind } => {
-                                match self.rvalue_val(rvalue, kind, span)? {
-                                    LocalVal::Scalar(val) if kind.is_vec => {
-                                        self.push(kind, Op::VStore { base, offset, val });
-                                    }
-                                    LocalVal::Scalar(val) => {
-                                        self.push(kind, Op::Store { base, offset, val, kind });
-                                    }
-                                    LocalVal::Pair(lo, hi) => {
-                                        self.push(RAW_U64, Op::Store { base, offset, val: lo, kind: RAW_U64 });
-                                        self.push(RAW_U64, Op::Store { base, offset: offset + 8, val: hi, kind: RAW_U64 });
-                                    }
-                                }
-                            }
-                        }
+                        self.lower_assign(&assign.0, &assign.1, span)?;
                     }
                     StatementKind::StorageLive(_)
                     | StatementKind::StorageDead(_)
@@ -665,15 +634,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             let span = term.source_info.span;
             match &term.kind {
                 TerminatorKind::Return => {
-                    let (ret, ret2) = match ret_mode {
-                        PassMode::Ignore => (None, None),
-                        PassMode::Direct(_) => match self.locals[Local::ZERO.as_usize()] {
-                            Some(LocalVal::Scalar(v)) => (Some(v), None),
-                            Some(LocalVal::Pair(lo, hi)) => (Some(lo), Some(hi)),
-                            None => (None, None),
-                        },
-                        _ => return Err(CodegenError::NonScalarReturn { span: fn_span }),
-                    };
+                    let (ret, ret2) = self.lower_return(ret_mode, fn_span)?;
                     self.ir.blocks[ir_bb.0 as usize].term = Terminator::Return { ret, ret2 };
                 }
                 TerminatorKind::Goto { target, .. } => {
@@ -770,6 +731,113 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
 
         verify_public_branches(&self.ir, &branch_spans)?;
         Ok(())
+    }
+
+    fn lower_assign(&mut self, place: &Place<'tcx>, rvalue: &Rvalue<'tcx>, span: Span) -> Result<()> {
+        if place.projection.is_empty() && self.body.local_decls[place.local].ty.is_unit() {
+            return Ok(());
+        }
+        if place.local == Local::ZERO
+            && place.projection.is_empty()
+            && let Some(sret) = self.sret_ptr
+        {
+            let Rvalue::Aggregate(_, operands) = rvalue else {
+                return Err(CodegenError::UnsupportedRvalue { span });
+            };
+            let ty = self.body.local_decls[Local::ZERO].ty;
+            let layout = self
+                .tcx
+                .layout_of(TypingEnv::fully_monomorphized().as_query_input(ty))
+                .map_err(|_| CodegenError::UnsupportedType { span, ty: ty.to_string() })?;
+            for (idx, op) in operands.raw.iter().enumerate() {
+                let field_off = layout.fields.offset(idx).bytes() as i32;
+                let kind = self.operand_kind(op, span)?;
+                match self.load_val(op, span)? {
+                    LocalVal::Scalar(val) if kind.is_vec => {
+                        self.push(kind, Op::VStore { base: sret, offset: field_off, val });
+                    }
+                    LocalVal::Scalar(val) => {
+                        self.push(kind, Op::Store { base: sret, offset: field_off, val, kind });
+                    }
+                    LocalVal::Pair(lo, hi) => {
+                        self.push(RAW_U64, Op::Store { base: sret, offset: field_off, val: lo, kind: RAW_U64 });
+                        self.push(RAW_U64, Op::Store { base: sret, offset: field_off + 8, val: hi, kind: RAW_U64 });
+                    }
+                }
+            }
+            return Ok(());
+        }
+        if let [PlaceElem::Field(field, _)] = place.projection.as_ref()
+            && !(place.local == Local::ZERO && self.sret_ptr.is_some())
+        {
+            let kind = self.local_kind(place.local, span)?;
+            if kind.bits == 128 && !kind.is_vec {
+                let val = self.load_scalar(
+                    match rvalue {
+                        Rvalue::Use(op, _) => op,
+                        _ => return Err(CodegenError::UnsupportedRvalue { span }),
+                    },
+                    span,
+                )?;
+                let (mut lo, mut hi) = match self.locals[place.local.as_usize()] {
+                    Some(LocalVal::Pair(l, h)) => (l, h),
+                    _ => {
+                        let z = self.push(RAW_U64, Op::Const(0));
+                        (z, z)
+                    }
+                };
+                if field.as_usize() == 0 {
+                    lo = val;
+                } else {
+                    hi = val;
+                }
+                self.locals[place.local.as_usize()] = Some(LocalVal::Pair(lo, hi));
+                return Ok(());
+            }
+        }
+
+        match self.resolve_place(place, span)? {
+            ResolvedPlace::Local(dest) => {
+                let kind = self.local_kind(dest, span)?;
+                let val = self.rvalue_val(rvalue, kind, span)?;
+                let stored = match val {
+                    LocalVal::Scalar(v) if kind.is_vec => LocalVal::Scalar(v),
+                    LocalVal::Scalar(v) => {
+                        LocalVal::Scalar(self.push(kind, Op::Norm { src: v, kind }))
+                    }
+                    LocalVal::Pair(lo, hi) => LocalVal::Pair(lo, hi),
+                };
+                self.locals[dest.as_usize()] = Some(stored);
+            }
+            ResolvedPlace::Mem { base, offset, kind } => {
+                match self.rvalue_val(rvalue, kind, span)? {
+                    LocalVal::Scalar(val) if kind.is_vec => {
+                        self.push(kind, Op::VStore { base, offset, val });
+                    }
+                    LocalVal::Scalar(val) => {
+                        self.push(kind, Op::Store { base, offset, val, kind });
+                    }
+                    LocalVal::Pair(lo, hi) => {
+                        self.push(RAW_U64, Op::Store { base, offset, val: lo, kind: RAW_U64 });
+                        self.push(RAW_U64, Op::Store { base, offset: offset + 8, val: hi, kind: RAW_U64 });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn lower_return(&self, ret_mode: &PassMode, fn_span: Span) -> Result<(Option<VReg>, Option<VReg>)> {
+        match ret_mode {
+            PassMode::Ignore => Ok((None, None)),
+            PassMode::Indirect { .. } => Ok((self.sret_ptr, None)),
+            PassMode::Direct(_) | PassMode::Pair(_, _) => match self.locals[Local::ZERO.as_usize()] {
+                Some(LocalVal::Scalar(v)) => Ok((Some(v), None)),
+                Some(LocalVal::Pair(lo, hi)) => Ok((Some(lo), Some(hi))),
+                None => Ok((None, None)),
+            },
+            _ => Err(CodegenError::NonScalarReturn { span: fn_span }),
+        }
     }
 
     fn rotate_intrinsic(&self, func: &Operand<'tcx>) -> Option<bool> {
@@ -969,7 +1037,14 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
 
     fn load_val(&mut self, op: &Operand<'tcx>, span: Span) -> Result<LocalVal> {
         match op {
-            Operand::Copy(place) | Operand::Move(place) => match self.resolve_place(place, span)? {
+            Operand::Copy(place) | Operand::Move(place) => {
+                if let [PlaceElem::Field(field, _)] = place.projection.as_ref()
+                    && !(place.local == Local::ZERO && self.sret_ptr.is_some())
+                    && let Some(LocalVal::Pair(lo, hi)) = self.locals[place.local.as_usize()]
+                {
+                    return Ok(LocalVal::Scalar(if field.as_usize() == 0 { lo } else { hi }));
+                }
+                match self.resolve_place(place, span)? {
                 ResolvedPlace::Local(local) => {
                     Ok(self.locals[local.as_usize()]
                         .as_ref()
@@ -984,14 +1059,13 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         Ok(LocalVal::Scalar(self.push(kind, Op::VLoad { base, offset })))
                     } else if kind.bits == 128 {
                         let lo = self.push(RAW_U64, Op::Load { base, offset, kind: RAW_U64 });
-                        let hi = self
-                            .ir
-                            .push(RAW_U64, Op::Load { base, offset: offset + 8, kind: RAW_U64 });
+                        let hi = self.push(RAW_U64, Op::Load { base, offset: offset + 8, kind: RAW_U64 });
                         Ok(LocalVal::Pair(lo, hi))
                     } else {
                         Ok(LocalVal::Scalar(self.push(kind, Op::Load { base, offset, kind })))
                     }
                 }
+            }
             },
             Operand::Constant(c) => {
                 let kind = self.int_kind(c.ty(), span)?;
@@ -1081,6 +1155,13 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 if matches!(&**kind, AggregateKind::Adt(..)) && operands.len() == 1 =>
             {
                 self.load_val(&operands.raw[0], span)
+            }
+            Rvalue::Aggregate(_, operands)
+                if operands.len() == 2 && dst_kind.bits == 128 && !dst_kind.is_vec =>
+            {
+                let lo = self.load_scalar(&operands.raw[0], span)?;
+                let hi = self.load_scalar(&operands.raw[1], span)?;
+                Ok(LocalVal::Pair(lo, hi))
             }
             _ => Err(CodegenError::UnsupportedRvalue { span }),
         }
