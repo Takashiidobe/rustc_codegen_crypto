@@ -259,7 +259,7 @@ fn main() {
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_eq_u64:
-// ASM-NEXT:      cmp rdi, rsi
+// ASM-NEXT:      cmp rsi, rdi
 // ASM-NEXT:      sete al
 // ASM-NEXT:      movzx rax, al
 // ASM-NEXT:      xor esi, esi

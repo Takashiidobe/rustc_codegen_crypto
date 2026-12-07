@@ -24,8 +24,8 @@ pub unsafe fn sha256_ni_step(a: __m128i, b: __m128i, k: __m128i, msg: __m128i) -
 
 // CT-LABEL: {{.*}}pclmul_step:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: vpclmulhqhqdq
-// CT: vpclmullqlqdq
+// CT-DAG: vpclmulhqhqdq
+// CT-DAG: vpclmullqlqdq
 // CT: ret
 // CT-LABEL: {{.*}}aes_enc_round:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
@@ -156,9 +156,9 @@ pub unsafe fn sha256_ni_step(a: __m128i, b: __m128i, k: __m128i, msg: __m128i) -
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11pclmul_step:
-// ASM-NEXT:      vpclmulhqhqdq xmm2, xmm0, xmm1
-// ASM-NEXT:      vpclmullqlqdq xmm0, xmm0, xmm1
-// ASM-NEXT:      vpxor xmm0, xmm0, xmm2
+// ASM-NEXT:      vpclmullqlqdq xmm2, xmm0, xmm1
+// ASM-NEXT:      vpclmulhqhqdq xmm0, xmm0, xmm1
+// ASM-NEXT:      vpxor xmm0, xmm2, xmm0
 // ASM-NEXT:      vpxor xmm1, xmm1, xmm1
 // ASM-NEXT:      vpxor xmm2, xmm2, xmm2
 // ASM-NEXT:      xor ecx, ecx

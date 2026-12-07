@@ -128,6 +128,10 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::emit::object_write))]
     ObjectWrite(#[from] object::write::Error),
 
+    #[error("egglog optimization failed: {0}")]
+    #[diagnostic(code(crypto::lower::egglog))]
+    Egglog(String),
+
     #[error("failed to format assembly: {0}")]
     #[diagnostic(code(crypto::emit::fmt))]
     Fmt(#[from] std::fmt::Error),
@@ -171,6 +175,7 @@ impl CodegenError {
             | Self::MirWrite(_)
             | Self::MirUtf8(_)
             | Self::ObjectWrite(_)
+            | Self::Egglog(_)
             | Self::Fmt(_)
             | Self::WriteFile { .. } => None,
         }

@@ -129,14 +129,15 @@ fn main() {
 // ASM-NEXT:      mov rcx, rdx
 // ASM-NEXT:      mov rax, rsi
 // ASM-NEXT:      rol rax, cl
-// ASM-NEXT:      mov rcx, rdi
-// ASM-NEXT:      neg rcx
+// ASM-NEXT:      mov r10, rdi
+// ASM-NEXT:      neg r10
 // ASM-NEXT:      cmp rdi, rsi
-// ASM-NEXT:      cmovb rax, rcx
+// ASM-NEXT:      cmovb rax, r10
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi
 // ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r10d, r10d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

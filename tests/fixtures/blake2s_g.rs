@@ -234,10 +234,10 @@ fn main() {
 // ASM-NEXT:      xor esi, edx
 // ASM-NEXT:      xor r9d, edx
 // ASM-NEXT:      rol esi, 0x19
-// ASM-NEXT:      xor ecx, esi
+// ASM-NEXT:      xor esi, ecx
 // ASM-NEXT:      shl r9, 0x20
-// ASM-NEXT:      mov rax, rcx
-// ASM-NEXT:      or rax, r9
+// ASM-NEXT:      mov rax, r9
+// ASM-NEXT:      or rax, rsi
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi
@@ -274,11 +274,11 @@ fn main() {
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9blake2s_g:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 1900
-// MCA-NEXT:      Total Cycles: 1406
+// MCA-NEXT:      Total Cycles: 1504
 // MCA-NEXT:      Total uOps: 1900
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 1.35
-// MCA-NEXT:      IPC: 1.35
+// MCA-NEXT:      uOps Per Cycle: 1.26
+// MCA-NEXT:      IPC: 1.26
 // MCA-NEXT:      Block RThroughput: 3.5
 // FILECHECK-END MCA
 

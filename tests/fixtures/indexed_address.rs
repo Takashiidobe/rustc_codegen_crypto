@@ -315,12 +315,12 @@ fn main() {
 // ASM-NEXT:      jae short 4
 // ASM-NEXT:      mov rcx, rax
 // ASM-NEXT:      shl rcx, 5
-// ASM-NEXT:      vpxor ymm5, ymm0, ymmword ptr [rdi+rcx]
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rcx], ymm5
+// ASM-NEXT:      vpxor ymm4, ymm0, ymmword ptr [rdi+rcx]
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rcx], ymm4
 // ASM-NEXT:      add rax, 1
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      vpxor xmm0, xmm0, xmm0
-// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
+// ASM-NEXT:      vpxor xmm4, xmm4, xmm4
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      xor eax, eax
 // ASM-NEXT:      xor ecx, ecx
@@ -333,11 +333,11 @@ fn main() {
 // ASM-NEXT:      jae short 4
 // ASM-NEXT:      mov rcx, rax
 // ASM-NEXT:      shl rcx, 5
-// ASM-NEXT:      vmovdqu ymm3, ymmword ptr [rsi+rcx]
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rcx], ymm3
+// ASM-NEXT:      vmovdqu ymm2, ymmword ptr [rsi+rcx]
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rcx], ymm2
 // ASM-NEXT:      add rax, 1
 // ASM-NEXT:      jmp short 2
-// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
+// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      xor eax, eax
 // ASM-NEXT:      xor ecx, ecx
@@ -345,20 +345,20 @@ fn main() {
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9xor_words:
-// ASM-NEXT:      mov r8d, esi
-// ASM-NEXT:      xor eax, eax
-// ASM-NEXT:      cmp rax, 4
+// ASM-NEXT:      mov eax, esi
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      cmp rcx, 4
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      mov rcx, r8
-// ASM-NEXT:      xor ecx, dword ptr [rdi+rax*8+4]
-// ASM-NEXT:      mov dword ptr [rdi+rax*8+4], ecx
-// ASM-NEXT:      add rax, 1
+// ASM-NEXT:      mov rdx, rax
+// ASM-NEXT:      xor edx, dword ptr [rdi+rcx*8+4]
+// ASM-NEXT:      mov dword ptr [rdi+rcx*8+4], edx
+// ASM-NEXT:      add rcx, 1
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      xor eax, eax
 // ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi
 // ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

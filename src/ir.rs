@@ -835,6 +835,7 @@ fn cancel_xor_trees(func: &mut FuncIr) {
 
 /// Hoists loop-invariant pure operations (excluding scalar `Const`, which folds as an immediate)
 /// and loads (when the loop has no stores/calls) into single-entry `Goto` preheaders.
+#[allow(dead_code)]
 pub fn licm(func: &mut FuncIr) {
     let n = func.blocks.len();
     if n <= 1 {

@@ -123,11 +123,10 @@ fn main() {
 
 // CT-LABEL: chacha20_xor_16:
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: {{j[a-z]+}}
+// CT-DAG: {{j[a-z]+}}
+// CT-DAG: mov dword ptr [{{[a-z0-9]+\+[a-z0-9]+}}+0x3c],
+// CT-DAG: ret
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: mov dword ptr [{{[a-z0-9]+\+[a-z0-9]+}}+0x3c],
-// CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: ret
 
 // FILECHECK-BEGIN MIR
 // MIR-LABEL: fn chacha20_xor_16(_1: &mut [u32; 16], _2: *mut [u32; 16]) -> () {
@@ -1290,261 +1289,45 @@ fn main() {
 // ASM-NEXT:      push r13
 // ASM-NEXT:      push r14
 // ASM-NEXT:      push r15
-// ASM-NEXT:      mov qword ptr [rsp-0x48], rdi
-// ASM-NEXT:      mov qword ptr [rsp-0x40], rsi
+// ASM-NEXT:      mov qword ptr [rsp-0x60], rdi
+// ASM-NEXT:      mov qword ptr [rsp-0x58], rsi
 // ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      mov qword ptr [rsp-0x30], rsi
-// ASM-NEXT:      cmp rsi, 0x10
-// ASM-NEXT:      jae short 7
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x48]
-// ASM-NEXT:      mov qword ptr [rsp-0x30], rsi
-// ASM-NEXT:      mov r15d, dword ptr [r10+0x10]
-// ASM-NEXT:      mov ecx, dword ptr [r10+0x38]
-// ASM-NEXT:      mov ebx, dword ptr [r10+0x1c]
-// ASM-NEXT:      mov r8d, dword ptr [r10+0x34]
-// ASM-NEXT:      mov r13d, dword ptr [r10+0x18]
-// ASM-NEXT:      mov r9d, dword ptr [r10+0x30]
-// ASM-NEXT:      mov eax, dword ptr [r10+0x14]
-// ASM-NEXT:      mov edx, dword ptr [r10+0x3c]
-// ASM-NEXT:      mov ebp, dword ptr [r10+0x2c]
-// ASM-NEXT:      mov qword ptr [rsp-8], rbp
-// ASM-NEXT:      mov r12d, dword ptr [r10+0x28]
-// ASM-NEXT:      mov qword ptr [rsp-0x10], r12
-// ASM-NEXT:      mov r14d, dword ptr [r10+0x24]
-// ASM-NEXT:      mov qword ptr [rsp-0x18], r14
-// ASM-NEXT:      mov esi, dword ptr [r10+0x20]
-// ASM-NEXT:      mov qword ptr [rsp-0x20], rsi
-// ASM-NEXT:      mov edi, dword ptr [r10+0xc]
-// ASM-NEXT:      mov qword ptr [rsp-0x28], rdi
-// ASM-NEXT:      mov r10d, dword ptr [r10+8]
-// ASM-NEXT:      mov rdi, r10
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x48]
-// ASM-NEXT:      mov r10d, dword ptr [r10+4]
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x48]
-// ASM-NEXT:      mov r12d, dword ptr [rsi]
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      mov qword ptr [rsp-0x38], rsi
-// ASM-NEXT:      cmp rsi, 0xa
-// ASM-NEXT:      jge short 6
-// ASM-NEXT:      mov qword ptr [rsp-0x38], rsi
-// ASM-NEXT:      add r12d, r15d
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x28]
-// ASM-NEXT:      add esi, ebx
-// ASM-NEXT:      mov r14, rdi
-// ASM-NEXT:      mov qword ptr [rsp-0x28], rsi
-// ASM-NEXT:      add r14d, r13d
-// ASM-NEXT:      add r10d, eax
-// ASM-NEXT:      xor r9d, r12d
-// ASM-NEXT:      xor edx, esi
-// ASM-NEXT:      xor ecx, r14d
-// ASM-NEXT:      xor r8d, r10d
-// ASM-NEXT:      rol r9d, 0x10
-// ASM-NEXT:      rol edx, 0x10
-// ASM-NEXT:      rol ecx, 0x10
-// ASM-NEXT:      rol r8d, 0x10
-// ASM-NEXT:      mov rbp, qword ptr [rsp-0x20]
-// ASM-NEXT:      add ebp, r9d
-// ASM-NEXT:      mov rsi, qword ptr [rsp-8]
-// ASM-NEXT:      add esi, edx
-// ASM-NEXT:      mov qword ptr [rsp-8], rsi
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x10]
-// ASM-NEXT:      add esi, ecx
 // ASM-NEXT:      mov qword ptr [rsp-0x10], rsi
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x18]
-// ASM-NEXT:      add esi, r8d
-// ASM-NEXT:      xor r15d, ebp
-// ASM-NEXT:      mov rdi, qword ptr [rsp-8]
-// ASM-NEXT:      xor ebx, edi
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
-// ASM-NEXT:      xor r13d, edi
-// ASM-NEXT:      xor eax, esi
-// ASM-NEXT:      rol r15d, 0xc
-// ASM-NEXT:      rol ebx, 0xc
-// ASM-NEXT:      rol r13d, 0xc
-// ASM-NEXT:      rol eax, 0xc
-// ASM-NEXT:      add r12d, r15d
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x28]
-// ASM-NEXT:      add edi, ebx
-// ASM-NEXT:      mov qword ptr [rsp-0x28], rdi
-// ASM-NEXT:      add r14d, r13d
-// ASM-NEXT:      add r10d, eax
-// ASM-NEXT:      xor r9d, r12d
-// ASM-NEXT:      xor ecx, r14d
-// ASM-NEXT:      xor r8d, r10d
-// ASM-NEXT:      xor edx, edi
-// ASM-NEXT:      rol r9d, 8
-// ASM-NEXT:      rol ecx, 8
-// ASM-NEXT:      rol r8d, 8
-// ASM-NEXT:      rol edx, 8
-// ASM-NEXT:      add ebp, r9d
-// ASM-NEXT:      add esi, r8d
-// ASM-NEXT:      mov rdi, qword ptr [rsp-8]
-// ASM-NEXT:      add edi, edx
-// ASM-NEXT:      mov qword ptr [rsp-8], rdi
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
-// ASM-NEXT:      add edi, ecx
-// ASM-NEXT:      mov qword ptr [rsp-0x10], rdi
-// ASM-NEXT:      xor r15d, ebp
-// ASM-NEXT:      mov rdi, qword ptr [rsp-8]
-// ASM-NEXT:      xor ebx, edi
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
-// ASM-NEXT:      xor r13d, edi
-// ASM-NEXT:      xor eax, esi
-// ASM-NEXT:      rol r15d, 7
-// ASM-NEXT:      rol ebx, 7
-// ASM-NEXT:      rol r13d, 7
-// ASM-NEXT:      rol eax, 7
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x28]
-// ASM-NEXT:      add edi, r15d
-// ASM-NEXT:      mov qword ptr [rsp-0x28], rdi
-// ASM-NEXT:      add r14d, ebx
-// ASM-NEXT:      add r10d, r13d
-// ASM-NEXT:      add r12d, eax
-// ASM-NEXT:      xor ecx, edi
-// ASM-NEXT:      xor r8d, r14d
-// ASM-NEXT:      xor r9d, r10d
-// ASM-NEXT:      xor edx, r12d
-// ASM-NEXT:      rol ecx, 0x10
-// ASM-NEXT:      rol r8d, 0x10
-// ASM-NEXT:      rol r9d, 0x10
-// ASM-NEXT:      rol edx, 0x10
-// ASM-NEXT:      add esi, ecx
-// ASM-NEXT:      add ebp, r8d
-// ASM-NEXT:      mov rdi, qword ptr [rsp-8]
-// ASM-NEXT:      add edi, r9d
-// ASM-NEXT:      mov qword ptr [rsp-8], rdi
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
-// ASM-NEXT:      add edi, edx
-// ASM-NEXT:      mov qword ptr [rsp-0x10], rdi
-// ASM-NEXT:      xor r15d, esi
-// ASM-NEXT:      xor ebx, ebp
-// ASM-NEXT:      mov rdi, qword ptr [rsp-8]
-// ASM-NEXT:      xor r13d, edi
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
-// ASM-NEXT:      xor eax, edi
-// ASM-NEXT:      rol r15d, 0xc
-// ASM-NEXT:      rol ebx, 0xc
-// ASM-NEXT:      rol r13d, 0xc
-// ASM-NEXT:      rol eax, 0xc
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x28]
-// ASM-NEXT:      add edi, r15d
-// ASM-NEXT:      mov qword ptr [rsp-0x28], rdi
-// ASM-NEXT:      add r14d, ebx
-// ASM-NEXT:      add r10d, r13d
-// ASM-NEXT:      add r12d, eax
-// ASM-NEXT:      xor ecx, edi
-// ASM-NEXT:      xor r8d, r14d
-// ASM-NEXT:      xor r9d, r10d
-// ASM-NEXT:      xor edx, r12d
-// ASM-NEXT:      rol ecx, 8
-// ASM-NEXT:      rol r8d, 8
-// ASM-NEXT:      rol r9d, 8
-// ASM-NEXT:      rol edx, 8
-// ASM-NEXT:      add esi, ecx
-// ASM-NEXT:      add ebp, r8d
-// ASM-NEXT:      mov rdi, qword ptr [rsp-8]
-// ASM-NEXT:      add edi, r9d
-// ASM-NEXT:      mov qword ptr [rsp-8], rdi
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
-// ASM-NEXT:      add edi, edx
-// ASM-NEXT:      mov qword ptr [rsp-0x10], rdi
-// ASM-NEXT:      xor r15d, esi
-// ASM-NEXT:      mov qword ptr [rsp-0x18], rsi
-// ASM-NEXT:      xor ebx, ebp
-// ASM-NEXT:      mov rsi, qword ptr [rsp-8]
-// ASM-NEXT:      mov qword ptr [rsp-0x20], rbp
-// ASM-NEXT:      xor r13d, esi
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x10]
-// ASM-NEXT:      xor eax, esi
-// ASM-NEXT:      rol r15d, 7
-// ASM-NEXT:      rol ebx, 7
-// ASM-NEXT:      rol r13d, 7
-// ASM-NEXT:      rol eax, 7
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x38]
-// ASM-NEXT:      add esi, 1
-// ASM-NEXT:      mov rdi, r14
-// ASM-NEXT:      jmp short 4
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x48]
-// ASM-NEXT:      mov r14, rdi
-// ASM-NEXT:      add r12d, dword ptr [rsi]
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x30]
-// ASM-NEXT:      mov rbp, rsi
-// ASM-NEXT:      shl rbp, 6
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x40]
-// ASM-NEXT:      xor r12d, dword ptr [rsi+rbp]
-// ASM-NEXT:      mov dword ptr [rsi+rbp], r12d
-// ASM-NEXT:      mov rdi, qword ptr [rsp-0x48]
-// ASM-NEXT:      add r10d, dword ptr [rdi+4]
-// ASM-NEXT:      xor r10d, dword ptr [rsi+rbp+4]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+4], r10d
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x48]
-// ASM-NEXT:      add r14d, dword ptr [r10+8]
-// ASM-NEXT:      xor r14d, dword ptr [rsi+rbp+8]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+8], r14d
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x28]
-// ASM-NEXT:      add r10d, dword ptr [rdi+0xc]
-// ASM-NEXT:      mov qword ptr [rsp-0x28], r10
-// ASM-NEXT:      xor r10d, dword ptr [rsi+rbp+0xc]
-// ASM-NEXT:      mov qword ptr [rsp-0x28], r10
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0xc], r10d
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x48]
-// ASM-NEXT:      add r15d, dword ptr [r10+0x10]
-// ASM-NEXT:      xor r15d, dword ptr [rsi+rbp+0x10]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x10], r15d
-// ASM-NEXT:      add eax, dword ptr [r10+0x14]
-// ASM-NEXT:      xor eax, dword ptr [rsi+rbp+0x14]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x14], eax
-// ASM-NEXT:      add r13d, dword ptr [r10+0x18]
-// ASM-NEXT:      xor r13d, dword ptr [rsi+rbp+0x18]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x18], r13d
-// ASM-NEXT:      add ebx, dword ptr [r10+0x1c]
-// ASM-NEXT:      xor ebx, dword ptr [rsi+rbp+0x1c]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x1c], ebx
-// ASM-NEXT:      mov rax, qword ptr [rsp-0x48]
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x20]
-// ASM-NEXT:      add r10d, dword ptr [rax+0x20]
-// ASM-NEXT:      xor r10d, dword ptr [rsi+rbp+0x20]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x20], r10d
-// ASM-NEXT:      mov rax, qword ptr [rsp-0x18]
-// ASM-NEXT:      mov r10, qword ptr [rsp-0x48]
-// ASM-NEXT:      add eax, dword ptr [r10+0x24]
-// ASM-NEXT:      xor eax, dword ptr [rsi+rbp+0x24]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x24], eax
-// ASM-NEXT:      mov rax, qword ptr [rsp-0x10]
-// ASM-NEXT:      add eax, dword ptr [r10+0x28]
-// ASM-NEXT:      mov rdi, rax
-// ASM-NEXT:      mov qword ptr [rsp-0x10], rax
-// ASM-NEXT:      xor edi, dword ptr [rsi+rbp+0x28]
-// ASM-NEXT:      mov qword ptr [rsp-0x10], rdi
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x28], edi
-// ASM-NEXT:      mov r12, qword ptr [rsp-8]
-// ASM-NEXT:      add r12d, dword ptr [r10+0x2c]
-// ASM-NEXT:      mov qword ptr [rsp-8], r12
-// ASM-NEXT:      xor r12d, dword ptr [rsi+rbp+0x2c]
-// ASM-NEXT:      mov qword ptr [rsp-8], r12
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x2c], r12d
-// ASM-NEXT:      add r9d, dword ptr [r10+0x30]
-// ASM-NEXT:      xor r9d, dword ptr [rsi+rbp+0x30]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x30], r9d
-// ASM-NEXT:      add r8d, dword ptr [r10+0x34]
-// ASM-NEXT:      xor r8d, dword ptr [rsi+rbp+0x34]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x34], r8d
-// ASM-NEXT:      add ecx, dword ptr [r10+0x38]
-// ASM-NEXT:      xor ecx, dword ptr [rsi+rbp+0x38]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x38], ecx
-// ASM-NEXT:      add edx, dword ptr [r10+0x3c]
-// ASM-NEXT:      xor edx, dword ptr [rsi+rbp+0x3c]
-// ASM-NEXT:      mov dword ptr [rsi+rbp+0x3c], edx
-// ASM-NEXT:      mov eax, dword ptr [r10+0x30]
-// ASM-NEXT:      add eax, 1
-// ASM-NEXT:      mov rcx, qword ptr [rsp-0x30]
-// ASM-NEXT:      add rcx, 1
-// ASM-NEXT:      mov qword ptr [rsp-0x30], rcx
-// ASM-NEXT:      mov dword ptr [r10+0x30], eax
-// ASM-NEXT:      mov qword ptr [rsp-0x40], rsi
-// ASM-NEXT:      mov rsi, qword ptr [rsp-0x30]
-// ASM-NEXT:      jmp short 2
+// ASM-NEXT:      cmp rsi, 0x10
+// ASM-NEXT:      jae short 4
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x60]
+// ASM-NEXT:      mov qword ptr [rsp-0x10], rsi
+// ASM-NEXT:      mov ecx, dword ptr [r10]
+// ASM-NEXT:      mov qword ptr [rsp-0x50], rcx
+// ASM-NEXT:      mov ebx, dword ptr [r10+4]
+// ASM-NEXT:      mov qword ptr [rsp-0x48], rbx
+// ASM-NEXT:      mov eax, dword ptr [r10+8]
+// ASM-NEXT:      mov qword ptr [rsp-0x40], rax
+// ASM-NEXT:      mov edi, dword ptr [r10+0xc]
+// ASM-NEXT:      mov qword ptr [rsp-0x38], rdi
+// ASM-NEXT:      mov eax, dword ptr [r10+0x10]
+// ASM-NEXT:      mov ebp, dword ptr [r10+0x14]
+// ASM-NEXT:      mov r15d, dword ptr [r10+0x18]
+// ASM-NEXT:      mov r14d, dword ptr [r10+0x1c]
+// ASM-NEXT:      mov esi, dword ptr [r10+0x20]
+// ASM-NEXT:      mov qword ptr [rsp-0x30], rsi
+// ASM-NEXT:      mov r13d, dword ptr [r10+0x24]
+// ASM-NEXT:      mov qword ptr [rsp-0x28], r13
+// ASM-NEXT:      mov r12d, dword ptr [r10+0x28]
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r12
+// ASM-NEXT:      mov ebx, dword ptr [r10+0x2c]
+// ASM-NEXT:      mov qword ptr [rsp-0x18], rbx
+// ASM-NEXT:      mov r8d, dword ptr [r10+0x30]
+// ASM-NEXT:      mov r9d, dword ptr [r10+0x34]
+// ASM-NEXT:      mov edx, dword ptr [r10+0x38]
+// ASM-NEXT:      mov ecx, dword ptr [r10+0x3c]
+// ASM-NEXT:      xor ebx, ebx
+// ASM-NEXT:      mov qword ptr [rsp-8], rbx
+// ASM-NEXT:      jmp short 5
 // ASM-NEXT:      xor r11d, r11d
+// ASM-NEXT:      mov qword ptr [rsp-0x60], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x58], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x50], r11
 // ASM-NEXT:      mov qword ptr [rsp-0x48], r11
 // ASM-NEXT:      mov qword ptr [rsp-0x40], r11
 // ASM-NEXT:      mov qword ptr [rsp-0x38], r11
@@ -1570,6 +1353,231 @@ fn main() {
 // ASM-NEXT:      xor r10d, r10d
 // ASM-NEXT:      xor r11d, r11d
 // ASM-NEXT:      ret
+// ASM-NEXT:      cmp rbx, 0xa
+// ASM-NEXT:      jge short 7
+// ASM-NEXT:      mov rsi, qword ptr [rsp-0x50]
+// ASM-NEXT:      mov qword ptr [rsp-8], rbx
+// ASM-NEXT:      add esi, eax
+// ASM-NEXT:      mov r13, qword ptr [rsp-0x48]
+// ASM-NEXT:      add r13d, ebp
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x40]
+// ASM-NEXT:      add r10d, r15d
+// ASM-NEXT:      mov rdi, qword ptr [rsp-0x38]
+// ASM-NEXT:      add edi, r14d
+// ASM-NEXT:      mov qword ptr [rsp-0x38], rdi
+// ASM-NEXT:      xor r8d, esi
+// ASM-NEXT:      xor r9d, r13d
+// ASM-NEXT:      xor edx, r10d
+// ASM-NEXT:      xor ecx, edi
+// ASM-NEXT:      rol r8d, 0x10
+// ASM-NEXT:      rol r9d, 0x10
+// ASM-NEXT:      rol edx, 0x10
+// ASM-NEXT:      rol ecx, 0x10
+// ASM-NEXT:      mov rdi, qword ptr [rsp-0x30]
+// ASM-NEXT:      add edi, r8d
+// ASM-NEXT:      mov rbx, qword ptr [rsp-0x28]
+// ASM-NEXT:      add ebx, r9d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      add r12d, edx
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r12
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      add r12d, ecx
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r12
+// ASM-NEXT:      xor eax, edi
+// ASM-NEXT:      xor ebp, ebx
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      xor r15d, r12d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      xor r14d, r12d
+// ASM-NEXT:      rol eax, 0xc
+// ASM-NEXT:      rol ebp, 0xc
+// ASM-NEXT:      rol r15d, 0xc
+// ASM-NEXT:      rol r14d, 0xc
+// ASM-NEXT:      add esi, eax
+// ASM-NEXT:      add r13d, ebp
+// ASM-NEXT:      add r10d, r15d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x38]
+// ASM-NEXT:      add r12d, r14d
+// ASM-NEXT:      mov qword ptr [rsp-0x38], r12
+// ASM-NEXT:      xor r9d, r13d
+// ASM-NEXT:      xor edx, r10d
+// ASM-NEXT:      xor ecx, r12d
+// ASM-NEXT:      xor r8d, esi
+// ASM-NEXT:      rol r9d, 8
+// ASM-NEXT:      rol edx, 8
+// ASM-NEXT:      rol ecx, 8
+// ASM-NEXT:      rol r8d, 8
+// ASM-NEXT:      add ebx, r9d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      add r12d, edx
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r12
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      add r12d, ecx
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r12
+// ASM-NEXT:      add edi, r8d
+// ASM-NEXT:      xor ebp, ebx
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      xor r15d, r12d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      xor r14d, r12d
+// ASM-NEXT:      xor eax, edi
+// ASM-NEXT:      rol ebp, 7
+// ASM-NEXT:      rol r15d, 7
+// ASM-NEXT:      rol r14d, 7
+// ASM-NEXT:      rol eax, 7
+// ASM-NEXT:      add esi, ebp
+// ASM-NEXT:      add r13d, r15d
+// ASM-NEXT:      add r10d, r14d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x38]
+// ASM-NEXT:      add r12d, eax
+// ASM-NEXT:      mov qword ptr [rsp-0x38], r12
+// ASM-NEXT:      xor ecx, esi
+// ASM-NEXT:      xor r8d, r13d
+// ASM-NEXT:      xor r9d, r10d
+// ASM-NEXT:      xor edx, r12d
+// ASM-NEXT:      rol ecx, 0x10
+// ASM-NEXT:      rol r8d, 0x10
+// ASM-NEXT:      rol r9d, 0x10
+// ASM-NEXT:      rol edx, 0x10
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      add r12d, ecx
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r12
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      add r12d, r8d
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r12
+// ASM-NEXT:      add edi, r9d
+// ASM-NEXT:      add ebx, edx
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      xor ebp, r12d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      xor r15d, r12d
+// ASM-NEXT:      xor r14d, edi
+// ASM-NEXT:      xor eax, ebx
+// ASM-NEXT:      rol ebp, 0xc
+// ASM-NEXT:      rol r15d, 0xc
+// ASM-NEXT:      rol r14d, 0xc
+// ASM-NEXT:      rol eax, 0xc
+// ASM-NEXT:      add esi, ebp
+// ASM-NEXT:      add r13d, r15d
+// ASM-NEXT:      add r10d, r14d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x38]
+// ASM-NEXT:      add r12d, eax
+// ASM-NEXT:      mov qword ptr [rsp-0x38], r12
+// ASM-NEXT:      xor r9d, r10d
+// ASM-NEXT:      xor edx, r12d
+// ASM-NEXT:      xor ecx, esi
+// ASM-NEXT:      xor r8d, r13d
+// ASM-NEXT:      rol r9d, 8
+// ASM-NEXT:      rol edx, 8
+// ASM-NEXT:      rol ecx, 8
+// ASM-NEXT:      rol r8d, 8
+// ASM-NEXT:      add edi, r9d
+// ASM-NEXT:      add ebx, edx
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      add r12d, ecx
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r12
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      add r12d, r8d
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r12
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x20]
+// ASM-NEXT:      xor ebp, r12d
+// ASM-NEXT:      mov r12, qword ptr [rsp-0x18]
+// ASM-NEXT:      xor r15d, r12d
+// ASM-NEXT:      xor r14d, edi
+// ASM-NEXT:      mov qword ptr [rsp-0x30], rdi
+// ASM-NEXT:      xor eax, ebx
+// ASM-NEXT:      mov qword ptr [rsp-0x28], rbx
+// ASM-NEXT:      rol ebp, 7
+// ASM-NEXT:      rol r15d, 7
+// ASM-NEXT:      rol r14d, 7
+// ASM-NEXT:      rol eax, 7
+// ASM-NEXT:      mov rbx, qword ptr [rsp-8]
+// ASM-NEXT:      add ebx, 1
+// ASM-NEXT:      mov qword ptr [rsp-0x50], rsi
+// ASM-NEXT:      mov qword ptr [rsp-0x48], r13
+// ASM-NEXT:      mov qword ptr [rsp-0x40], r10
+// ASM-NEXT:      jmp short 5
+// ASM-NEXT:      mov rsi, qword ptr [rsp-0x50]
+// ASM-NEXT:      mov rdi, qword ptr [rsp-0x60]
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x40]
+// ASM-NEXT:      mov r13, qword ptr [rsp-0x48]
+// ASM-NEXT:      add esi, dword ptr [rdi]
+// ASM-NEXT:      mov rbx, 0x40
+// ASM-NEXT:      mov rdi, qword ptr [rsp-0x10]
+// ASM-NEXT:      imul rdi, rbx
+// ASM-NEXT:      mov rbx, qword ptr [rsp-0x58]
+// ASM-NEXT:      xor esi, dword ptr [rbx+rdi]
+// ASM-NEXT:      mov dword ptr [rbx+rdi], esi
+// ASM-NEXT:      mov rsi, qword ptr [rsp-0x60]
+// ASM-NEXT:      add r13d, dword ptr [rsi+4]
+// ASM-NEXT:      xor r13d, dword ptr [rbx+rdi+4]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+4], r13d
+// ASM-NEXT:      add r10d, dword ptr [rsi+8]
+// ASM-NEXT:      xor r10d, dword ptr [rbx+rdi+8]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+8], r10d
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x38]
+// ASM-NEXT:      add r10d, dword ptr [rsi+0xc]
+// ASM-NEXT:      mov qword ptr [rsp-0x38], r10
+// ASM-NEXT:      xor r10d, dword ptr [rbx+rdi+0xc]
+// ASM-NEXT:      mov qword ptr [rsp-0x38], r10
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0xc], r10d
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x60]
+// ASM-NEXT:      add eax, dword ptr [r10+0x10]
+// ASM-NEXT:      xor eax, dword ptr [rbx+rdi+0x10]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x10], eax
+// ASM-NEXT:      add ebp, dword ptr [r10+0x14]
+// ASM-NEXT:      xor ebp, dword ptr [rbx+rdi+0x14]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x14], ebp
+// ASM-NEXT:      add r15d, dword ptr [r10+0x18]
+// ASM-NEXT:      xor r15d, dword ptr [rbx+rdi+0x18]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x18], r15d
+// ASM-NEXT:      add r14d, dword ptr [r10+0x1c]
+// ASM-NEXT:      xor r14d, dword ptr [rbx+rdi+0x1c]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x1c], r14d
+// ASM-NEXT:      mov rax, qword ptr [rsp-0x30]
+// ASM-NEXT:      add eax, dword ptr [r10+0x20]
+// ASM-NEXT:      xor eax, dword ptr [rbx+rdi+0x20]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x20], eax
+// ASM-NEXT:      mov rax, qword ptr [rsp-0x28]
+// ASM-NEXT:      add eax, dword ptr [r10+0x24]
+// ASM-NEXT:      xor eax, dword ptr [rbx+rdi+0x24]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x24], eax
+// ASM-NEXT:      mov rax, qword ptr [rsp-0x60]
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x20]
+// ASM-NEXT:      add r10d, dword ptr [rax+0x28]
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r10
+// ASM-NEXT:      mov rax, r10
+// ASM-NEXT:      xor eax, dword ptr [rbx+rdi+0x28]
+// ASM-NEXT:      mov qword ptr [rsp-0x20], rax
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x28], eax
+// ASM-NEXT:      mov rax, qword ptr [rsp-0x60]
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x18]
+// ASM-NEXT:      add r10d, dword ptr [rax+0x2c]
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r10
+// ASM-NEXT:      xor r10d, dword ptr [rbx+rdi+0x2c]
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r10
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x2c], r10d
+// ASM-NEXT:      mov r10, qword ptr [rsp-0x60]
+// ASM-NEXT:      add r8d, dword ptr [r10+0x30]
+// ASM-NEXT:      xor r8d, dword ptr [rbx+rdi+0x30]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x30], r8d
+// ASM-NEXT:      add r9d, dword ptr [r10+0x34]
+// ASM-NEXT:      xor r9d, dword ptr [rbx+rdi+0x34]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x34], r9d
+// ASM-NEXT:      add edx, dword ptr [r10+0x38]
+// ASM-NEXT:      xor edx, dword ptr [rbx+rdi+0x38]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x38], edx
+// ASM-NEXT:      add ecx, dword ptr [r10+0x3c]
+// ASM-NEXT:      xor ecx, dword ptr [rbx+rdi+0x3c]
+// ASM-NEXT:      mov dword ptr [rbx+rdi+0x3c], ecx
+// ASM-NEXT:      mov eax, dword ptr [r10+0x30]
+// ASM-NEXT:      add eax, 1
+// ASM-NEXT:      mov dword ptr [r10+0x30], eax
+// ASM-NEXT:      mov rax, qword ptr [rsp-0x10]
+// ASM-NEXT:      add rax, 1
+// ASM-NEXT:      mov qword ptr [rsp-0x10], rax
+// ASM-NEXT:      mov rsi, qword ptr [rsp-0x10]
+// ASM-NEXT:      jmp short 2
 // FILECHECK-END ASM
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)

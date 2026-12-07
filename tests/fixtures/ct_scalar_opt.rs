@@ -176,22 +176,22 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15scalar_opt_demo:
-// ASM-NEXT:      movzx r10, dil
-// ASM-NEXT:      movsx rax, sil
-// ASM-NEXT:      add r10, rax
-// ASM-NEXT:      lea eax, [rdx+rdx*4]
-// ASM-NEXT:      add rax, r10
+// ASM-NEXT:      movzx rax, dil
+// ASM-NEXT:      movsx rsi, sil
+// ASM-NEXT:      add rax, rsi
+// ASM-NEXT:      lea esi, [rdx+rdx*4]
+// ASM-NEXT:      add rsi, rax
 // ASM-NEXT:      rol rcx, 0x14
-// ASM-NEXT:      xor rcx, rax
+// ASM-NEXT:      xor rcx, rsi
 // ASM-NEXT:      test edx, edx
-// ASM-NEXT:      sete al
-// ASM-NEXT:      movzx rax, al
-// ASM-NEXT:      xor rax, rcx
+// ASM-NEXT:      sete dl
+// ASM-NEXT:      movzx rdx, dl
+// ASM-NEXT:      mov rax, rcx
+// ASM-NEXT:      xor rax, rdx
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi
 // ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r10d, r10d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -214,13 +214,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15scalar_opt_demo:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 1100
-// MCA-NEXT:      Total Cycles: 280
-// MCA-NEXT:      Total uOps: 1100
+// MCA-NEXT:      Instructions: 1200
+// MCA-NEXT:      Total Cycles: 355
+// MCA-NEXT:      Total uOps: 1200
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.93
-// MCA-NEXT:      IPC: 3.93
-// MCA-NEXT:      Block RThroughput: 2.0
+// MCA-NEXT:      uOps Per Cycle: 3.38
+// MCA-NEXT:      IPC: 3.38
+// MCA-NEXT:      Block RThroughput: 2.3
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

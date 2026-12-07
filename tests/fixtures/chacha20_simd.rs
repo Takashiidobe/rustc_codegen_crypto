@@ -280,37 +280,34 @@ fn main() {
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14chacha20_qr_x4:
 // ASM-NEXT:      vpaddd xmm0, xmm0, xmm1
-// ASM-NEXT:      vpxor xmm4, xmm3, xmm0
-// ASM-NEXT:      vmovdqa xmm8, xmm2
-// ASM-NEXT:      vmovdqa xmm3, xmmword ptr [rip + .Lcrypto_const0]
-// ASM-NEXT:      vpshufb xmm2, xmm4, xmm3
-// ASM-NEXT:      vmovdqa xmm3, xmm8
-// ASM-NEXT:      vpaddd xmm3, xmm3, xmm2
-// ASM-NEXT:      vpxor xmm5, xmm1, xmm3
-// ASM-NEXT:      vpslld xmm15, xmm5, 0xc
-// ASM-NEXT:      vpsrld xmm7, xmm5, 0x14
-// ASM-NEXT:      vpor xmm7, xmm7, xmm15
-// ASM-NEXT:      vpaddd xmm9, xmm0, xmm7
-// ASM-NEXT:      vpxor xmm11, xmm2, xmm9
-// ASM-NEXT:      vmovdqa xmm4, xmmword ptr [rip + .Lcrypto_const1]
-// ASM-NEXT:      vpshufb xmm14, xmm11, xmm4
-// ASM-NEXT:      vpaddd xmm0, xmm3, xmm14
-// ASM-NEXT:      vpxor xmm1, xmm7, xmm0
-// ASM-NEXT:      vpxor xmm0, xmm14, xmm0
+// ASM-NEXT:      vpxor xmm3, xmm3, xmm0
+// ASM-NEXT:      vmovdqa xmm4, xmmword ptr [rip + .Lcrypto_const0]
+// ASM-NEXT:      vpshufb xmm3, xmm3, xmm4
+// ASM-NEXT:      vpaddd xmm2, xmm2, xmm3
+// ASM-NEXT:      vpxor xmm4, xmm1, xmm2
+// ASM-NEXT:      vpslld xmm15, xmm4, 0xc
+// ASM-NEXT:      vpsrld xmm6, xmm4, 0x14
+// ASM-NEXT:      vpor xmm6, xmm6, xmm15
+// ASM-NEXT:      vpaddd xmm8, xmm0, xmm6
+// ASM-NEXT:      vpxor xmm10, xmm3, xmm8
+// ASM-NEXT:      vmovdqa xmm12, xmmword ptr [rip + .Lcrypto_const1]
+// ASM-NEXT:      vpshufb xmm14, xmm10, xmm12
+// ASM-NEXT:      vpaddd xmm0, xmm2, xmm14
+// ASM-NEXT:      vpxor xmm1, xmm6, xmm0
+// ASM-NEXT:      vpxor xmm0, xmm0, xmm14
 // ASM-NEXT:      vpslld xmm15, xmm1, 7
 // ASM-NEXT:      vpsrld xmm1, xmm1, 0x19
 // ASM-NEXT:      vpor xmm1, xmm1, xmm15
-// ASM-NEXT:      vpxor xmm1, xmm9, xmm1
+// ASM-NEXT:      vpxor xmm1, xmm8, xmm1
 // ASM-NEXT:      vpxor xmm0, xmm1, xmm0
 // ASM-NEXT:      vpxor xmm1, xmm1, xmm1
 // ASM-NEXT:      vpxor xmm2, xmm2, xmm2
 // ASM-NEXT:      vpxor xmm3, xmm3, xmm3
 // ASM-NEXT:      vpxor xmm4, xmm4, xmm4
-// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
-// ASM-NEXT:      vpxor xmm7, xmm7, xmm7
+// ASM-NEXT:      vpxor xmm6, xmm6, xmm6
 // ASM-NEXT:      vpxor xmm8, xmm8, xmm8
-// ASM-NEXT:      vpxor xmm9, xmm9, xmm9
-// ASM-NEXT:      vpxor xmm11, xmm11, xmm11
+// ASM-NEXT:      vpxor xmm10, xmm10, xmm10
+// ASM-NEXT:      vpxor xmm12, xmm12, xmm12
 // ASM-NEXT:      vpxor xmm14, xmm14, xmm14
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      ret
@@ -345,13 +342,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14chacha20_qr_x4:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 2300
+// MCA-NEXT:      Instructions: 2100
 // MCA-NEXT:      Total Cycles: 1607
-// MCA-NEXT:      Total uOps: 2300
+// MCA-NEXT:      Total uOps: 2100
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 1.43
-// MCA-NEXT:      IPC: 1.43
-// MCA-NEXT:      Block RThroughput: 5.0
+// MCA-NEXT:      uOps Per Cycle: 1.31
+// MCA-NEXT:      IPC: 1.31
+// MCA-NEXT:      Block RThroughput: 4.3
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

@@ -25,8 +25,8 @@ fn main() {
 // CT: vmovdqu xmm
 // CT: vpxor xmm
 // CT: vpor xmm
-// CT: vpextrq
-// CT: vmovq
+// CT-DAG: vpextrq
+// CT-DAG: vmovq
 // CT: ret
 
 // FILECHECK-BEGIN MIR
@@ -112,20 +112,20 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11ct_eq_bytes:
-// ASM-NEXT:      mov rcx, 0x40
 // ASM-NEXT:      xor eax, eax
-// ASM-NEXT:      vpxor xmm0, xmm0, xmm0
+// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
+// ASM-NEXT:      mov rcx, 0x40
 // ASM-NEXT:      cmp rax, rcx
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      lea rdx, [rax+rsi]
-// ASM-NEXT:      lea r8, [rax+rdi]
-// ASM-NEXT:      vmovdqu xmm1, xmmword ptr [r8]
-// ASM-NEXT:      vpxor xmm1, xmm1, xmmword ptr [rdx]
-// ASM-NEXT:      vpor xmm0, xmm0, xmm1
+// ASM-NEXT:      lea rdx, [rdi+rax]
+// ASM-NEXT:      vmovdqu xmm0, xmmword ptr [rdx]
+// ASM-NEXT:      lea rdx, [rsi+rax]
+// ASM-NEXT:      vpxor xmm0, xmm0, xmmword ptr [rdx]
+// ASM-NEXT:      vpor xmm5, xmm5, xmm0
 // ASM-NEXT:      lea rax, [rax+0x10]
 // ASM-NEXT:      jmp short 2
-// ASM-NEXT:      vpextrq rdx, xmm0, 1
-// ASM-NEXT:      vmovq rcx, xmm0
+// ASM-NEXT:      vmovq rcx, xmm5
+// ASM-NEXT:      vpextrq rdx, xmm5, 1
 // ASM-NEXT:      or rcx, rdx
 // ASM-NEXT:      mov rdx, rcx
 // ASM-NEXT:      shr rdx, 0x20
@@ -139,17 +139,17 @@ fn main() {
 // ASM-NEXT:      movzx rcx, cl
 // ASM-NEXT:      cmp rax, 0x46
 // ASM-NEXT:      jae short 7
-// ASM-NEXT:      movzx r8, byte ptr [rsi+rax]
 // ASM-NEXT:      movzx rdx, byte ptr [rdi+rax]
-// ASM-NEXT:      xor edx, r8d
-// ASM-NEXT:      or ecx, edx
+// ASM-NEXT:      movzx r8, byte ptr [rsi+rax]
+// ASM-NEXT:      xor rdx, r8
+// ASM-NEXT:      or rcx, rdx
 // ASM-NEXT:      add rax, 1
 // ASM-NEXT:      jmp short 5
 // ASM-NEXT:      test rcx, rcx
 // ASM-NEXT:      sete al
 // ASM-NEXT:      movzx rax, al
 // ASM-NEXT:      vpxor xmm0, xmm0, xmm0
-// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi

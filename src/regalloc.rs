@@ -635,6 +635,7 @@ fn schedule_block(bb: &mut ir::BasicBlock, total_uses: &[usize], num_vregs: usiz
             .min_by_key(|&pos| {
                 let idx = ready[pos];
                 let inst = &bb.insts[idx];
+                let is_entry_arg = !matches!(inst.op, Op::Arg { .. } | Op::VArg { .. } | Op::StackArg { .. });
                 let is_const = matches!(inst.op, Op::Const(_) | Op::VConst(_));
                 let mut seen_uses: Vec<VReg> = Vec::new();
                 inst.op.visit_uses(|v| {
@@ -658,7 +659,7 @@ fn schedule_block(bb: &mut ir::BasicBlock, total_uses: &[usize], num_vregs: usiz
                 }
                 let defs = 1 + usize::from(inst.dst2.is_some());
                 let net_delta = (defs as isize) - freed;
-                (is_const, net_delta, -freed, -(height[idx] as isize), idx)
+                (is_entry_arg, is_const, net_delta, -freed, -(height[idx] as isize), idx)
             })
             .unwrap();
 

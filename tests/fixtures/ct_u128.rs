@@ -189,10 +189,10 @@ fn main() {
 // ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
-// ASM-NEXT:      mulx r10, r9, rcx
+// ASM-NEXT:      mulx rax, rcx, rcx
 // ASM-NEXT:      mov rdx, rsi
-// ASM-NEXT:      add rdi, r9
-// ASM-NEXT:      adc rdx, r10
+// ASM-NEXT:      add rdi, rcx
+// ASM-NEXT:      adc rdx, rax
 // ASM-NEXT:      mov r10, rdi
 // ASM-NEXT:      shr r10, 0x2c
 // ASM-NEXT:      mov rcx, rdx

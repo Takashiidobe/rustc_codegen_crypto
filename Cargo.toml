@@ -9,7 +9,7 @@ test = false
 doctest = false
 
 [dependencies]
-egg = "0.11.0"
+egglog = "3.0.0"
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "encoder", "block_encoder", "code_asm", "intel"] }
 miette = "7.6.0"
 object = { version = "0.41.0", default-features = false, features = ["std", "write"] }

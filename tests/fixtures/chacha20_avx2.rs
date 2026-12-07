@@ -690,19 +690,19 @@ fn main() {
 // ASM-NEXT:      vpaddd ymm1, ymm2, ymmword ptr [rdi]
 // ASM-NEXT:      vpxor ymm0, ymm1, ymmword ptr [rdi+0x60]
 // ASM-NEXT:      vmovdqa ymm3, ymmword ptr [rip + .Lcrypto_const0]
-// ASM-NEXT:      vpshufb ymm4, ymm0, ymm3
-// ASM-NEXT:      vpaddd ymm0, ymm4, ymmword ptr [rdi+0x40]
+// ASM-NEXT:      vpshufb ymm3, ymm0, ymm3
+// ASM-NEXT:      vpaddd ymm0, ymm3, ymmword ptr [rdi+0x40]
 // ASM-NEXT:      vpxor ymm2, ymm2, ymm0
 // ASM-NEXT:      vpslld ymm15, ymm2, 0xc
-// ASM-NEXT:      vpsrld ymm3, ymm2, 0x14
-// ASM-NEXT:      vpor ymm3, ymm3, ymm15
-// ASM-NEXT:      vpaddd ymm5, ymm1, ymm3
-// ASM-NEXT:      vpxor ymm7, ymm4, ymm5
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi], ymm5
-// ASM-NEXT:      vmovdqa ymm1, ymmword ptr [rip + .Lcrypto_const1]
-// ASM-NEXT:      vpshufb ymm11, ymm7, ymm1
+// ASM-NEXT:      vpsrld ymm2, ymm2, 0x14
+// ASM-NEXT:      vpor ymm2, ymm2, ymm15
+// ASM-NEXT:      vpaddd ymm4, ymm1, ymm2
+// ASM-NEXT:      vpxor ymm6, ymm3, ymm4
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi], ymm4
+// ASM-NEXT:      vmovdqa ymm9, ymmword ptr [rip + .Lcrypto_const1]
+// ASM-NEXT:      vpshufb ymm11, ymm6, ymm9
 // ASM-NEXT:      vpaddd ymm13, ymm0, ymm11
-// ASM-NEXT:      vpxor ymm0, ymm3, ymm13
+// ASM-NEXT:      vpxor ymm0, ymm2, ymm13
 // ASM-NEXT:      vpslld ymm15, ymm0, 7
 // ASM-NEXT:      vpsrld ymm0, ymm0, 0x19
 // ASM-NEXT:      vpor ymm0, ymm0, ymm15
@@ -714,8 +714,8 @@ fn main() {
 // ASM-NEXT:      vpxor xmm2, xmm2, xmm2
 // ASM-NEXT:      vpxor xmm3, xmm3, xmm3
 // ASM-NEXT:      vpxor xmm4, xmm4, xmm4
-// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
-// ASM-NEXT:      vpxor xmm7, xmm7, xmm7
+// ASM-NEXT:      vpxor xmm6, xmm6, xmm6
+// ASM-NEXT:      vpxor xmm9, xmm9, xmm9
 // ASM-NEXT:      vpxor xmm11, xmm11, xmm11
 // ASM-NEXT:      vpxor xmm13, xmm13, xmm13
 // ASM-NEXT:      vzeroupper
