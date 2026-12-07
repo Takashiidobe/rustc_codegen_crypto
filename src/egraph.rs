@@ -6,7 +6,7 @@ use egglog::extract::{CostModel, Extractor};
 use egglog::{EGraph, Enode, Function, Term, TermDag, TermId, Value, add_primitive};
 
 use crate::error::{CodegenError, Result};
-use crate::ir::{self, CmpCond, FuncIr, Inst, IntKind, Op, VReg};
+use crate::ir::{self, CmpCond, FuncIr, Inst, IntKind, Op, Terminator, VReg};
 use crate::rvsdg::{self, Region, RegionTerm, RvsdgFunc, RvsdgNode};
 
 const RAW_U64: IntKind = IntKind { bits: 64, signed: false, is_bool: false, is_vec: false };
@@ -493,6 +493,31 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
 (rule ((= e (V512Or (V512Shl32 x k1) (V512Shr32 x k2))) (rot-pair k1 k2 32)) ((union e (V512Rol32 x k1))))
 (rewrite (V512Xor (V512And e f) (V512AndNot e g)) (V512Ternlog32 e f g 202))
 (rewrite (V512Xor (V512Xor (V512And a b) (V512And a c)) (V512And b c)) (V512Ternlog32 a b c 232))
+
+; Load-forwarding, load-past-non-overlapping-store, and dead-store elimination
+(rule ((= e (Load (Store mem base val off k) base off k)) (is-u64-kind k)) ((union e val)))
+(rule ((= e (Load (Store mem base val off k) base off k)) (is-u32-kind k)) ((union e (NormU32 val))))
+(rewrite (VLoad (VStore mem base val off) base off) val)
+(rewrite (V256Load (V256Store mem base val off) base off) val)
+(rewrite (V512Load (V512Store mem base val off) base off) val)
+
+(rule ((= e (Load (Store mem base val off2 k2) base off1 k1)) (non-overlap-k off1 k1 off2 k2))
+      ((union e (Load mem base off1 k1))))
+(rule ((= e (VLoad (VStore mem base val off2) base off1)) (non-overlap-bytes off1 16 off2 16))
+      ((union e (VLoad mem base off1))))
+(rule ((= e (V256Load (V256Store mem base val off2) base off1)) (non-overlap-bytes off1 32 off2 32))
+      ((union e (V256Load mem base off1))))
+(rule ((= e (V512Load (V512Store mem base val off2) base off1)) (non-overlap-bytes off1 64 off2 64))
+      ((union e (V512Load mem base off1))))
+
+(rewrite (Store (Store mem base v1 off k) base v2 off k) (Store mem base v2 off k))
+(rewrite (VStore (VStore mem base v1 off) base v2 off) (VStore mem base v2 off))
+(rewrite (V256Store (V256Store mem base v1 off) base v2 off) (V256Store mem base v2 off))
+(rewrite (V512Store (V512Store mem base v1 off) base v2 off) (V512Store mem base v2 off))
+(rule ((= e (Store (Store mem base v1 off1 k1) base v2 off2 k2))
+       (non-overlap-k off1 k1 off2 k2)
+       (< off2 off1))
+      ((union e (Store (Store mem base v2 off2 k2) base v1 off1 k1))))
 "#,
     );
 
@@ -528,6 +553,21 @@ fn rot_fuse_fn(a: i64, b: i64, fl: i64, sl: i64, width: u64) -> i64 {
     ((d1 + d2) & mask) as i64
 }
 
+fn is_scalar_kind_fn(k: i64, bits: u32) -> Option<()> {
+    let kind = unpack_kind(k as u64);
+    (!kind.is_vec && kind.bits == bits && !kind.signed && !kind.is_bool).then_some(())
+}
+
+fn non_overlap_k_fn(off1: i64, k1: i64, off2: i64, k2: i64) -> Option<()> {
+    let sz1 = (unpack_kind(k1 as u64).bits / 8).max(1) as i32;
+    let sz2 = (unpack_kind(k2 as u64).bits / 8).max(1) as i32;
+    (!ranges_overlap(off1 as i32, sz1, off2 as i32, sz2)).then_some(())
+}
+
+fn non_overlap_bytes_fn(off1: i64, sz1: i64, off2: i64, sz2: i64) -> Option<()> {
+    (!ranges_overlap(off1 as i32, sz1 as i32, off2 as i32, sz2 as i32)).then_some(())
+}
+
 fn register_primitives(eg: &mut EGraph) {
     add_primitive!(eg, "wneg64" = |a: i64| -> i64 { (a as u64).wrapping_neg() as i64 });
     add_primitive!(eg, "wneg32" = |a: i64| -> i64 { (a as u32).wrapping_neg() as u64 as i64 });
@@ -560,14 +600,104 @@ fn register_primitives(eg: &mut EGraph) {
     add_primitive!(eg, "rot-pair" = |a: i64, b: i64, w: i64| -?> () { rot_pair_fn(a, b, w) });
     add_primitive!(eg, "rot-fuse64" = |a: i64, b: i64, fl: i64, sl: i64| -> i64 { rot_fuse_fn(a, b, fl, sl, 64) });
     add_primitive!(eg, "rot-fuse32" = |a: i64, b: i64, fl: i64, sl: i64| -> i64 { rot_fuse_fn(a, b, fl, sl, 32) });
+    add_primitive!(eg, "is-u64-kind" = |k: i64| -?> () { is_scalar_kind_fn(k, 64) });
+    add_primitive!(eg, "is-u32-kind" = |k: i64| -?> () { is_scalar_kind_fn(k, 32) });
+    add_primitive!(eg, "non-overlap-k" = |off1: i64, k1: i64, off2: i64, k2: i64| -?> () { non_overlap_k_fn(off1, k1, off2, k2) });
+    add_primitive!(eg, "non-overlap-bytes" = |off1: i64, sz1: i64, off2: i64, sz2: i64| -?> () { non_overlap_bytes_fn(off1, sz1, off2, sz2) });
+}
+
+pub fn public_values_with_egglog(ir: &FuncIr, public_args: &[VReg]) -> Result<Vec<bool>> {
+    let mut prog = String::from(
+        "(relation secret (i64))\n\
+         (relation taint-edge (i64 i64))\n\
+         (rule ((secret src) (taint-edge dst src)) ((secret dst)))\n",
+    );
+
+    for bb in &ir.blocks {
+        for inst in &bb.insts {
+            let dst = inst.dst.0;
+            match inst.op {
+                Op::Arg { .. } | Op::StackArg { .. } => {
+                    if !public_args.contains(&inst.dst) {
+                        prog.push_str(&format!("(secret {dst})\n"));
+                    }
+                }
+                Op::VArg { .. } | Op::Load { .. } | Op::VLoad { .. } | Op::Call { .. } => {
+                    prog.push_str(&format!("(secret {dst})\n"));
+                    if let Some(d2) = inst.dst2 {
+                        prog.push_str(&format!("(secret {})\n", d2.0));
+                    }
+                }
+                Op::Const(_) | Op::VConst(_) => {}
+                _ => {
+                    inst.op.visit_uses(|u| {
+                        prog.push_str(&format!("(taint-edge {dst} {})\n", u.0));
+                        if let Some(d2) = inst.dst2 {
+                            prog.push_str(&format!("(taint-edge {} {})\n", d2.0, u.0));
+                        }
+                    });
+                }
+            }
+        }
+        let mut add_edge = |target: crate::ir::BlockId, args: &[VReg]| {
+            for (&(param, _), &arg) in ir.blocks[target.0 as usize].params.iter().zip(args) {
+                prog.push_str(&format!("(taint-edge {} {})\n", param.0, arg.0));
+            }
+        };
+        match &bb.term {
+            Terminator::Goto { target, args } => add_edge(*target, args),
+            Terminator::Branch {
+                then_bb,
+                then_args,
+                else_bb,
+                else_args,
+                ..
+            } => {
+                add_edge(*then_bb, then_args);
+                add_edge(*else_bb, else_args);
+            }
+            Terminator::Return { .. } => {}
+        }
+    }
+
+    prog.push_str("(run-schedule (saturate (run)))\n");
+    let mut eg = EGraph::default();
+    eg.parse_and_run_program(None, &prog)
+        .map_err(|e| CodegenError::Egglog(format!("{e}")))?;
+
+    let output = eg
+        .print_function(
+            "secret",
+            None,
+            None,
+            egglog::ast::Span::Panic,
+            egglog::ast::PrintFunctionMode::Default,
+        )
+        .map_err(|e| CodegenError::Egglog(format!("{e}")))?;
+
+    let mut public = vec![true; ir.next_vreg as usize];
+    if let Some(egglog::CommandOutput::PrintFunction(_, termdag, rows, _)) = output {
+        for (term_id, _) in rows {
+            if let Term::App(_, children) = termdag.get(term_id)
+                && children.len() == 1
+            {
+                let v = term_i64(&termdag, children[0]) as usize;
+                if v < public.len() {
+                    public[v] = false;
+                }
+            }
+        }
+    }
+    Ok(public)
 }
 
 pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let mut rvsdg = rvsdg::func_ir_to_rvsdg(func);
     optimize_rvsdg(&mut rvsdg)?;
     licm_rvsdg_with_egglog(&mut rvsdg)?;
+    dce_rvsdg_with_egglog(&mut rvsdg)?;
     *func = rvsdg::rvsdg_to_func_ir(&rvsdg);
-    ir::optimize(func)
+    Ok(())
 }
 
 fn optimize_rvsdg(rvsdg: &mut RvsdgFunc) -> Result<()> {
@@ -2353,5 +2483,314 @@ fn licm_rvsdg_with_egglog(rvsdg: &mut RvsdgFunc) -> Result<()> {
         &hoist_target,
         &mut cur_iid,
     );
+    Ok(())
+}
+
+static DCE_EGGLOG_PRELUDE: &str = r#"
+(relation live-vreg (i64))
+(relation inst-def (i64 i64))
+(relation inst-use (i64 i64))
+(relation inst-keep (i64))
+
+(rule ((live-vreg d) (inst-def iid d)) ((inst-keep iid)))
+(rule ((inst-keep iid) (inst-use iid u)) ((live-vreg u)))
+"#;
+
+fn dce_rvsdg_with_egglog(rvsdg: &mut RvsdgFunc) -> Result<()> {
+    // 1. Resolve Copy chains across the RVSDG so unused Copy instructions become dead.
+    let mut copy_map: Vec<VReg> = (0..rvsdg.next_vreg).map(VReg).collect();
+    fn collect_copies(region: &Region, copy_map: &mut [VReg]) {
+        for node in &region.nodes {
+            match node {
+                RvsdgNode::Simple(inst) => {
+                    if let Op::Copy(src) = inst.op
+                        && (inst.dst.0 as usize) < copy_map.len()
+                    {
+                        let mut root = src;
+                        while (root.0 as usize) < copy_map.len() && copy_map[root.0 as usize] != root {
+                            root = copy_map[root.0 as usize];
+                        }
+                        copy_map[inst.dst.0 as usize] = root;
+                    }
+                }
+                RvsdgNode::Gamma {
+                    then_region,
+                    else_region,
+                    ..
+                } => {
+                    collect_copies(then_region, copy_map);
+                    collect_copies(else_region, copy_map);
+                }
+                RvsdgNode::Loop {
+                    cond_region,
+                    body_region,
+                    ..
+                } => {
+                    collect_copies(cond_region, copy_map);
+                    collect_copies(body_region, copy_map);
+                }
+                RvsdgNode::Theta { body_region, .. } => collect_copies(body_region, copy_map),
+            }
+        }
+    }
+    fn remap_region(region: &mut Region, copy_map: &[VReg]) {
+        for node in &mut region.nodes {
+            match node {
+                RvsdgNode::Simple(inst) => inst.op.remap(copy_map),
+                RvsdgNode::Gamma {
+                    cond,
+                    then_region,
+                    else_region,
+                    ..
+                } => {
+                    *cond = copy_map[cond.0 as usize];
+                    remap_region(then_region, copy_map);
+                    remap_region(else_region, copy_map);
+                }
+                RvsdgNode::Loop {
+                    init_args,
+                    cond_region,
+                    body_region,
+                    ..
+                } => {
+                    for v in init_args {
+                        *v = copy_map[v.0 as usize];
+                    }
+                    remap_region(cond_region, copy_map);
+                    remap_region(body_region, copy_map);
+                }
+                RvsdgNode::Theta {
+                    init_args,
+                    body_region,
+                    ..
+                } => {
+                    for v in init_args {
+                        *v = copy_map[v.0 as usize];
+                    }
+                    remap_region(body_region, copy_map);
+                }
+            }
+        }
+        match &mut region.term {
+            RegionTerm::Return { ret, ret2 } => {
+                if let Some(v) = ret {
+                    *v = copy_map[v.0 as usize];
+                }
+                if let Some(v) = ret2 {
+                    *v = copy_map[v.0 as usize];
+                }
+            }
+            RegionTerm::Yield { outputs } => {
+                for v in outputs {
+                    *v = copy_map[v.0 as usize];
+                }
+            }
+            RegionTerm::CondYield {
+                cond,
+                outputs,
+                exit_outputs,
+                ..
+            } => {
+                *cond = copy_map[cond.0 as usize];
+                for v in outputs {
+                    *v = copy_map[v.0 as usize];
+                }
+                for v in exit_outputs {
+                    *v = copy_map[v.0 as usize];
+                }
+            }
+        }
+    }
+    collect_copies(&rvsdg.root, &mut copy_map);
+    remap_region(&mut rvsdg.root, &copy_map);
+
+    // 2. Emit egglog DCE facts and saturate liveness.
+    let mut prog = String::from(DCE_EGGLOG_PRELUDE);
+    let mut num_insts = 0usize;
+
+    fn emit_dce_region(region: &Region, prog: &mut String, cur_iid: &mut usize) {
+        for node in &region.nodes {
+            match node {
+                RvsdgNode::Simple(inst) => {
+                    let iid = *cur_iid;
+                    *cur_iid += 1;
+                    prog.push_str(&format!("(inst-def {iid} {})\n", inst.dst.0));
+                    if let Some(d2) = inst.dst2 {
+                        prog.push_str(&format!("(inst-def {iid} {})\n", d2.0));
+                    }
+                    inst.op.visit_uses(|u| {
+                        prog.push_str(&format!("(inst-use {iid} {})\n", u.0));
+                    });
+                    if matches!(
+                        inst.op,
+                        Op::Store { .. } | Op::VStore { .. } | Op::Call { .. }
+                    ) {
+                        prog.push_str(&format!("(inst-keep {iid})\n"));
+                    }
+                }
+                RvsdgNode::Gamma {
+                    cond,
+                    then_region,
+                    else_region,
+                    ..
+                } => {
+                    prog.push_str(&format!("(live-vreg {})\n", cond.0));
+                    emit_dce_region(then_region, prog, cur_iid);
+                    emit_dce_region(else_region, prog, cur_iid);
+                }
+                RvsdgNode::Loop {
+                    init_args,
+                    cond_region,
+                    body_region,
+                    ..
+                } => {
+                    for &v in init_args {
+                        prog.push_str(&format!("(live-vreg {})\n", v.0));
+                    }
+                    emit_dce_region(cond_region, prog, cur_iid);
+                    emit_dce_region(body_region, prog, cur_iid);
+                }
+                RvsdgNode::Theta {
+                    init_args,
+                    body_region,
+                    ..
+                } => {
+                    for &v in init_args {
+                        prog.push_str(&format!("(live-vreg {})\n", v.0));
+                    }
+                    emit_dce_region(body_region, prog, cur_iid);
+                }
+            }
+        }
+        match &region.term {
+            RegionTerm::Return { ret, ret2 } => {
+                if let Some(v) = *ret {
+                    prog.push_str(&format!("(live-vreg {})\n", v.0));
+                }
+                if let Some(v) = *ret2 {
+                    prog.push_str(&format!("(live-vreg {})\n", v.0));
+                }
+            }
+            RegionTerm::Yield { outputs } => {
+                for &v in outputs {
+                    prog.push_str(&format!("(live-vreg {})\n", v.0));
+                }
+            }
+            RegionTerm::CondYield {
+                cond,
+                outputs,
+                exit_outputs,
+                ..
+            } => {
+                prog.push_str(&format!("(live-vreg {})\n", cond.0));
+                for &v in outputs {
+                    prog.push_str(&format!("(live-vreg {})\n", v.0));
+                }
+                for &v in exit_outputs {
+                    prog.push_str(&format!("(live-vreg {})\n", v.0));
+                }
+            }
+        }
+    }
+
+    emit_dce_region(&rvsdg.root, &mut prog, &mut num_insts);
+    if num_insts == 0 {
+        return Ok(());
+    }
+
+    prog.push_str("(run-schedule (saturate (run)))\n");
+    let mut eg = EGraph::default();
+    eg.parse_and_run_program(None, &prog)
+        .map_err(|e| CodegenError::Egglog(format!("{e}")))?;
+
+    let output = eg
+        .print_function(
+            "inst-keep",
+            None,
+            None,
+            egglog::ast::Span::Panic,
+            egglog::ast::PrintFunctionMode::Default,
+        )
+        .map_err(|e| CodegenError::Egglog(format!("{e}")))?;
+
+    let mut keep = vec![false; num_insts];
+    if let Some(egglog::CommandOutput::PrintFunction(_, termdag, rows, _)) = output {
+        for (term_id, _) in rows {
+            if let Term::App(_, children) = termdag.get(term_id)
+                && children.len() == 1
+            {
+                let iid = term_i64(&termdag, children[0]) as usize;
+                if iid < keep.len() {
+                    keep[iid] = true;
+                }
+            }
+        }
+    }
+
+    fn prune_region(region: &mut Region, keep: &[bool], cur_iid: &mut usize) {
+        let old_nodes = std::mem::take(&mut region.nodes);
+        let mut new_nodes = Vec::with_capacity(old_nodes.len());
+        for node in old_nodes {
+            match node {
+                RvsdgNode::Simple(inst) => {
+                    let iid = *cur_iid;
+                    *cur_iid += 1;
+                    if keep[iid] {
+                        new_nodes.push(RvsdgNode::Simple(inst));
+                    }
+                }
+                RvsdgNode::Gamma {
+                    cond,
+                    mut then_region,
+                    mut else_region,
+                    outputs,
+                } => {
+                    prune_region(&mut then_region, keep, cur_iid);
+                    prune_region(&mut else_region, keep, cur_iid);
+                    new_nodes.push(RvsdgNode::Gamma {
+                        cond,
+                        then_region,
+                        else_region,
+                        outputs,
+                    });
+                }
+                RvsdgNode::Loop {
+                    params,
+                    init_args,
+                    mut cond_region,
+                    mut body_region,
+                    outputs,
+                } => {
+                    prune_region(&mut cond_region, keep, cur_iid);
+                    prune_region(&mut body_region, keep, cur_iid);
+                    new_nodes.push(RvsdgNode::Loop {
+                        params,
+                        init_args,
+                        cond_region,
+                        body_region,
+                        outputs,
+                    });
+                }
+                RvsdgNode::Theta {
+                    params,
+                    init_args,
+                    mut body_region,
+                    outputs,
+                } => {
+                    prune_region(&mut body_region, keep, cur_iid);
+                    new_nodes.push(RvsdgNode::Theta {
+                        params,
+                        init_args,
+                        body_region,
+                        outputs,
+                    });
+                }
+            }
+        }
+        region.nodes = new_nodes;
+    }
+
+    let mut prune_iid = 0usize;
+    prune_region(&mut rvsdg.root, &keep, &mut prune_iid);
     Ok(())
 }

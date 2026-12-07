@@ -77,7 +77,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     };
     l.lower()?;
     if !l.addresses_to_check.is_empty() {
-        let public = public_values(&l.ir, &l.pointer_args);
+        let public = egraph::public_values_with_egglog(&l.ir, &l.pointer_args)?;
         for &(address, span) in &l.addresses_to_check {
             if !public[address.0 as usize] {
                 return Err(CodegenError::SecretDependentAddress { span });
@@ -1722,70 +1722,11 @@ fn mark_rvalue_uses(rv: &Rvalue<'_>, live: &mut [bool]) {
     }
 }
 
-fn public_values(ir: &FuncIr, public_args: &[VReg]) -> Vec<bool> {
-    let mut public = vec![true; ir.next_vreg as usize];
-
-    loop {
-        let mut changed = false;
-        for bb in &ir.blocks {
-            for inst in &bb.insts {
-                let is_pub = match inst.op {
-                    Op::Arg { .. } | Op::StackArg { .. } => public_args.contains(&inst.dst),
-                    Op::VArg { .. } | Op::Load { .. } | Op::VLoad { .. } | Op::Call { .. } => false,
-                    Op::Const(_) | Op::VConst(_) => true,
-                    _ => {
-                        let mut all_pub = true;
-                        inst.op.visit_uses(|v| {
-                            if !public[v.0 as usize] {
-                                all_pub = false;
-                            }
-                        });
-                        all_pub
-                    }
-                };
-                if public[inst.dst.0 as usize] && !is_pub {
-                    public[inst.dst.0 as usize] = false;
-                    changed = true;
-                }
-                if let Some(d2) = inst.dst2
-                    && public[d2.0 as usize]
-                    && !is_pub
-                {
-                    public[d2.0 as usize] = false;
-                    changed = true;
-                }
-            }
-
-            let mut propagate_edge = |target: BlockId, args: &[VReg]| {
-                for (&(param, _), &arg) in ir.blocks[target.0 as usize].params.iter().zip(args) {
-                    if public[param.0 as usize] && !public[arg.0 as usize] {
-                        public[param.0 as usize] = false;
-                        changed = true;
-                    }
-                }
-            };
-            match &bb.term {
-                Terminator::Goto { target, args } => propagate_edge(*target, args),
-                Terminator::Branch { then_bb, then_args, else_bb, else_args, .. } => {
-                    propagate_edge(*then_bb, then_args);
-                    propagate_edge(*else_bb, else_args);
-                }
-                Terminator::Return { .. } => {}
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-
-    public
-}
-
 fn verify_public_branches(ir: &FuncIr, branch_spans: &[(BlockId, Span)]) -> Result<()> {
     if branch_spans.is_empty() {
         return Ok(());
     }
-    let public = public_values(ir, &[]);
+    let public = egraph::public_values_with_egglog(ir, &[])?;
     for &(bb_id, span) in branch_spans {
         if let Terminator::Branch { cond, .. } = ir.blocks[bb_id.0 as usize].term
             && !public[cond.0 as usize]

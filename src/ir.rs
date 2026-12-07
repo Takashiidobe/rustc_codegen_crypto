@@ -425,12 +425,14 @@ pub fn normalize_imm(val: u64, k: IntKind) -> Result<u64> {
 }
 
 /// Runs constant-time-preserving SSA optimizations:
+#[allow(dead_code)]
 fn ranges_overlap(off1: i32, size1: i32, off2: i32, size2: i32) -> bool {
     let end1 = off1.saturating_add(size1);
     let end2 = off2.saturating_add(size2);
     off1 < end2 && off2 < end1
 }
 
+#[allow(dead_code)]
 fn forward_loads_and_dse(bb: &mut BasicBlock, kinds: &[Option<IntKind>]) {
     use std::collections::HashMap;
     let mut known: HashMap<(VReg, i32, u32), (VReg, IntKind)> = HashMap::new();
@@ -509,7 +511,6 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
     }
 
     for bb in &mut func.blocks {
-        forward_loads_and_dse(bb, &kinds);
         let mut defs: Vec<Option<usize>> = vec![None; n];
         for i in 0..bb.insts.len() {
             bb.insts[i].op.remap(&remap);
