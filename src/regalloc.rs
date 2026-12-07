@@ -371,6 +371,7 @@ enum MOp {
     VSha256Rnds2,
     VSha256Msg1,
     VSha256Msg2,
+    VExtract64 { lane: u8 },
     VLoad { bits: u32, offset: i32, scale: Option<u8> },
     VStore { bits: u32, offset: i32, scale: Option<u8> },
     StoreStackArg { offset: i32, kind: IntKind },
@@ -1218,6 +1219,10 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 MOp::VSha256Msg2,
                 vec![Operand::reg_reuse_def(rvv(inst.dst), 1), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
             ),
+            Op::VExtract64 { src, lane } => (
+                MOp::VExtract64 { lane },
+                vec![Operand::reg_def(d), Operand::reg_use(rvv(src))],
+            ),
             Op::VLoad { base, offset } => {
                 let mut operands = vec![Operand::reg_def(rvv(inst.dst))];
                 let scale = address(base, &mut operands);
@@ -1556,10 +1561,56 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
         }
         for i in blk.insns.clone() {
             let rinst = RInst::new(i);
-            emit_edits_at(&mut a, &mut edit_idx, ProgPoint::before(rinst))?;
-
             let allocs = out.inst_allocs(rinst);
             let op = &mfunc.insts[i].op;
+
+            // Fuse a trailing reg-to-reg `mov dst, src1` immediately before `add dst, src2`
+            // (or `add dst, imm`) into a single 3-address `lea dst, [src1 + ...]`.
+            let fused_lea_src: Option<PReg> = match *op {
+                MOp::Bin { alu: BinAlu::Add, bits: 32 | 64 } => {
+                    let dst = allocs[0].as_reg().unwrap();
+                    let rhs = allocs[2].as_reg().unwrap();
+                    let pos = ProgPoint::before(rinst);
+                    let mut end = edit_idx;
+                    while end < edits.len() && edits[end].0 == pos {
+                        end += 1;
+                    }
+                    if end > edit_idx
+                        && let Edit::Move { from, to } = edits[end - 1].1
+                        && let (Some(fp), Some(tp)) = (from.as_reg(), to.as_reg())
+                        && from.as_reg().is_some_and(|r| r.class() == RegClass::Int)
+                        && tp == dst
+                        && dst != rhs
+                    {
+                        while edit_idx < end - 1 {
+                            let (_, Edit::Move { from, to }) = edits[edit_idx];
+                            emit_move(&mut a, from, to, max_vec_bits)?;
+                            edit_idx += 1;
+                        }
+                        edit_idx += 1; // skip the fused move
+                        Some(fp)
+                    } else {
+                        emit_edits_at(&mut a, &mut edit_idx, pos)?;
+                        None
+                    }
+                }
+                _ => {
+                    emit_edits_at(&mut a, &mut edit_idx, ProgPoint::before(rinst))?;
+                    None
+                }
+            };
+
+            if let (Some(src1), MOp::Bin { alu: BinAlu::Add, bits }) = (fused_lea_src, op) {
+                let d = allocs[0].as_reg().unwrap();
+                let rhs = allocs[2].as_reg().unwrap();
+                if *bits == 32 {
+                    a.lea(reg32(d), reg64(src1) + reg64(rhs))?;
+                } else {
+                    a.lea(reg64(d), reg64(src1) + reg64(rhs))?;
+                }
+                continue;
+            }
+
             match *op {
             MOp::Arg => {}
             MOp::StackArg { offset, kind } => {
@@ -1925,6 +1976,15 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             MOp::VSha256Msg2 => {
                 let (d, b) = (allocs[0].as_reg().unwrap(), allocs[2].as_reg().unwrap());
                 a.sha256msg2(xmm(d), xmm(b))?;
+            }
+            MOp::VExtract64 { lane } => {
+                let d = reg64(allocs[0].as_reg().unwrap());
+                let s = xmm(allocs[1].as_reg().unwrap());
+                if lane == 0 {
+                    a.vmovq(d, s)?;
+                } else {
+                    a.vpextrq(d, s, lane as i32)?;
+                }
             }
             MOp::VLoad { bits, offset, scale } => {
                 let d = allocs[0].as_reg().unwrap();

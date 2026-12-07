@@ -1341,8 +1341,7 @@ fn main() {
 // ASM-NEXT:      test rcx, rcx
 // ASM-NEXT:      jne short 5
 // ASM-NEXT:      jmp short 0x0000000000000026
-// ASM-NEXT:      mov r12, r8
-// ASM-NEXT:      add r12d, eax
+// ASM-NEXT:      lea r12d, [r8+rax]
 // ASM-NEXT:      mov rcx, qword ptr [rbp-0x38]
 // ASM-NEXT:      xor ecx, r12d
 // ASM-NEXT:      mov qword ptr [rbp-0x38], rcx
@@ -1398,14 +1397,12 @@ fn main() {
 // ASM-NEXT:      xor edi, ebx
 // ASM-NEXT:      rol edi, 8
 // ASM-NEXT:      mov r8, qword ptr [rbp-0x28]
-// ASM-NEXT:      mov r9, r8
-// ASM-NEXT:      add r9d, edi
+// ASM-NEXT:      lea r9d, [r8+rdi]
 // ASM-NEXT:      mov rcx, r9
 // ASM-NEXT:      mov qword ptr [rbp-0x28], r9
 // ASM-NEXT:      xor r15d, ecx
 // ASM-NEXT:      rol r15d, 7
-// ASM-NEXT:      mov r9, rdx
-// ASM-NEXT:      add r9d, r13d
+// ASM-NEXT:      lea r9d, [rdx+r13]
 // ASM-NEXT:      mov rdx, qword ptr [rbp-0x20]
 // ASM-NEXT:      xor edx, r9d
 // ASM-NEXT:      rol edx, 0x10
@@ -1497,8 +1494,7 @@ fn main() {
 // ASM-NEXT:      xor edi, r9d
 // ASM-NEXT:      rol edi, 8
 // ASM-NEXT:      mov r8, qword ptr [rbp-0x60]
-// ASM-NEXT:      mov rcx, r8
-// ASM-NEXT:      add ecx, edi
+// ASM-NEXT:      lea ecx, [r8+rdi]
 // ASM-NEXT:      mov qword ptr [rbp-0x60], rcx
 // ASM-NEXT:      xor eax, ecx
 // ASM-NEXT:      rol eax, 7

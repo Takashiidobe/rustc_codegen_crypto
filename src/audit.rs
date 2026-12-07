@@ -99,6 +99,8 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Sha256rnds2
             | Mnemonic::Sha256msg1
             | Mnemonic::Sha256msg2
+            | Mnemonic::Vmovq
+            | Mnemonic::Vpextrq
     )
 }
 

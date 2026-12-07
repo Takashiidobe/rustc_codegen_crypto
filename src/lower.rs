@@ -97,6 +97,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         }
     }
     ir::optimize(&mut l.ir)?;
+    ir::vectorize_byte_xor_or_loops(&mut l.ir);
     egraph::optimize_with_egg(&mut l.ir)?;
     let features = &tcx.codegen_fn_attrs(instance.def_id()).target_features;
     let enabled = |feature| {

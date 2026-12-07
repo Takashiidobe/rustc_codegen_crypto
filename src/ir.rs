@@ -89,6 +89,7 @@ pub enum Op {
     VSha256Rnds2 { a: VReg, b: VReg, k: VReg },
     VSha256Msg1(VReg, VReg),
     VSha256Msg2(VReg, VReg),
+    VExtract64 { src: VReg, lane: u8 },
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -273,7 +274,8 @@ impl Op {
             | Op::VRol32 { lhs: v, .. }
             | Op::VLoad { base: v, .. }
             | Op::VAesImc(v)
-            | Op::VAesKeygenAssist { src: v, .. } => r(v),
+            | Op::VAesKeygenAssist { src: v, .. }
+            | Op::VExtract64 { src: v, .. } => r(v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
             | Op::VStore { base: a, val: b, .. } => {
@@ -344,7 +346,8 @@ impl Op {
             | Op::VRol32 { lhs: v, .. }
             | Op::VLoad { base: v, .. }
             | Op::VAesImc(v)
-            | Op::VAesKeygenAssist { src: v, .. } => f(*v),
+            | Op::VAesKeygenAssist { src: v, .. }
+            | Op::VExtract64 { src: v, .. } => f(*v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
             | Op::VStore { base: a, val: b, .. } => {
@@ -764,4 +767,378 @@ fn simplify_op(
         _ => op.clone(),
     };
     Ok(out)
+}
+
+/// Vectorizes canonical single-block `while i < n { diff |= *a.add(i) ^ *b.add(i); i += 1; }`
+/// byte-slice reduction loops into a 16-byte SSE2/AVX loop + horizontal OR + scalar tail.
+pub fn vectorize_byte_xor_or_loops(func: &mut FuncIr) {
+    let n_blocks = func.blocks.len();
+    if n_blocks < 3 {
+        return;
+    }
+
+    let u64_k = IntKind { bits: 64, signed: false, is_bool: false, is_vec: false };
+    let u8_k = IntKind { bits: 8, signed: false, is_bool: false, is_vec: false };
+    let bool_k = IntKind { bits: 8, signed: false, is_bool: true, is_vec: false };
+
+    let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
+    for bb in &func.blocks {
+        for inst in &bb.insts {
+            if let Op::Const(c) = inst.op {
+                consts[inst.dst.0 as usize] = Some(c);
+            }
+        }
+    }
+
+    for h_idx in 0..n_blocks {
+        let (h_params, cond_v, b_idx, then_args, exit_idx) = {
+            let hb = &func.blocks[h_idx];
+            if hb.params.len() < 2 {
+                continue;
+            }
+            let Terminator::Branch { cond, then_bb, ref then_args, else_bb, .. } = hb.term else {
+                continue;
+            };
+            (hb.params.clone(), cond, then_bb.0 as usize, then_args.clone(), else_bb.0 as usize)
+        };
+        if b_idx == h_idx || exit_idx == h_idx || b_idx >= n_blocks {
+            continue;
+        }
+        let b_params = func.blocks[b_idx].params.clone();
+        if b_params.len() != then_args.len() {
+            continue;
+        }
+        let back_args = match func.blocks[b_idx].term {
+            Terminator::Goto { target, ref args } if target.0 as usize == h_idx && args.len() == h_params.len() => {
+                args.clone()
+            }
+            _ => continue,
+        };
+
+        let mut cmp_info = None;
+        for inst in &func.blocks[h_idx].insts {
+            if inst.dst == cond_v
+                && let Op::Cmp { cond: CmpCond::Lt, signed: false, lhs, rhs } = inst.op
+            {
+                cmp_info = Some((lhs, rhs));
+            }
+        }
+        let Some((i_param_h, n_vreg)) = cmp_info else {
+            continue;
+        };
+        let Some(i_slot) = h_params.iter().position(|&(v, k)| v == i_param_h && k.bits == 64 && !k.is_vec) else {
+            continue;
+        };
+        // Find the single u8 accumulator param that changes in back_args; all other params must pass through unchanged.
+        let mut acc_slot = None;
+        let mut all_others_invariant = true;
+        for (m, &(hp, hk)) in h_params.iter().enumerate() {
+            if m == i_slot {
+                continue;
+            }
+            if then_args[m] != hp {
+                all_others_invariant = false;
+                break;
+            }
+            if back_args[m] != b_params[m].0 {
+                if hk.bits == 8 && !hk.is_vec && acc_slot.is_none() {
+                    acc_slot = Some(m);
+                } else {
+                    all_others_invariant = false;
+                    break;
+                }
+            }
+        }
+        let (Some(acc_slot), true) = (acc_slot, all_others_invariant) else {
+            continue;
+        };
+
+        let i_param_b = b_params[i_slot].0;
+        let acc_param_b = b_params[acc_slot].0;
+        let i_next_arg = back_args[i_slot];
+        let acc_next_arg = back_args[acc_slot];
+
+        let body = &func.blocks[b_idx];
+        if body.insts.iter().any(|inst| {
+            matches!(inst.op, Op::Store { .. } | Op::VStore { .. } | Op::Call { .. })
+        }) {
+            continue;
+        }
+
+        let mut def_map: Vec<Option<&Op>> = vec![None; func.next_vreg as usize];
+        for inst in &body.insts {
+            def_map[inst.dst.0 as usize] = Some(&inst.op);
+        }
+
+        let is_i_plus_1 = matches!(
+            def_map[i_next_arg.0 as usize],
+            Some(Op::Add(a, b)) if (*a == i_param_b && consts[b.0 as usize] == Some(1))
+                || (*b == i_param_b && consts[a.0 as usize] == Some(1))
+        );
+        if !is_i_plus_1 {
+            continue;
+        }
+
+        let unwrap_norm = |v: VReg| -> VReg {
+            match def_map[v.0 as usize] {
+                Some(Op::Norm { src, .. }) => *src,
+                _ => v,
+            }
+        };
+        let or_src = unwrap_norm(acc_next_arg);
+        let Some(Op::Or(oa, ob)) = def_map[or_src.0 as usize] else {
+            continue;
+        };
+        let xor_v = if *oa == acc_param_b {
+            *ob
+        } else if *ob == acc_param_b {
+            *oa
+        } else {
+            continue;
+        };
+        let xor_src = unwrap_norm(xor_v);
+        let Some(Op::Xor(xa, xb)) = def_map[xor_src.0 as usize] else {
+            continue;
+        };
+
+        let load_base_at_i = |v: VReg| -> Option<VReg> {
+            let v = unwrap_norm(v);
+            let Some(Op::Load { base: addr, offset: 0, kind }) = def_map[v.0 as usize] else {
+                return None;
+            };
+            if kind.bits != 8 || kind.is_vec {
+                return None;
+            }
+            match def_map[addr.0 as usize] {
+                Some(Op::Add(b, idx)) if *idx == i_param_b => Some(*b),
+                Some(Op::Add(idx, b)) if *idx == i_param_b => Some(*b),
+                Some(Op::IndexedAddr { base: b, index: idx, scale: 1 }) if *idx == i_param_b => Some(*b),
+                _ => None,
+            }
+        };
+        let (Some(base_a_b), Some(base_b_b)) = (load_base_at_i(*xa), load_base_at_i(*xb)) else {
+            continue;
+        };
+
+        let mut pre_idx = None;
+        let mut pre_args = Vec::new();
+        for (bi, bb) in func.blocks.iter().enumerate() {
+            if bi == h_idx || bi == b_idx {
+                continue;
+            }
+            if let Terminator::Goto { target, ref args } = bb.term
+                && target.0 as usize == h_idx
+                && args.len() == h_params.len()
+                && consts[args[i_slot].0 as usize] == Some(0)
+                && consts[args[acc_slot].0 as usize] == Some(0)
+            {
+                pre_idx = Some(bi);
+                pre_args = args.clone();
+                break;
+            }
+        }
+        let Some(pre_idx) = pre_idx else {
+            continue;
+        };
+
+        // Map body-param base pointers back to preheader VRegs.
+        let resolve_to_pre = |v_b: VReg| -> Option<VReg> {
+            if let Some(m) = b_params.iter().position(|&(v, _)| v == v_b) {
+                if m != i_slot && m != acc_slot {
+                    return Some(pre_args[m]);
+                }
+                return None;
+            }
+            if def_map[v_b.0 as usize].is_none()
+                && !func.blocks[h_idx].insts.iter().any(|i| i.dst == v_b)
+                && !h_params.iter().any(|&(v, _)| v == v_b)
+            {
+                return Some(v_b);
+            }
+            None
+        };
+        let (Some(base_a), Some(base_b)) = (resolve_to_pre(base_a_b), resolve_to_pre(base_b_b)) else {
+            continue;
+        };
+        let n_inv = consts[n_vreg.0 as usize].is_some()
+            || (def_map[n_vreg.0 as usize].is_none()
+                && !func.blocks[h_idx].insts.iter().any(|i| i.dst == n_vreg)
+                && !h_params.iter().any(|&(v, _)| v == n_vreg));
+        if !n_inv {
+            continue;
+        }
+
+        let mut fresh = || {
+            let v = VReg(func.next_vreg);
+            func.next_vreg += 1;
+            v
+        };
+
+        let vec_header_id = BlockId(func.blocks.len() as u32);
+        let vec_body_id = BlockId(func.blocks.len() as u32 + 1);
+        let vec_reduce_id = BlockId(func.blocks.len() as u32 + 2);
+
+        let vi_init = fresh();
+        let vacc_init = fresh();
+        let vlimit = fresh();
+        func.blocks[pre_idx].insts.push(Inst { dst: vi_init, dst2: None, kind: u64_k, op: Op::Const(0) });
+        func.blocks[pre_idx].insts.push(Inst { dst: vacc_init, dst2: None, kind: VEC128, op: Op::VConst([0, 0]) });
+        if let Some(n_c) = consts[n_vreg.0 as usize] {
+            func.blocks[pre_idx].insts.push(Inst { dst: vlimit, dst2: None, kind: u64_k, op: Op::Const(n_c & !15u64) });
+        } else {
+            let mask_neg16 = fresh();
+            func.blocks[pre_idx].insts.push(Inst { dst: mask_neg16, dst2: None, kind: u64_k, op: Op::Const(!15u64) });
+            func.blocks[pre_idx].insts.push(Inst { dst: vlimit, dst2: None, kind: u64_k, op: Op::And(n_vreg, mask_neg16) });
+        }
+        func.blocks[pre_idx].term = Terminator::Goto {
+            target: vec_header_id,
+            args: vec![vi_init, vacc_init, base_a, base_b, vlimit],
+        };
+
+        let vi = fresh();
+        let vacc = fresh();
+        let v_ba = fresh();
+        let v_bb = fresh();
+        let v_lim = fresh();
+        let vcond = fresh();
+        let vec_header = BasicBlock {
+            params: vec![(vi, u64_k), (vacc, VEC128), (v_ba, u64_k), (v_bb, u64_k), (v_lim, u64_k)],
+            insts: vec![Inst {
+                dst: vcond,
+                dst2: None,
+                kind: bool_k,
+                op: Op::Cmp { cond: CmpCond::Lt, signed: false, lhs: vi, rhs: v_lim },
+            }],
+            term: Terminator::Branch {
+                cond: vcond,
+                then_bb: vec_body_id,
+                then_args: Vec::new(),
+                else_bb: vec_reduce_id,
+                else_args: Vec::new(),
+            },
+        };
+
+        let pa = fresh();
+        let pb = fresh();
+        let va = fresh();
+        let vb = fresh();
+        let vx = fresh();
+        let vacc_next = fresh();
+        let c16 = fresh();
+        let vi_next = fresh();
+        let vec_body = BasicBlock {
+            params: Vec::new(),
+            insts: vec![
+                Inst { dst: pa, dst2: None, kind: u64_k, op: Op::Add(v_ba, vi) },
+                Inst { dst: pb, dst2: None, kind: u64_k, op: Op::Add(v_bb, vi) },
+                Inst { dst: va, dst2: None, kind: VEC128, op: Op::VLoad { base: pa, offset: 0 } },
+                Inst { dst: vb, dst2: None, kind: VEC128, op: Op::VLoad { base: pb, offset: 0 } },
+                Inst { dst: vx, dst2: None, kind: VEC128, op: Op::VXor(va, vb) },
+                Inst { dst: vacc_next, dst2: None, kind: VEC128, op: Op::VOr(vacc, vx) },
+                Inst { dst: c16, dst2: None, kind: u64_k, op: Op::Const(16) },
+                Inst { dst: vi_next, dst2: None, kind: u64_k, op: Op::Add(vi, c16) },
+            ],
+            term: Terminator::Goto {
+                target: vec_header_id,
+                args: vec![vi_next, vacc_next, v_ba, v_bb, v_lim],
+            },
+        };
+
+        let lo = fresh();
+        let hi = fresh();
+        let r64 = fresh();
+        let sh32 = fresh();
+        let s32 = fresh();
+        let r32 = fresh();
+        let sh16 = fresh();
+        let s16 = fresh();
+        let r16 = fresh();
+        let sh8 = fresh();
+        let s8 = fresh();
+        let r8 = fresh();
+        let acc_u8 = fresh();
+        let mut tail_args = pre_args;
+        for (m, arg) in tail_args.iter_mut().enumerate() {
+            if m == i_slot {
+                *arg = vi;
+            } else if m == acc_slot {
+                *arg = acc_u8;
+            } else if *arg == base_a {
+                *arg = v_ba;
+            } else if *arg == base_b {
+                *arg = v_bb;
+            }
+        }
+        let vec_reduce = BasicBlock {
+            params: Vec::new(),
+            insts: vec![
+                Inst { dst: lo, dst2: None, kind: u64_k, op: Op::VExtract64 { src: vacc, lane: 0 } },
+                Inst { dst: hi, dst2: None, kind: u64_k, op: Op::VExtract64 { src: vacc, lane: 1 } },
+                Inst { dst: r64, dst2: None, kind: u64_k, op: Op::Or(lo, hi) },
+                Inst { dst: sh32, dst2: None, kind: u64_k, op: Op::Const(32) },
+                Inst { dst: s32, dst2: None, kind: u64_k, op: Op::Shr { lhs: r64, rhs: sh32, bits: 64, signed: false } },
+                Inst { dst: r32, dst2: None, kind: u64_k, op: Op::Or(r64, s32) },
+                Inst { dst: sh16, dst2: None, kind: u64_k, op: Op::Const(16) },
+                Inst { dst: s16, dst2: None, kind: u64_k, op: Op::Shr { lhs: r32, rhs: sh16, bits: 64, signed: false } },
+                Inst { dst: r16, dst2: None, kind: u64_k, op: Op::Or(r32, s16) },
+                Inst { dst: sh8, dst2: None, kind: u64_k, op: Op::Const(8) },
+                Inst { dst: s8, dst2: None, kind: u64_k, op: Op::Shr { lhs: r16, rhs: sh8, bits: 64, signed: false } },
+                Inst { dst: r8, dst2: None, kind: u64_k, op: Op::Or(r16, s8) },
+                Inst { dst: acc_u8, dst2: None, kind: u8_k, op: Op::Norm { src: r8, kind: u8_k } },
+            ],
+            term: Terminator::Goto {
+                target: BlockId(h_idx as u32),
+                args: tail_args,
+            },
+        };
+
+        func.blocks.push(vec_header);
+        func.blocks.push(vec_body);
+        func.blocks.push(vec_reduce);
+
+        // Reorder blocks into Reverse Postorder (RPO) from BlockId(0) for regalloc2.
+        let total = func.blocks.len();
+        let mut visited = vec![false; total];
+        let mut post = Vec::with_capacity(total);
+        fn dfs_post(
+            b: usize,
+            blocks: &[BasicBlock],
+            visited: &mut [bool],
+            post: &mut Vec<usize>,
+        ) {
+            if visited[b] {
+                return;
+            }
+            visited[b] = true;
+            match blocks[b].term {
+                Terminator::Goto { target, .. } => dfs_post(target.0 as usize, blocks, visited, post),
+                Terminator::Branch { then_bb, else_bb, .. } => {
+                    dfs_post(else_bb.0 as usize, blocks, visited, post);
+                    dfs_post(then_bb.0 as usize, blocks, visited, post);
+                }
+                Terminator::Return { .. } => {}
+            }
+            post.push(b);
+        }
+        dfs_post(0, &func.blocks, &mut visited, &mut post);
+        post.reverse();
+        let mut old_to_new = vec![0u32; total];
+        for (new_i, &old_i) in post.iter().enumerate() {
+            old_to_new[old_i] = new_i as u32;
+        }
+        let mut old_blocks: Vec<Option<BasicBlock>> = func.blocks.drain(..).map(Some).collect();
+        for &old_i in &post {
+            let mut bb = old_blocks[old_i].take().unwrap();
+            match &mut bb.term {
+                Terminator::Goto { target, .. } => target.0 = old_to_new[target.0 as usize],
+                Terminator::Branch { then_bb, else_bb, .. } => {
+                    then_bb.0 = old_to_new[then_bb.0 as usize];
+                    else_bb.0 = old_to_new[else_bb.0 as usize];
+                }
+                Terminator::Return { .. } => {}
+            }
+            func.blocks.push(bb);
+        }
+        return;
+    }
 }

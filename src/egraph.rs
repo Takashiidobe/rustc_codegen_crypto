@@ -155,6 +155,7 @@ define_language! {
         "vsha256rnds2" = VSha256Rnds2([Id; 3]),
         "vsha256msg1" = VSha256Msg1([Id; 2]),
         "vsha256msg2" = VSha256Msg2([Id; 2]),
+        "vextract64" = VExtract64([Id; 2]),
         // 256-bit SIMD (AVX2)
         "v256_arg" = V256Arg(Id),
         "v256_add32" = V256Add32([Id; 2]),
@@ -1200,6 +1201,10 @@ fn add_insts_to_egraph(
             ])),
             Op::VSha256Msg1(a, b) => egraph.add(CryptoLang::VSha256Msg1([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
             Op::VSha256Msg2(a, b) => egraph.add(CryptoLang::VSha256Msg2([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::VExtract64 { src, lane } => {
+                let k = egraph.add(CryptoLang::Num(u64::from(lane)));
+                egraph.add(CryptoLang::VExtract64([vreg_to_id[src.0 as usize], k]))
+            }
             Op::VShl32 { lhs, imm } => {
                 let k = egraph.add(CryptoLang::Num(imm as u64));
                 let p = [vreg_to_id[lhs.0 as usize], k];
@@ -1600,6 +1605,10 @@ fn rebuild_into(
             },
             CryptoLang::VSha256Msg1([a, b]) => Op::VSha256Msg1(g(a), g(b)),
             CryptoLang::VSha256Msg2([a, b]) => Op::VSha256Msg2(g(a), g(b)),
+            CryptoLang::VExtract64([s, k]) => Op::VExtract64 {
+                src: g(s),
+                lane: consts[usize::from(k)].unwrap() as u8,
+            },
             CryptoLang::VLoad([_, base, off_id])
             | CryptoLang::V256Load([_, base, off_id])
             | CryptoLang::V512Load([_, base, off_id]) => {
