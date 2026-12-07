@@ -365,24 +365,17 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10call_vec10:
-// ASM-NEXT:      push rbp
-// ASM-NEXT:      mov rbp, rsp
-// ASM-NEXT:      sub rsp, 0x20
+// ASM-NEXT:      sub rsp, 0x28
 // ASM-NEXT:      vmovdqu xmmword ptr [rsp], xmm0
 // ASM-NEXT:      vmovdqu xmmword ptr [rsp+0x10], xmm1
-// ASM-NEXT:      vmovdqa xmm8, xmm0
-// ASM-NEXT:      vmovdqa xmm9, xmm1
 // ASM-NEXT:      vmovdqa xmm2, xmm0
 // ASM-NEXT:      vmovdqa xmm3, xmm1
 // ASM-NEXT:      vmovdqa xmm4, xmm0
 // ASM-NEXT:      vmovdqa xmm5, xmm1
 // ASM-NEXT:      vmovdqa xmm6, xmm0
 // ASM-NEXT:      vmovdqa xmm7, xmm1
-// ASM-NEXT:      vmovdqa xmm0, xmm8
-// ASM-NEXT:      vmovdqa xmm1, xmm9
 // ASM-NEXT:      call _RNvCs{{[0-9A-Za-z]+}}_7fixture9vec10_xor
-// ASM-NEXT:      mov rsp, rbp
-// ASM-NEXT:      pop rbp
+// ASM-NEXT:      add rsp, 0x28
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4mix8:
 // ASM-NEXT:      xor rsi, rcx
@@ -396,32 +389,25 @@ fn main() {
 // ASM-NEXT:      rol rdx, 0xd
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9call_mix8:
-// ASM-NEXT:      push rbp
-// ASM-NEXT:      mov rbp, rsp
-// ASM-NEXT:      sub rsp, 0x10
-// ASM-NEXT:      mov r8, rdi
-// ASM-NEXT:      xor r8, 1
-// ASM-NEXT:      mov r9, rsi
-// ASM-NEXT:      xor r9, 2
-// ASM-NEXT:      mov r10, rdi
-// ASM-NEXT:      add r10, 3
-// ASM-NEXT:      mov rax, rsi
-// ASM-NEXT:      add rax, 4
+// ASM-NEXT:      sub rsp, 0x18
 // ASM-NEXT:      mov rdx, rdi
-// ASM-NEXT:      xor rdx, 5
+// ASM-NEXT:      xor rdx, 1
 // ASM-NEXT:      mov rcx, rsi
-// ASM-NEXT:      xor rcx, 6
-// ASM-NEXT:      mov qword ptr [rsp], rdx
-// ASM-NEXT:      mov qword ptr [rsp+8], rcx
-// ASM-NEXT:      mov rdx, r8
-// ASM-NEXT:      mov rcx, r9
-// ASM-NEXT:      mov r8, r10
-// ASM-NEXT:      mov r9, rax
+// ASM-NEXT:      xor rcx, 2
+// ASM-NEXT:      mov r8, rdi
+// ASM-NEXT:      add r8, 3
+// ASM-NEXT:      mov r9, rsi
+// ASM-NEXT:      add r9, 4
+// ASM-NEXT:      mov r10, rdi
+// ASM-NEXT:      xor r10, 5
+// ASM-NEXT:      mov rax, rsi
+// ASM-NEXT:      xor rax, 6
+// ASM-NEXT:      mov qword ptr [rsp], r10
+// ASM-NEXT:      mov qword ptr [rsp+8], rax
 // ASM-NEXT:      call _RNvCs{{[0-9A-Za-z]+}}_7fixture4mix8
 // ASM-NEXT:      mov rcx, rdx
 // ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      mov rsp, rbp
-// ASM-NEXT:      pop rbp
+// ASM-NEXT:      add rsp, 0x18
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9make_quad:
 // ASM-NEXT:      mov rax, rsi
@@ -522,13 +508,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10call_vec10:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 1800
-// MCA-NEXT:      Total Cycles: 1263
-// MCA-NEXT:      Total uOps: 2600
+// MCA-NEXT:      Instructions: 1100
+// MCA-NEXT:      Total Cycles: 824
+// MCA-NEXT:      Total uOps: 1600
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 2.06
-// MCA-NEXT:      IPC: 1.43
-// MCA-NEXT:      Block RThroughput: 4.3
+// MCA-NEXT:      uOps Per Cycle: 1.94
+// MCA-NEXT:      IPC: 1.33
+// MCA-NEXT:      Block RThroughput: 3.0
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4mix8:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 900
@@ -540,13 +526,13 @@ fn main() {
 // MCA-NEXT:      Block RThroughput: 1.5
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9call_mix8:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 2600
-// MCA-NEXT:      Total Cycles: 1544
-// MCA-NEXT:      Total uOps: 3200
+// MCA-NEXT:      Instructions: 1900
+// MCA-NEXT:      Total Cycles: 1081
+// MCA-NEXT:      Total uOps: 2200
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 2.07
-// MCA-NEXT:      IPC: 1.68
-// MCA-NEXT:      Block RThroughput: 6.0
+// MCA-NEXT:      uOps Per Cycle: 2.04
+// MCA-NEXT:      IPC: 1.76
+// MCA-NEXT:      Block RThroughput: 4.3
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9make_quad:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 1000

@@ -22,9 +22,10 @@ const R12: PReg = PReg::new(10, RegClass::Int);
 const R13: PReg = PReg::new(11, RegClass::Int);
 const R14: PReg = PReg::new(12, RegClass::Int);
 const R15: PReg = PReg::new(13, RegClass::Int);
+const RBP: PReg = PReg::new(46, RegClass::Int);
 
 const ARG_PREGS: [PReg; 6] = [RDI, RSI, RDX, RCX, R8, R9];
-const CALLEE_SAVED: [PReg; 5] = [RBX, R12, R13, R14, R15];
+const CALLEE_SAVED: [PReg; 6] = [RBX, RBP, R12, R13, R14, R15];
 
 const XMM0: PReg = PReg::new(14, RegClass::Vector);
 const XMM1: PReg = PReg::new(15, RegClass::Vector);
@@ -224,6 +225,7 @@ fn reg64(p: PReg) -> AsmRegister64 {
         11 => r13,
         12 => r14,
         13 => r15,
+        46 => rbp,
         _ => unreachable!("invalid PReg"),
     }
 }
@@ -244,6 +246,7 @@ fn reg32(p: PReg) -> AsmRegister32 {
         11 => r13d,
         12 => r14d,
         13 => r15d,
+        46 => ebp,
         _ => unreachable!("invalid PReg"),
     }
 }
@@ -264,6 +267,7 @@ fn reg16(p: PReg) -> AsmRegister16 {
         11 => r13w,
         12 => r14w,
         13 => r15w,
+        46 => bp,
         _ => unreachable!("invalid PReg"),
     }
 }
@@ -284,6 +288,7 @@ fn reg8(p: PReg) -> AsmRegister8 {
         11 => r13b,
         12 => r14b,
         13 => r15b,
+        46 => bpl,
         _ => unreachable!("invalid PReg"),
     }
 }
@@ -978,24 +983,30 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 if has_ret2 {
                     ops.push(Operand::reg_fixed_def(rv(inst.dst2.unwrap()), RDX));
                 }
+                let mut seen_reg_args: Vec<RVReg> = Vec::new();
                 for a in &args {
                     if let Some(reg_idx) = a.reg_idx {
-                        let tmp = RVReg::new(
-                            next_vreg,
-                            if a.kind.is_vec { RegClass::Vector } else { RegClass::Int },
-                        );
-                        next_vreg += 1;
                         let src = if a.kind.is_vec { rvv(a.val) } else { rv(a.val) };
-                        binsts.push(MInst {
-                            op: MOp::Copy,
-                            operands: vec![Operand::reg_def(tmp), Operand::reg_use(src)],
-                        });
                         let preg = if a.kind.is_vec {
                             VEC_ARG_PREGS[reg_idx]
                         } else {
                             ARG_PREGS[reg_idx]
                         };
-                        ops.push(Operand::reg_fixed_use(tmp, preg));
+                        if seen_reg_args.contains(&src) {
+                            let tmp = RVReg::new(
+                                next_vreg,
+                                if a.kind.is_vec { RegClass::Vector } else { RegClass::Int },
+                            );
+                            next_vreg += 1;
+                            binsts.push(MInst {
+                                op: MOp::Copy,
+                                operands: vec![Operand::reg_def(tmp), Operand::reg_use(src)],
+                            });
+                            ops.push(Operand::reg_fixed_use(tmp, preg));
+                        } else {
+                            seen_reg_args.push(src);
+                            ops.push(Operand::reg_fixed_use(src, preg));
+                        }
                     }
                 }
                 let call_idx = calls.len();
@@ -1513,29 +1524,26 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     }
 
     let has_calls = !mfunc.calls.is_empty();
+    let cs_bytes = (used_callee_saved.len() as i32) * 8;
+    let spill_base = mfunc.max_call_stack;
     let spill_bytes = (out.num_spillslots as i32) * 8;
-    let frame = if has_calls {
-        let cs_bytes = (used_callee_saved.len() as i32) * 8;
-        let total = (spill_bytes + cs_bytes + mfunc.max_call_stack + 15) & !15;
-        (total - cs_bytes).max(0)
+    let raw_alloc = spill_base + spill_bytes;
+    let stack_alloc = if has_calls {
+        let total = (8 + cs_bytes + raw_alloc + 15) & !15;
+        total - 8 - cs_bytes
     } else {
-        (spill_bytes + 15) & !15
+        raw_alloc
     };
-    let has_frame = frame > 0 || !used_callee_saved.is_empty() || has_calls;
 
     let mut a = CodeAssembler::new(64)?;
     let mut pending_relocs: Vec<(usize, String)> = Vec::new();
     let mut pending_constants = Vec::new();
     let mut indexed_accesses = Vec::new();
-    if has_frame {
-        a.push(rbp)?;
-        a.mov(rbp, rsp)?;
-        if frame > 0 {
-            a.sub(rsp, frame)?;
-        }
-        for &p in &used_callee_saved {
-            a.push(reg64(p))?;
-        }
+    for &p in &used_callee_saved {
+        a.push(reg64(p))?;
+    }
+    if stack_alloc > 0 {
+        a.sub(rsp, stack_alloc)?;
     }
 
     let mut edit_idx = 0;
@@ -1543,7 +1551,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     let emit_edits_at = |a: &mut CodeAssembler, edit_idx: &mut usize, pos: ProgPoint| -> Result<()> {
         while *edit_idx < edits.len() && edits[*edit_idx].0 == pos {
             let (_, Edit::Move { from, to }) = edits[*edit_idx];
-            emit_move(a, from, to, max_vec_bits)?;
+            emit_move(a, from, to, spill_base, max_vec_bits)?;
             *edit_idx += 1;
         }
         Ok(())
@@ -1584,7 +1592,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     {
                         while edit_idx < end - 1 {
                             let (_, Edit::Move { from, to }) = edits[edit_idx];
-                            emit_move(&mut a, from, to, max_vec_bits)?;
+                            emit_move(&mut a, from, to, spill_base, max_vec_bits)?;
                             edit_idx += 1;
                         }
                         edit_idx += 1; // skip the fused move
@@ -1615,18 +1623,18 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             MOp::Arg => {}
             MOp::StackArg { offset, kind } => {
                 let d = allocs[0].as_reg().unwrap();
-                let (base, disp) = if has_frame { (rbp, 16 + offset) } else { (rsp, 8 + offset) };
+                let disp = 8 + cs_bytes + stack_alloc + offset;
                 if kind.is_vec {
                     let evex = is_evex(d);
                     match kind.bits {
-                        512 => a.vmovdqu32(zmm(d), zmmword_ptr(base + disp))?,
-                        256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(base + disp))?,
-                        256 => a.vmovdqu(ymm(d), ymmword_ptr(base + disp))?,
-                        _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(base + disp))?,
-                        _ => a.vmovdqu(xmm(d), xmmword_ptr(base + disp))?,
+                        512 => a.vmovdqu32(zmm(d), zmmword_ptr(rsp + disp))?,
+                        256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(rsp + disp))?,
+                        256 => a.vmovdqu(ymm(d), ymmword_ptr(rsp + disp))?,
+                        _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(rsp + disp))?,
+                        _ => a.vmovdqu(xmm(d), xmmword_ptr(rsp + disp))?,
                     }
                 } else {
-                    emit_load(&mut a, d, base + disp, kind)?;
+                    emit_load(&mut a, d, rsp + disp, kind)?;
                 }
             }
             MOp::MovImm(imm) => {
@@ -2106,12 +2114,11 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 if max_vec_bits >= 256 && !ret_is_vec {
                     a.vzeroupper()?;
                 }
-                if has_frame {
-                    for &p in used_callee_saved.iter().rev() {
-                        a.pop(reg64(p))?;
-                    }
-                    a.mov(rsp, rbp)?;
-                    a.pop(rbp)?;
+                if stack_alloc > 0 {
+                    a.add(rsp, stack_alloc)?;
+                }
+                for &p in used_callee_saved.iter().rev() {
+                    a.pop(reg64(p))?;
                 }
                 a.ret()?;
             }
@@ -2150,15 +2157,16 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs, constants, indexed_accesses })
 }
 
-fn spill_slot(slot: SpillSlot) -> AsmMemoryOperand {
-    qword_ptr(rbp - 8 * (slot.index() as i32 + 1))
+fn spill_slot(slot: SpillSlot, spill_base: i32) -> AsmMemoryOperand {
+    qword_ptr(rsp + spill_base + 8 * (slot.index() as i32))
 }
 
-fn vec_spill_slot(slot: SpillSlot, max_vec_bits: u32) -> AsmMemoryOperand {
+fn vec_spill_slot(slot: SpillSlot, spill_base: i32, max_vec_bits: u32) -> AsmMemoryOperand {
+    let off = spill_base + 8 * (slot.index() as i32);
     match max_vec_bits {
-        512 => zmmword_ptr(rbp - 8 * (slot.index() as i32 + 8)),
-        256 => ymmword_ptr(rbp - 8 * (slot.index() as i32 + 4)),
-        _ => xmmword_ptr(rbp - 8 * (slot.index() as i32 + 2)),
+        512 => zmmword_ptr(rsp + off),
+        256 => ymmword_ptr(rsp + off),
+        _ => xmmword_ptr(rsp + off),
     }
 }
 
@@ -2166,6 +2174,7 @@ fn emit_move(
     a: &mut CodeAssembler,
     from: Allocation,
     to: Allocation,
+    spill_base: i32,
     max_vec_bits: u32,
 ) -> Result<()> {
     if from == to {
@@ -2185,7 +2194,7 @@ fn emit_move(
             }
         }
         (true, Some(s), _, _, Some(slot)) => {
-            let mem = vec_spill_slot(slot, max_vec_bits);
+            let mem = vec_spill_slot(slot, spill_base, max_vec_bits);
             let evex = is_evex(s);
             match max_vec_bits {
                 512 => a.vmovdqu32(mem, zmm(s))?,
@@ -2196,7 +2205,7 @@ fn emit_move(
             }
         }
         (true, _, Some(slot), Some(d), _) => {
-            let mem = vec_spill_slot(slot, max_vec_bits);
+            let mem = vec_spill_slot(slot, spill_base, max_vec_bits);
             let evex = is_evex(d);
             match max_vec_bits {
                 512 => a.vmovdqu32(zmm(d), mem)?,
@@ -2207,8 +2216,8 @@ fn emit_move(
             }
         }
         (true, _, Some(s), _, Some(d)) => {
-            let ms = vec_spill_slot(s, max_vec_bits);
-            let md = vec_spill_slot(d, max_vec_bits);
+            let ms = vec_spill_slot(s, spill_base, max_vec_bits);
+            let md = vec_spill_slot(d, spill_base, max_vec_bits);
             match max_vec_bits {
                 512 => {
                     a.vmovdqu32(zmm(XMM15), ms)?;
@@ -2225,12 +2234,12 @@ fn emit_move(
             }
         }
         (false, Some(s), _, Some(d), _) => a.mov(reg64(d), reg64(s))?,
-        (false, Some(s), _, _, Some(slot)) => a.mov(spill_slot(slot), reg64(s))?,
-        (false, _, Some(slot), Some(d), _) => a.mov(reg64(d), spill_slot(slot))?,
+        (false, Some(s), _, _, Some(slot)) => a.mov(spill_slot(slot, spill_base), reg64(s))?,
+        (false, _, Some(slot), Some(d), _) => a.mov(reg64(d), spill_slot(slot, spill_base))?,
         (false, _, Some(s), _, Some(d)) => {
             let scratch = reg64(R11);
-            a.mov(scratch, spill_slot(s))?;
-            a.mov(spill_slot(d), scratch)?;
+            a.mov(scratch, spill_slot(s, spill_base))?;
+            a.mov(spill_slot(d, spill_base), scratch)?;
         }
         _ => unreachable!("unsupported regalloc2 move"),
     }

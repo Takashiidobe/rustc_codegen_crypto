@@ -257,8 +257,6 @@ fn main() {
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture18ascon_sbox_diffuse:
 // ASM-NEXT:      push rbp
-// ASM-NEXT:      mov rbp, rsp
-// ASM-NEXT:      push rbx
 // ASM-NEXT:      xor rdi, r8
 // ASM-NEXT:      xor rdx, rsi
 // ASM-NEXT:      xor r8, rcx
@@ -268,8 +266,8 @@ fn main() {
 // ASM-NEXT:      xor r9, rdi
 // ASM-NEXT:      mov r10, r9
 // ASM-NEXT:      xor r10, rax
-// ASM-NEXT:      andn rbx, rdx, rcx
-// ASM-NEXT:      xor rsi, rbx
+// ASM-NEXT:      andn rbp, rdx, rcx
+// ASM-NEXT:      xor rsi, rbp
 // ASM-NEXT:      xor r9, rsi
 // ASM-NEXT:      andn rsi, rcx, r8
 // ASM-NEXT:      xor rdx, rsi
@@ -285,8 +283,6 @@ fn main() {
 // ASM-NEXT:      xor rdx, r9
 // ASM-NEXT:      xor rcx, rdx
 // ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      pop rbx
-// ASM-NEXT:      mov rsp, rbp
 // ASM-NEXT:      pop rbp
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
@@ -317,13 +313,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture18ascon_sbox_diffuse:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 3200
-// MCA-NEXT:      Total Cycles: 1010
-// MCA-NEXT:      Total uOps: 3800
+// MCA-NEXT:      Instructions: 2800
+// MCA-NEXT:      Total Cycles: 1006
+// MCA-NEXT:      Total uOps: 3100
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.76
-// MCA-NEXT:      IPC: 3.17
-// MCA-NEXT:      Block RThroughput: 6.3
+// MCA-NEXT:      uOps Per Cycle: 3.08
+// MCA-NEXT:      IPC: 2.78
+// MCA-NEXT:      Block RThroughput: 5.3
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
