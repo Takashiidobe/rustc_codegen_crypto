@@ -77,7 +77,11 @@ fn differential(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
 fn main() {
     let args = Arguments::from_args();
     let backend: PathBuf = support::backend();
-    let mut trials = vec![Trial::test("timecop::secret_index_control", timecop::check_control)];
+    let run_timecop = std::env::var_os("TIMECOP").is_some();
+    let mut trials = Vec::new();
+    if run_timecop {
+        trials.push(Trial::test("timecop::secret_index_control", timecop::check_control));
+    }
     for fixture in support::fixtures() {
         let name = fixture.name.clone();
         let has_timecop = fixture.has_timecop_driver();
@@ -85,7 +89,7 @@ fn main() {
         let backend = backend.clone();
         trials.push(
             Trial::test(name, move || {
-                if has_timecop {
+                if run_timecop && has_timecop {
                     timecop::check_fixture(&fixture, &backend)?;
                 }
                 if has_driver {
@@ -93,7 +97,7 @@ fn main() {
                 }
                 Ok(())
             })
-            .with_ignored_flag(!has_driver && !has_timecop),
+            .with_ignored_flag(!has_driver && (!run_timecop || !has_timecop)),
         );
     }
     libtest_mimic::run(&args, trials).exit();

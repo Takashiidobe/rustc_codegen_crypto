@@ -8,6 +8,18 @@ pub unsafe fn ct_eq_bytes(a: *const u8, b: *const u8) -> bool {
     diff == 0
 }
 
+#[cfg(ct_driver)]
+fn main() {
+    let a = [0x42u8; 70];
+    let mut b = [0x42u8; 70];
+    println!("eq={}", unsafe { fixture::ct_eq_bytes(a.as_ptr(), b.as_ptr()) });
+    b[0] = 0x43;
+    println!("diff_first={}", unsafe { fixture::ct_eq_bytes(a.as_ptr(), b.as_ptr()) });
+    b[0] = 0x42;
+    b[69] = 0x43;
+    println!("diff_tail={}", unsafe { fixture::ct_eq_bytes(a.as_ptr(), b.as_ptr()) });
+}
+
 // CT-LABEL: {{.*}}ct_eq_bytes:
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
 // CT: vmovdqu xmm
