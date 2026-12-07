@@ -61,7 +61,7 @@ fn main() {
 // CT: ret
 // CT-LABEL: {{.*}}ct_min_u64:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: cmovne
+// CT: cmovb
 // CT: ret
 // CT-LABEL: {{.*}}ct_eq_u64:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
@@ -251,15 +251,11 @@ fn main() {
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ct_min_u64:
-// ASM-NEXT:      cmp rdi, rsi
-// ASM-NEXT:      setb r8b
-// ASM-NEXT:      movzx r8, r8b
 // ASM-NEXT:      mov rax, rsi
-// ASM-NEXT:      test r8d, r8d
-// ASM-NEXT:      cmovne rax, rdi
+// ASM-NEXT:      cmp rdi, rsi
+// ASM-NEXT:      cmovb rax, rdi
 // ASM-NEXT:      xor esi, esi
 // ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_eq_u64:
 // ASM-NEXT:      cmp rdi, rsi
@@ -321,13 +317,13 @@ fn main() {
 // MCA-NEXT:      Block RThroughput: 1.0
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ct_min_u64:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 600
-// MCA-NEXT:      Total Cycles: 155
-// MCA-NEXT:      Total uOps: 600
+// MCA-NEXT:      Instructions: 300
+// MCA-NEXT:      Total Cycles: 79
+// MCA-NEXT:      Total uOps: 300
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.87
-// MCA-NEXT:      IPC: 3.87
-// MCA-NEXT:      Block RThroughput: 1.0
+// MCA-NEXT:      uOps Per Cycle: 3.80
+// MCA-NEXT:      IPC: 3.80
+// MCA-NEXT:      Block RThroughput: 0.5
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_eq_u64:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 300

@@ -39,7 +39,7 @@ fn main() {
 
 // CT-LABEL: {{.*}}ct_mask_and_fold:
 // CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: cmovne
+// CT: cmovb
 // CT: ret
 
 // FILECHECK-BEGIN MIR
@@ -129,12 +129,10 @@ fn main() {
 // ASM-NEXT:      mov rcx, rdx
 // ASM-NEXT:      mov rax, rsi
 // ASM-NEXT:      rol rax, cl
+// ASM-NEXT:      mov rcx, rdi
+// ASM-NEXT:      neg rcx
 // ASM-NEXT:      cmp rdi, rsi
-// ASM-NEXT:      setb cl
-// ASM-NEXT:      movzx rcx, cl
-// ASM-NEXT:      neg rdi
-// ASM-NEXT:      test ecx, ecx
-// ASM-NEXT:      cmovne rax, rdi
+// ASM-NEXT:      cmovb rax, rcx
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi
@@ -157,13 +155,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture16ct_mask_and_fold:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 900
-// MCA-NEXT:      Total Cycles: 280
-// MCA-NEXT:      Total uOps: 1100
+// MCA-NEXT:      Instructions: 700
+// MCA-NEXT:      Total Cycles: 230
+// MCA-NEXT:      Total uOps: 900
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.93
-// MCA-NEXT:      IPC: 3.21
-// MCA-NEXT:      Block RThroughput: 2.5
+// MCA-NEXT:      uOps Per Cycle: 3.91
+// MCA-NEXT:      IPC: 3.04
+// MCA-NEXT:      Block RThroughput: 2.0
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)
