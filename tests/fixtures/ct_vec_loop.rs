@@ -148,6 +148,13 @@ fn main() {
 // ASM-NEXT:      test rcx, rcx
 // ASM-NEXT:      sete al
 // ASM-NEXT:      movzx rax, al
+// ASM-NEXT:      vpxor xmm0, xmm0, xmm0
+// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

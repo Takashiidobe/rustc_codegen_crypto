@@ -124,7 +124,11 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
                 let pool_idx = pool.binary_search(&reloc.constant).unwrap();
                 line = line.replace("[rip]", &format!("[rip + .Lcrypto_const{pool_idx}]"));
             }
-            writeln!(out, "\t{line}")?;
+            if f.scrub_indices.contains(&idx) {
+                writeln!(out, "\t{line}\t# no-residue")?;
+            } else {
+                writeln!(out, "\t{line}")?;
+            }
         }
         writeln!(out, "\t.size\t{sym}, .-{sym}")?;
     }

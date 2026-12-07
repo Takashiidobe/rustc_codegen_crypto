@@ -709,7 +709,17 @@ fn main() {
 // ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x20], ymm0
 // ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x40], ymm13
 // ASM-NEXT:      vmovdqu ymmword ptr [rdi+0x60], ymm11
+// ASM-NEXT:      vpxor xmm0, xmm0, xmm0
+// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
+// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
+// ASM-NEXT:      vpxor xmm4, xmm4, xmm4
+// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
+// ASM-NEXT:      vpxor xmm7, xmm7, xmm7
+// ASM-NEXT:      vpxor xmm11, xmm11, xmm11
+// ASM-NEXT:      vpxor xmm13, xmm13, xmm13
 // ASM-NEXT:      vzeroupper
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

@@ -378,6 +378,13 @@ fn main() {
 // ASM-NEXT:      xor r8, rax
 // ASM-NEXT:      mov rax, rcx
 // ASM-NEXT:      xor rax, r8
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
+// ASM-NEXT:      xor r9d, r9d
+// ASM-NEXT:      xor r10d, r10d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

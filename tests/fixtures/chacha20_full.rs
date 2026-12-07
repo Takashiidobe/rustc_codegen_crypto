@@ -1544,12 +1544,31 @@ fn main() {
 // ASM-NEXT:      mov qword ptr [rsp-0x40], rsi
 // ASM-NEXT:      mov rsi, qword ptr [rsp-0x30]
 // ASM-NEXT:      jmp short 2
+// ASM-NEXT:      xor r11d, r11d
+// ASM-NEXT:      mov qword ptr [rsp-0x48], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x40], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x38], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x30], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x28], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x20], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x18], r11
+// ASM-NEXT:      mov qword ptr [rsp-0x10], r11
+// ASM-NEXT:      mov qword ptr [rsp-8], r11
 // ASM-NEXT:      pop r15
 // ASM-NEXT:      pop r14
 // ASM-NEXT:      pop r13
 // ASM-NEXT:      pop r12
 // ASM-NEXT:      pop rbp
 // ASM-NEXT:      pop rbx
+// ASM-NEXT:      xor eax, eax
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
+// ASM-NEXT:      xor r9d, r9d
+// ASM-NEXT:      xor r10d, r10d
+// ASM-NEXT:      xor r11d, r11d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

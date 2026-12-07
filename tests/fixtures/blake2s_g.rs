@@ -238,6 +238,12 @@ fn main() {
 // ASM-NEXT:      shl r9, 0x20
 // ASM-NEXT:      mov rax, rcx
 // ASM-NEXT:      or rax, r9
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
+// ASM-NEXT:      xor r9d, r9d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

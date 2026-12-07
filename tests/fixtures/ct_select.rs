@@ -83,6 +83,9 @@ fn main() {
 // ASM-NEXT:      mov rax, rdx
 // ASM-NEXT:      test edi, edi
 // ASM-NEXT:      cmovne rax, rsi
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

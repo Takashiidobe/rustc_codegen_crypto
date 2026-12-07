@@ -247,6 +247,8 @@ fn main() {
 // ASM-NEXT:      xor rdi, rdx
 // ASM-NEXT:      mov rax, rdi
 // ASM-NEXT:      sub rax, rdx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ct_min_u64:
 // ASM-NEXT:      cmp rdi, rsi
@@ -255,16 +257,23 @@ fn main() {
 // ASM-NEXT:      mov rax, rsi
 // ASM-NEXT:      test r8d, r8d
 // ASM-NEXT:      cmovne rax, rdi
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_eq_u64:
 // ASM-NEXT:      cmp rdi, rsi
 // ASM-NEXT:      sete al
 // ASM-NEXT:      movzx rax, al
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_lt_u64:
 // ASM-NEXT:      cmp rdi, rsi
 // ASM-NEXT:      setb al
 // ASM-NEXT:      movzx rax, al
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

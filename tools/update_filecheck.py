@@ -36,7 +36,7 @@ def mir_functions(text):
     return [chunk.rstrip("\n").splitlines()[1:] for chunk in text.split("// symbol: ")[1:]]
 
 
-def asm_functions(text):
+def asm_functions(text, drop_scrub=False):
     funcs, current = [], None
     for line in text.splitlines():
         label = ASM_LABEL.match(line)
@@ -45,6 +45,8 @@ def asm_functions(text):
             funcs.append(current)
             continue
         if current is None:
+            continue
+        if drop_scrub and "# no-residue" in line:
             continue
         stripped = TRAILING_COMMENT.sub("", line.strip())
         if stripped.startswith((".size", ".Lfunc_end")):
@@ -135,7 +137,9 @@ def main(argv):
         dump_outputs(dump)
         for fixture in fixtures:
             name = fixture.stem
-            our_asm = asm_functions((dump / f"{name}.s").read_text())
+            our_s = (dump / f"{name}.s").read_text()
+            our_asm = asm_functions(our_s)
+            our_mca_asm = asm_functions(our_s, drop_scrub=True)
             rustc_asm = asm_functions((dump / f"{name}.rustc.s").read_text())
             blocks = [
                 ("MIR", render("MIR", mir_functions((dump / f"{name}.mir").read_text()))),
@@ -155,7 +159,7 @@ def main(argv):
                         "MCA",
                         render(
                             "MCA",
-                            mca_functions(our_asm, llvm_mca, args.mcpu),
+                            mca_functions(our_mca_asm, llvm_mca, args.mcpu),
                             f" (advisory: llvm-mca -mcpu={args.mcpu}, not checked)",
                         ),
                     ),

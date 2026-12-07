@@ -159,12 +159,17 @@ pub unsafe fn sha256_ni_step(a: __m128i, b: __m128i, k: __m128i, msg: __m128i) -
 // ASM-NEXT:      vpclmulhqhqdq xmm2, xmm0, xmm1
 // ASM-NEXT:      vpclmullqlqdq xmm0, xmm0, xmm1
 // ASM-NEXT:      vpxor xmm0, xmm0, xmm2
+// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
+// ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture13aes_enc_round:
 // ASM-NEXT:      vaesenc xmm0, xmm0, xmm1
 // ASM-NEXT:      vaesenclast xmm0, xmm0, xmm1
 // ASM-NEXT:      vaeskeygenassist xmm1, xmm0, 1
 // ASM-NEXT:      vpxor xmm0, xmm0, xmm1
+// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14sha256_ni_step:
 // ASM-NEXT:      vmovdqa xmm15, xmm0
@@ -174,6 +179,11 @@ pub unsafe fn sha256_ni_step(a: __m128i, b: __m128i, k: __m128i, msg: __m128i) -
 // ASM-NEXT:      vmovdqa xmm0, xmm2
 // ASM-NEXT:      sha256msg1 xmm0, xmm3
 // ASM-NEXT:      sha256msg2 xmm0, xmm3
+// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
+// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
+// ASM-NEXT:      vpxor xmm15, xmm15, xmm15
+// ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

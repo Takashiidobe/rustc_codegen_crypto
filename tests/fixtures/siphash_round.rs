@@ -222,6 +222,10 @@ fn main() {
 // ASM-NEXT:      rol rdi, 0x11
 // ASM-NEXT:      mov rax, rdx
 // ASM-NEXT:      xor rax, rdi
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

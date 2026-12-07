@@ -6936,7 +6936,9 @@ fn main() {
 // ASM-NEXT:      vpbroadcastd zmm0, dword ptr [rip + .Lcrypto_const0]
 // ASM-NEXT:      vpaddd zmm0, zmm0, zmmword ptr [rdi]
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi], zmm0
+// ASM-NEXT:      vpxord xmm0, xmm0, xmm0
 // ASM-NEXT:      vzeroupper
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture25chacha20_double_round_x16:
 // ASM-NEXT:      vmovdqu32 zmm1, zmmword ptr [rdi+0x100]
@@ -7055,7 +7057,37 @@ fn main() {
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x340], zmm31
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x380], zmm5
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x3c0], zmm0
+// ASM-NEXT:      vpxord xmm0, xmm0, xmm0
+// ASM-NEXT:      vpxord xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxord xmm2, xmm2, xmm2
+// ASM-NEXT:      vpxord xmm3, xmm3, xmm3
+// ASM-NEXT:      vpxord xmm4, xmm4, xmm4
+// ASM-NEXT:      vpxord xmm5, xmm5, xmm5
+// ASM-NEXT:      vpxord xmm6, xmm6, xmm6
+// ASM-NEXT:      vpxord xmm7, xmm7, xmm7
+// ASM-NEXT:      vpxord xmm8, xmm8, xmm8
+// ASM-NEXT:      vpxord xmm9, xmm9, xmm9
+// ASM-NEXT:      vpxord xmm10, xmm10, xmm10
+// ASM-NEXT:      vpxord xmm11, xmm11, xmm11
+// ASM-NEXT:      vpxord xmm12, xmm12, xmm12
+// ASM-NEXT:      vpxord xmm13, xmm13, xmm13
+// ASM-NEXT:      vpxord xmm14, xmm14, xmm14
+// ASM-NEXT:      vpxord xmm16, xmm16, xmm16
+// ASM-NEXT:      vpxord xmm17, xmm17, xmm17
+// ASM-NEXT:      vpxord xmm18, xmm18, xmm18
+// ASM-NEXT:      vpxord xmm19, xmm19, xmm19
+// ASM-NEXT:      vpxord xmm20, xmm20, xmm20
+// ASM-NEXT:      vpxord xmm21, xmm21, xmm21
+// ASM-NEXT:      vpxord xmm22, xmm22, xmm22
+// ASM-NEXT:      vpxord xmm23, xmm23, xmm23
+// ASM-NEXT:      vpxord xmm25, xmm25, xmm25
+// ASM-NEXT:      vpxord xmm27, xmm27, xmm27
+// ASM-NEXT:      vpxord xmm28, xmm28, xmm28
+// ASM-NEXT:      vpxord xmm29, xmm29, xmm29
+// ASM-NEXT:      vpxord xmm30, xmm30, xmm30
+// ASM-NEXT:      vpxord xmm31, xmm31, xmm31
 // ASM-NEXT:      vzeroupper
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture26chacha20_qr_x16_and_ch_maj:
 // ASM-NEXT:      vmovdqu32 zmm2, zmmword ptr [rdi+0x40]
@@ -7078,7 +7110,19 @@ fn main() {
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x40], zmm12
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0x80], zmm16
 // ASM-NEXT:      vmovdqu32 zmmword ptr [rdi+0xc0], zmm8
+// ASM-NEXT:      vpxord xmm0, xmm0, xmm0
+// ASM-NEXT:      vpxord xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxord xmm2, xmm2, xmm2
+// ASM-NEXT:      vpxord xmm3, xmm3, xmm3
+// ASM-NEXT:      vpxord xmm4, xmm4, xmm4
+// ASM-NEXT:      vpxord xmm6, xmm6, xmm6
+// ASM-NEXT:      vpxord xmm8, xmm8, xmm8
+// ASM-NEXT:      vpxord xmm9, xmm9, xmm9
+// ASM-NEXT:      vpxord xmm10, xmm10, xmm10
+// ASM-NEXT:      vpxord xmm12, xmm12, xmm12
+// ASM-NEXT:      vpxord xmm16, xmm16, xmm16
 // ASM-NEXT:      vzeroupper
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

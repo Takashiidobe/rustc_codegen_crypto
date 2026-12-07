@@ -22,6 +22,7 @@ pub struct LoweredFn {
     pub insts: Vec<Instruction>,
     pub relocs: Vec<CallReloc>,
     pub constants: Vec<ConstantReloc>,
+    pub scrub_indices: Vec<usize>,
     pub mir: String,
 }
 
@@ -126,6 +127,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         insts: emitted.insts,
         relocs: emitted.relocs,
         constants: emitted.constants,
+        scrub_indices: emitted.scrub_indices,
         mir: String::from_utf8(mir)?,
     })
 }

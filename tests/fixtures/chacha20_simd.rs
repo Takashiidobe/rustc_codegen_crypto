@@ -302,6 +302,17 @@ fn main() {
 // ASM-NEXT:      vpor xmm1, xmm1, xmm15
 // ASM-NEXT:      vpxor xmm1, xmm9, xmm1
 // ASM-NEXT:      vpxor xmm0, xmm1, xmm0
+// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
+// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
+// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
+// ASM-NEXT:      vpxor xmm4, xmm4, xmm4
+// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
+// ASM-NEXT:      vpxor xmm7, xmm7, xmm7
+// ASM-NEXT:      vpxor xmm8, xmm8, xmm8
+// ASM-NEXT:      vpxor xmm9, xmm9, xmm9
+// ASM-NEXT:      vpxor xmm11, xmm11, xmm11
+// ASM-NEXT:      vpxor xmm14, xmm14, xmm14
+// ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

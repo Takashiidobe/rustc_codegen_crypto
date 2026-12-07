@@ -181,6 +181,12 @@ fn main() {
 // ASM-NEXT:      adc rsi, r8
 // ASM-NEXT:      mov qword ptr [rdi+0x10], rcx
 // ASM-NEXT:      mov qword ptr [rdi+0x18], rsi
+// ASM-NEXT:      xor eax, eax
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
 // ASM-NEXT:      mulx r10, r9, rcx
@@ -205,6 +211,12 @@ fn main() {
 // ASM-NEXT:      mov rdx, rcx
 // ASM-NEXT:      add rax, r10
 // ASM-NEXT:      adc rdx, r9
+// ASM-NEXT:      xor ecx, ecx
+// ASM-NEXT:      xor esi, esi
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
+// ASM-NEXT:      xor r9d, r9d
+// ASM-NEXT:      xor r10d, r10d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 

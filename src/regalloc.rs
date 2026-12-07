@@ -413,6 +413,7 @@ pub struct EmittedCode {
     pub relocs: Vec<CallReloc>,
     pub constants: Vec<ConstantReloc>,
     pub indexed_accesses: Vec<usize>,
+    pub scrub_indices: Vec<usize>,
 }
 
 struct CallMeta {
@@ -1608,6 +1609,28 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     }
 
     let has_calls = !mfunc.calls.is_empty();
+    const CALLER_SAVED_GP: [PReg; 9] = [RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11];
+    let is_preg_used = |p: PReg| -> bool {
+        (0..mfunc.num_insts()).any(|i| {
+            out.inst_allocs(RInst::new(i))
+                .iter()
+                .any(|a| a.as_reg() == Some(p))
+        }) || out.edits.iter().any(|(_, e)| match *e {
+            Edit::Move { from, to } => from.as_reg() == Some(p) || to.as_reg() == Some(p),
+        })
+    };
+    let mut used_caller_gp: Vec<PReg> = CALLER_SAVED_GP
+        .into_iter()
+        .filter(|&p| has_calls || is_preg_used(p))
+        .collect();
+    let mut used_vec_regs: Vec<PReg> = Vec::new();
+    let vec_limit = if max_vec_bits == 512 { 32 } else { 16 };
+    for idx in 0..vec_limit {
+        let p = PReg::new(14 + idx, RegClass::Vector);
+        if has_calls || is_preg_used(p) {
+            used_vec_regs.push(p);
+        }
+    }
     let cs_bytes = (used_callee_saved.len() as i32) * 8;
     let spill_bytes = (out.num_spillslots as i32) * 8;
     let raw_alloc = mfunc.max_call_stack + spill_bytes;
@@ -1620,11 +1643,15 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
     } else {
         (0, raw_alloc)
     };
+    if (spill_bytes > 0 || mfunc.max_call_stack > 0) && !used_caller_gp.contains(&R11) {
+        used_caller_gp.push(R11);
+    }
 
     let mut a = CodeAssembler::new(64)?;
     let mut pending_relocs: Vec<(usize, String)> = Vec::new();
     let mut pending_constants = Vec::new();
     let mut indexed_accesses = Vec::new();
+    let mut scrub_indices = Vec::new();
     for &p in &used_callee_saved {
         a.push(reg64(p))?;
     }
@@ -2248,6 +2275,40 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 }
             }
             MOp::Ret { max_vec_bits, ret_is_vec } => {
+                let ret_ops = &mfunc.insts[i].operands;
+                let ret_rax = ret_ops
+                    .iter()
+                    .any(|o| o.constraint() == regalloc2::OperandConstraint::FixedReg(RAX));
+                let ret_rdx = ret_ops
+                    .iter()
+                    .any(|o| o.constraint() == regalloc2::OperandConstraint::FixedReg(RDX));
+                let ret_xmm0 = ret_ops
+                    .iter()
+                    .any(|o| o.constraint() == regalloc2::OperandConstraint::FixedReg(XMM0));
+
+                if spill_bytes > 0 || mfunc.max_call_stack > 0 {
+                    a.xor(reg32(R11), reg32(R11))?;
+                    scrub_indices.push(a.instructions().len() - 1);
+                    for off in (0..mfunc.max_call_stack).step_by(8) {
+                        a.mov(qword_ptr(rsp + off), reg64(R11))?;
+                        scrub_indices.push(a.instructions().len() - 1);
+                    }
+                    for off in (0..spill_bytes).step_by(8) {
+                        a.mov(qword_ptr(rsp + spill_base + off), reg64(R11))?;
+                        scrub_indices.push(a.instructions().len() - 1);
+                    }
+                }
+                for &p in &used_vec_regs {
+                    if p == XMM0 && ret_xmm0 {
+                        continue;
+                    }
+                    if max_vec_bits == 512 || is_evex(p) {
+                        a.vpxord(xmm(p), xmm(p), xmm(p))?;
+                    } else {
+                        a.vpxor(xmm(p), xmm(p), xmm(p))?;
+                    }
+                    scrub_indices.push(a.instructions().len() - 1);
+                }
                 if max_vec_bits >= 256 && !ret_is_vec {
                     a.vzeroupper()?;
                 }
@@ -2256,6 +2317,19 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 }
                 for &p in used_callee_saved.iter().rev() {
                     a.pop(reg64(p))?;
+                }
+                let mut scrubbed_gp = false;
+                for &p in &used_caller_gp {
+                    if (p == RAX && ret_rax) || (p == RDX && ret_rdx) {
+                        continue;
+                    }
+                    a.xor(reg32(p), reg32(p))?;
+                    scrub_indices.push(a.instructions().len() - 1);
+                    scrubbed_gp = true;
+                }
+                if !scrubbed_gp {
+                    a.xor(ecx, ecx)?;
+                    scrub_indices.push(a.instructions().len() - 1);
                 }
                 a.ret()?;
             }
@@ -2292,7 +2366,14 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             constant,
         })
         .collect();
-    Ok(EmittedCode { code: res.inner.code_buffer, insts, relocs, constants, indexed_accesses })
+    Ok(EmittedCode {
+        code: res.inner.code_buffer,
+        insts,
+        relocs,
+        constants,
+        indexed_accesses,
+        scrub_indices,
+    })
 }
 
 fn spill_slot(slot: SpillSlot, spill_base: i32) -> AsmMemoryOperand {
