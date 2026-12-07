@@ -367,55 +367,66 @@ fn main() {
 
 // FILECHECK-BEGIN ASM
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11ascon_round:
+// ASM-NEXT:      push rbx
 // ASM-NEXT:      push rbp
-// ASM-NEXT:      mov r8, qword ptr [rdi+0x20]
-// ASM-NEXT:      mov r10, r8
-// ASM-NEXT:      xor r10, qword ptr [rdi]
+// ASM-NEXT:      push r15
 // ASM-NEXT:      xor rsi, qword ptr [rdi+0x10]
-// ASM-NEXT:      mov rdx, qword ptr [rdi+8]
-// ASM-NEXT:      xor rsi, rdx
-// ASM-NEXT:      mov rcx, qword ptr [rdi+0x18]
-// ASM-NEXT:      xor r8, rcx
-// ASM-NEXT:      andn rax, r10, rdx
-// ASM-NEXT:      xor rax, r8
-// ASM-NEXT:      andn r9, rdx, rsi
-// ASM-NEXT:      xor r9, r10
-// ASM-NEXT:      andn rbp, rsi, rcx
-// ASM-NEXT:      xor rdx, rbp
-// ASM-NEXT:      xor rdx, r9
-// ASM-NEXT:      xor r9, rax
-// ASM-NEXT:      andn rbp, rcx, r8
+// ASM-NEXT:      mov rbp, qword ptr [rdi+8]
 // ASM-NEXT:      xor rsi, rbp
-// ASM-NEXT:      andn r8, r8, r10
-// ASM-NEXT:      xor rcx, r8
+// ASM-NEXT:      mov rdx, qword ptr [rdi]
+// ASM-NEXT:      mov r10, qword ptr [rdi+0x20]
+// ASM-NEXT:      mov rcx, qword ptr [rdi+0x18]
+// ASM-NEXT:      andn r8, rbp, rsi
+// ASM-NEXT:      mov r15, r10
+// ASM-NEXT:      xor r15, rdx
+// ASM-NEXT:      xor r10, rcx
+// ASM-NEXT:      andn rax, r15, rbp
+// ASM-NEXT:      andn r9, rsi, rcx
+// ASM-NEXT:      xor rbp, r9
+// ASM-NEXT:      mov r9, rdx
+// ASM-NEXT:      xor r9, r8
+// ASM-NEXT:      xor r9, rcx
+// ASM-NEXT:      xor rdx, r8
+// ASM-NEXT:      xor r8, r15
+// ASM-NEXT:      xor r8, rbp
+// ASM-NEXT:      xor r9, rax
+// ASM-NEXT:      xor rdx, rcx
+// ASM-NEXT:      xor rdx, rax
+// ASM-NEXT:      xor rax, r10
+// ASM-NEXT:      andn rbp, rcx, r10
+// ASM-NEXT:      xor rsi, rbp
+// ASM-NEXT:      andn r10, r10, r15
+// ASM-NEXT:      xor rcx, r10
 // ASM-NEXT:      xor rcx, rsi
 // ASM-NEXT:      not rsi
-// ASM-NEXT:      rorx r10, r9, 0x1c
-// ASM-NEXT:      rorx r8, r9, 0x13
+// ASM-NEXT:      rorx r10, r9, 0x13
+// ASM-NEXT:      xor rdx, r10
+// ASM-NEXT:      rorx rbx, r8, 0x27
+// ASM-NEXT:      rorx r10, r8, 0x3d
+// ASM-NEXT:      xor r10, rbx
 // ASM-NEXT:      xor r8, r10
-// ASM-NEXT:      xor r9, r8
-// ASM-NEXT:      mov qword ptr [rdi], r9
-// ASM-NEXT:      rorx r9, rdx, 0x27
-// ASM-NEXT:      rorx r8, rdx, 0x3d
-// ASM-NEXT:      xor r8, r9
-// ASM-NEXT:      xor rdx, r8
-// ASM-NEXT:      mov qword ptr [rdi+8], rdx
-// ASM-NEXT:      rorx r8, rsi, 6
-// ASM-NEXT:      rorx rdx, rsi, 1
-// ASM-NEXT:      xor rdx, r8
-// ASM-NEXT:      xor rsi, rdx
+// ASM-NEXT:      rorx r9, r9, 0x1c
+// ASM-NEXT:      xor rdx, r9
+// ASM-NEXT:      mov qword ptr [rdi], rdx
+// ASM-NEXT:      mov qword ptr [rdi+8], r8
+// ASM-NEXT:      rorx rdx, rsi, 6
+// ASM-NEXT:      rorx r8, rsi, 1
+// ASM-NEXT:      xor r8, rdx
+// ASM-NEXT:      xor rsi, r8
 // ASM-NEXT:      mov qword ptr [rdi+0x10], rsi
-// ASM-NEXT:      rorx rsi, rcx, 0x11
-// ASM-NEXT:      rorx rdx, rcx, 0xa
-// ASM-NEXT:      xor rdx, rsi
-// ASM-NEXT:      xor rcx, rdx
+// ASM-NEXT:      rorx rdx, rcx, 0x11
+// ASM-NEXT:      rorx r8, rcx, 0xa
+// ASM-NEXT:      xor r8, rdx
+// ASM-NEXT:      xor rcx, r8
 // ASM-NEXT:      mov qword ptr [rdi+0x18], rcx
 // ASM-NEXT:      rorx rdx, rax, 0x29
 // ASM-NEXT:      rorx rcx, rax, 7
 // ASM-NEXT:      xor rcx, rdx
 // ASM-NEXT:      xor rax, rcx
 // ASM-NEXT:      mov qword ptr [rdi+0x20], rax
+// ASM-NEXT:      pop r15
 // ASM-NEXT:      pop rbp
+// ASM-NEXT:      pop rbx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
@@ -480,13 +491,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11ascon_round:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 4900
-// MCA-NEXT:      Total Cycles: 1313
-// MCA-NEXT:      Total uOps: 5400
+// MCA-NEXT:      Instructions: 6000
+// MCA-NEXT:      Total Cycles: 1634
+// MCA-NEXT:      Total uOps: 7000
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 4.11
-// MCA-NEXT:      IPC: 3.73
-// MCA-NEXT:      Block RThroughput: 9.0
+// MCA-NEXT:      uOps Per Cycle: 4.28
+// MCA-NEXT:      IPC: 3.67
+// MCA-NEXT:      Block RThroughput: 11.7
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

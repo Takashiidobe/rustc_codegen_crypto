@@ -432,6 +432,24 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("xor-comm"; "(^ ?a ?b)" => "(^ ?b ?a)"),
         // Crypto / masking idioms
         rewrite!("xor-cancel"; "(^ (^ ?a ?b) ?b)" => "?a"),
+        rewrite!("xor-andnot-or"; "(^ ?x (& (not ?x) ?y))" => "(| ?x ?y)"),
+        rewrite!("xor-and-andnot"; "(^ ?x (& ?x ?y))" => "(& ?x (not ?y))"),
+        rewrite!("xor-not-self"; "(^ ?x (not ?x))" => "18446744073709551615"),
+        rewrite!("and-not-self"; "(& ?x (not ?x))" => "0"),
+        rewrite!("or-not-self"; "(| ?x (not ?x))" => "18446744073709551615"),
+        rewrite!("or-and-absorb"; "(| ?x (& ?x ?y))" => "?x"),
+        rewrite!("and-or-absorb"; "(& ?x (| ?x ?y))" => "?x"),
+        rewrite!("or-andnot-absorb"; "(| ?x (& (not ?x) ?y))" => "(| ?x ?y)"),
+        rewrite!("and-ornot-absorb"; "(& ?x (| (not ?x) ?y))" => "(& ?x ?y)"),
+        rewrite!("xor32-andnot-or"; "(^32 ?x (&32 (not32 ?x) ?y))" => "(|32 ?x ?y)"),
+        rewrite!("xor32-and-andnot"; "(^32 ?x (&32 ?x ?y))" => "(&32 ?x (not32 ?y))"),
+        rewrite!("xor32-not-self"; "(^32 ?x (not32 ?x))" => "4294967295"),
+        rewrite!("and32-not-self"; "(&32 ?x (not32 ?x))" => "0"),
+        rewrite!("or32-not-self"; "(|32 ?x (not32 ?x))" => "4294967295"),
+        rewrite!("or32-and-absorb"; "(|32 ?x (&32 ?x ?y))" => "?x"),
+        rewrite!("and32-or-absorb"; "(&32 ?x (|32 ?x ?y))" => "?x"),
+        rewrite!("or32-andnot-absorb"; "(|32 ?x (&32 (not32 ?x) ?y))" => "(|32 ?x ?y)"),
+        rewrite!("and32-ornot-absorb"; "(&32 ?x (|32 (not32 ?x) ?y))" => "(&32 ?x ?y)"),
         rewrite!("maj64-factor"; "(^ (^ (& ?a ?b) (& ?a ?c)) (& ?b ?c))" => "(^ (& (^ ?b ?c) ?a) (& ?b ?c))"),
         rewrite!("maj32-factor"; "(^32 (^32 (&32 ?a ?b) (&32 ?a ?c)) (&32 ?b ?c))" => "(^32 (&32 (^32 ?b ?c) ?a) (&32 ?b ?c))"),
         rewrite!("demorgan-and"; "(& (not ?a) (not ?b))" => "(not (| ?a ?b))"),
@@ -890,6 +908,36 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                 ext_kinds[inst.dst.0 as usize] = Some(inst.kind);
             }
         }
+        let mut cross_block_uses = vec![false; func.next_vreg as usize];
+        for (bi, bb) in func.blocks.iter().enumerate() {
+            let mut def_in_bb = vec![false; func.next_vreg as usize];
+            for &(v, _) in &bb.params {
+                def_in_bb[v.0 as usize] = true;
+            }
+            for inst in &bb.insts {
+                def_in_bb[inst.dst.0 as usize] = true;
+                if let Some(d2) = inst.dst2 {
+                    def_in_bb[d2.0 as usize] = true;
+                }
+            }
+            for (oj, obb) in func.blocks.iter().enumerate() {
+                if oj == bi {
+                    continue;
+                }
+                for inst in &obb.insts {
+                    inst.op.visit_uses(|v| {
+                        if def_in_bb[v.0 as usize] {
+                            cross_block_uses[v.0 as usize] = true;
+                        }
+                    });
+                }
+                obb.term.visit_uses(|v| {
+                    if def_in_bb[v.0 as usize] {
+                        cross_block_uses[v.0 as usize] = true;
+                    }
+                });
+            }
+        }
         for bi in 0..func.blocks.len() {
             let mut bb = std::mem::replace(
                 &mut func.blocks[bi],
@@ -899,8 +947,16 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
                     term: Terminator::Return { ret: None, ret2: None },
                 },
             );
-            optimize_block_with_egg(&mut bb, &mut func.next_vreg, &ext_kinds)?;
+            let remap = optimize_block_with_egg(&mut bb, &mut func.next_vreg, &ext_kinds, &cross_block_uses)?;
             func.blocks[bi] = bb;
+            for (oj, obb) in func.blocks.iter_mut().enumerate() {
+                if oj != bi {
+                    for inst in &mut obb.insts {
+                        inst.op.remap(&remap);
+                    }
+                    obb.term.remap(&remap);
+                }
+            }
         }
         return ir::optimize(func);
     }
@@ -955,13 +1011,22 @@ fn optimize_block_with_egg(
     bb: &mut BasicBlock,
     next_vreg: &mut u32,
     _ext_kinds: &[Option<IntKind>],
-) -> Result<()> {
+    cross_block_uses: &[bool],
+) -> Result<Vec<VReg>> {
     if bb.insts.is_empty()
         || bb.insts.iter().any(|i| i.dst2.is_some() || matches!(i.op, Op::Call { .. }))
     {
-        return Ok(());
+        return Ok((0..*next_vreg).map(VReg).collect());
     }
     let mut live_outs = Vec::new();
+    for inst in &bb.insts {
+        if (inst.dst.0 as usize) < cross_block_uses.len()
+            && cross_block_uses[inst.dst.0 as usize]
+            && !live_outs.contains(&inst.dst)
+        {
+            live_outs.push(inst.dst);
+        }
+    }
     bb.term.visit_uses(|v| {
         if !live_outs.contains(&v) {
             live_outs.push(v);
@@ -973,7 +1038,7 @@ fn optimize_block_with_egg(
         .any(|i| matches!(i.op, Op::Load { .. } | Op::Store { .. } | Op::VLoad { .. } | Op::VStore { .. }));
     if live_outs.is_empty() && !has_mem {
         bb.insts.clear();
-        return Ok(());
+        return Ok((0..*next_vreg).map(VReg).collect());
     }
 
     let mut defined_here = vec![false; *next_vreg as usize];
@@ -1036,7 +1101,7 @@ fn optimize_block_with_egg(
         }
     }
     bb.term.remap(&remap);
-    Ok(())
+    Ok(remap)
 }
 
 fn add_insts_to_egraph(

@@ -259,7 +259,7 @@ impl FuncIr {
 }
 
 impl Op {
-    fn remap(&mut self, map: &[VReg]) {
+    pub fn remap(&mut self, map: &[VReg]) {
         let r = |v: &mut VReg| *v = map[v.0 as usize];
         match self {
             Op::Arg { .. } | Op::StackArg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
@@ -484,8 +484,12 @@ fn forward_loads_and_dse(bb: &mut BasicBlock, kinds: &[Option<IntKind>]) {
     }
 }
 
-/// Performs constant folding, identity simplification, copy propagation, and DCE.
+/// Performs block merging, XOR-tree cancellation, constant folding, identity simplification,
+/// copy propagation, DCE, and loop-invariant code motion.
 pub fn optimize(func: &mut FuncIr) -> Result<()> {
+    merge_blocks(func);
+    cancel_xor_trees(func);
+
     let n = func.next_vreg as usize;
     let mut remap: Vec<VReg> = (0..func.next_vreg).map(VReg).collect();
     let mut consts: Vec<Option<u64>> = vec![None; n];
@@ -565,10 +569,436 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
             idx += 1;
             k
         });
-        schedule_block(&mut bb.insts, n);
+    }
+
+    licm(func);
+
+    let final_n = func.next_vreg as usize;
+    for bb in &mut func.blocks {
+        schedule_block(&mut bb.insts, final_n);
     }
 
     Ok(())
+}
+
+fn compact_blocks(func: &mut FuncIr) {
+    let total = func.blocks.len();
+    if total <= 1 {
+        return;
+    }
+    let mut visited = vec![false; total];
+    let mut post = Vec::with_capacity(total);
+    fn dfs_post(b: usize, blocks: &[BasicBlock], visited: &mut [bool], post: &mut Vec<usize>) {
+        if visited[b] {
+            return;
+        }
+        visited[b] = true;
+        match blocks[b].term {
+            Terminator::Goto { target, .. } => dfs_post(target.0 as usize, blocks, visited, post),
+            Terminator::Branch { then_bb, else_bb, .. } => {
+                dfs_post(else_bb.0 as usize, blocks, visited, post);
+                dfs_post(then_bb.0 as usize, blocks, visited, post);
+            }
+            Terminator::Return { .. } => {}
+        }
+        post.push(b);
+    }
+    dfs_post(0, &func.blocks, &mut visited, &mut post);
+    post.reverse();
+    let mut old_to_new = vec![0u32; total];
+    for (new_i, &old_i) in post.iter().enumerate() {
+        old_to_new[old_i] = new_i as u32;
+    }
+    let mut old_blocks: Vec<Option<BasicBlock>> = func.blocks.drain(..).map(Some).collect();
+    for &old_i in &post {
+        let mut bb = old_blocks[old_i].take().unwrap();
+        match &mut bb.term {
+            Terminator::Goto { target, .. } => target.0 = old_to_new[target.0 as usize],
+            Terminator::Branch { then_bb, else_bb, .. } => {
+                then_bb.0 = old_to_new[then_bb.0 as usize];
+                else_bb.0 = old_to_new[else_bb.0 as usize];
+            }
+            Terminator::Return { .. } => {}
+        }
+        func.blocks.push(bb);
+    }
+}
+
+/// Merges `bb_a -> Goto(bb_b)` when `bb_b` has a single predecessor (`bb_a`).
+fn merge_blocks(func: &mut FuncIr) {
+    let n = func.blocks.len();
+    if n <= 1 {
+        return;
+    }
+    let mut preds = vec![0usize; n];
+    preds[0] = 1; // keep entry block as root
+    for bb in &func.blocks {
+        match bb.term {
+            Terminator::Goto { target, .. } => preds[target.0 as usize] += 1,
+            Terminator::Branch { then_bb, else_bb, .. } => {
+                preds[then_bb.0 as usize] += 1;
+                preds[else_bb.0 as usize] += 1;
+            }
+            Terminator::Return { .. } => {}
+        }
+    }
+
+    let mut merged_any = false;
+    let mut i = 0;
+    while i < func.blocks.len() {
+        if let Terminator::Goto { target, args } = func.blocks[i].term.clone() {
+            let t = target.0 as usize;
+            if t != i && preds[t] == 1 {
+                let bb_t = std::mem::replace(
+                    &mut func.blocks[t],
+                    BasicBlock {
+                        params: Vec::new(),
+                        insts: Vec::new(),
+                        term: Terminator::Return { ret: None, ret2: None },
+                    },
+                );
+                preds[t] = 0;
+                for ((param, kind), arg) in bb_t.params.into_iter().zip(args) {
+                    func.blocks[i].insts.push(Inst {
+                        dst: param,
+                        dst2: None,
+                        op: Op::Copy(arg),
+                        kind,
+                    });
+                }
+                func.blocks[i].insts.extend(bb_t.insts);
+                func.blocks[i].term = bb_t.term;
+                merged_any = true;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if merged_any {
+        compact_blocks(func);
+    }
+}
+
+/// Flattens intra-block `Op::Xor` trees and cancels duplicate terms mod 2.
+fn cancel_xor_trees(func: &mut FuncIr) {
+    fn mask_for(bits: u32) -> u64 {
+        if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 }
+    }
+
+    for bb in &mut func.blocks {
+        let mut def_idx: std::collections::HashMap<VReg, usize> = std::collections::HashMap::new();
+        for (i, inst) in bb.insts.iter().enumerate() {
+            def_idx.insert(inst.dst, i);
+        }
+
+        let mut new_insts = Vec::with_capacity(bb.insts.len());
+        for inst in bb.insts.iter() {
+            let Op::Xor(lhs, rhs) = inst.op else {
+                new_insts.push(inst.clone());
+                continue;
+            };
+            let bits = inst.kind.bits;
+            let mask = mask_for(bits);
+            let mut terms: Vec<VReg> = Vec::new();
+            let mut const_acc: u64 = 0;
+            let mut raw_leaves: usize = 0;
+
+            fn collect(
+                v: VReg,
+                bits: u32,
+                mask: u64,
+                insts: &[Inst],
+                def_idx: &std::collections::HashMap<VReg, usize>,
+                terms: &mut Vec<VReg>,
+                const_acc: &mut u64,
+                raw_leaves: &mut usize,
+                depth: usize,
+            ) {
+                if depth < 32
+                    && let Some(&idx) = def_idx.get(&v)
+                    && insts[idx].kind.bits == bits
+                {
+                    match insts[idx].op {
+                        Op::Xor(a, b) => {
+                            collect(a, bits, mask, insts, def_idx, terms, const_acc, raw_leaves, depth + 1);
+                            collect(b, bits, mask, insts, def_idx, terms, const_acc, raw_leaves, depth + 1);
+                            return;
+                        }
+                        Op::Not { src, is_bool: false } => {
+                            *const_acc ^= mask;
+                            collect(src, bits, mask, insts, def_idx, terms, const_acc, raw_leaves, depth + 1);
+                            return;
+                        }
+                        Op::Const(c) => {
+                            *const_acc ^= c & mask;
+                            *raw_leaves += 1;
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                *raw_leaves += 1;
+                terms.push(v);
+            }
+
+            collect(lhs, bits, mask, &bb.insts, &def_idx, &mut terms, &mut const_acc, &mut raw_leaves, 0);
+            collect(rhs, bits, mask, &bb.insts, &def_idx, &mut terms, &mut const_acc, &mut raw_leaves, 0);
+
+            let mut odd_terms: Vec<VReg> = Vec::new();
+            for &t in &terms {
+                if let Some(pos) = odd_terms.iter().position(|&x| x == t) {
+                    odd_terms.remove(pos);
+                } else {
+                    odd_terms.push(t);
+                }
+            }
+
+            let new_leaves = odd_terms.len() + usize::from(const_acc != 0);
+            if new_leaves >= raw_leaves {
+                new_insts.push(inst.clone());
+                continue;
+            }
+
+            if odd_terms.is_empty() {
+                new_insts.push(Inst {
+                    dst: inst.dst,
+                    dst2: None,
+                    op: Op::Const(const_acc),
+                    kind: inst.kind,
+                });
+            } else if odd_terms.len() == 1 && const_acc == 0 {
+                new_insts.push(Inst {
+                    dst: inst.dst,
+                    dst2: None,
+                    op: Op::Copy(odd_terms[0]),
+                    kind: inst.kind,
+                });
+            } else if odd_terms.len() == 1 && const_acc == mask {
+                new_insts.push(Inst {
+                    dst: inst.dst,
+                    dst2: None,
+                    op: Op::Not { src: odd_terms[0], is_bool: false },
+                    kind: inst.kind,
+                });
+            } else {
+                let mut acc = odd_terms[0];
+                let need_const_tail = const_acc != 0;
+                for (ti, &t) in odd_terms[1..].iter().enumerate() {
+                    let is_last = ti + 2 == odd_terms.len() && !need_const_tail;
+                    let dst = if is_last {
+                        inst.dst
+                    } else {
+                        let v = VReg(func.next_vreg);
+                        func.next_vreg += 1;
+                        v
+                    };
+                    new_insts.push(Inst {
+                        dst,
+                        dst2: None,
+                        op: Op::Xor(acc, t),
+                        kind: inst.kind,
+                    });
+                    acc = dst;
+                }
+                if need_const_tail {
+                    if const_acc == mask {
+                        new_insts.push(Inst {
+                            dst: inst.dst,
+                            dst2: None,
+                            op: Op::Not { src: acc, is_bool: false },
+                            kind: inst.kind,
+                        });
+                    } else {
+                        let cv = VReg(func.next_vreg);
+                        func.next_vreg += 1;
+                        new_insts.push(Inst {
+                            dst: cv,
+                            dst2: None,
+                            op: Op::Const(const_acc),
+                            kind: inst.kind,
+                        });
+                        new_insts.push(Inst {
+                            dst: inst.dst,
+                            dst2: None,
+                            op: Op::Xor(acc, cv),
+                            kind: inst.kind,
+                        });
+                    }
+                }
+            }
+        }
+        bb.insts = new_insts;
+    }
+}
+
+/// Hoists loop-invariant pure operations (and loads when the loop has no stores/calls)
+/// into single-entry `Goto` preheaders.
+fn licm(func: &mut FuncIr) {
+    let n = func.blocks.len();
+    if n <= 1 {
+        return;
+    }
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (bi, bb) in func.blocks.iter().enumerate() {
+        match bb.term {
+            Terminator::Goto { target, .. } => preds[target.0 as usize].push(bi),
+            Terminator::Branch { then_bb, else_bb, .. } => {
+                preds[then_bb.0 as usize].push(bi);
+                preds[else_bb.0 as usize].push(bi);
+            }
+            Terminator::Return { .. } => {}
+        }
+    }
+
+    // Compute dominator sets: dom[b][d] == true iff d dominates b.
+    let mut dom = vec![vec![true; n]; n];
+    for d in 1..n {
+        dom[0][d] = false;
+    }
+    loop {
+        let mut changed = false;
+        for b in 1..n {
+            if preds[b].is_empty() {
+                continue;
+            }
+            for d in 0..n {
+                let new_val = if d == b {
+                    true
+                } else {
+                    preds[b].iter().all(|&p| dom[p][d])
+                };
+                if dom[b][d] != new_val {
+                    dom[b][d] = new_val;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Collect back-edges u -> h where h dominates u.
+    let mut back_edges: Vec<(usize, usize)> = Vec::new();
+    for (u, bb) in func.blocks.iter().enumerate() {
+        match bb.term {
+            Terminator::Goto { target, .. } if dom[u][target.0 as usize] => {
+                back_edges.push((u, target.0 as usize));
+            }
+            Terminator::Branch { then_bb, else_bb, .. } => {
+                if dom[u][then_bb.0 as usize] {
+                    back_edges.push((u, then_bb.0 as usize));
+                }
+                if dom[u][else_bb.0 as usize] {
+                    back_edges.push((u, else_bb.0 as usize));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    for (u, h) in back_edges {
+        let mut in_loop = vec![false; n];
+        in_loop[h] = true;
+        let mut stack = vec![u];
+        while let Some(b) = stack.pop() {
+            if !in_loop[b] {
+                in_loop[b] = true;
+                for &p in &preds[b] {
+                    if !in_loop[p] {
+                        stack.push(p);
+                    }
+                }
+            }
+        }
+
+        // Find unique outside predecessor `pre` ending in `Goto(h)`.
+        let outside_preds: Vec<usize> = preds[h].iter().copied().filter(|&p| !in_loop[p]).collect();
+        if outside_preds.len() != 1 || h == 0 {
+            continue;
+        }
+        let pre = outside_preds[0];
+        if !matches!(func.blocks[pre].term, Terminator::Goto { target, .. } if target.0 as usize == h) {
+            continue;
+        }
+
+        let has_stores_or_calls = (0..n).filter(|&b| in_loop[b]).any(|b| {
+            func.blocks[b].insts.iter().any(|i| {
+                matches!(i.op, Op::Store { .. } | Op::VStore { .. } | Op::Call { .. })
+            })
+        });
+
+        let mut defined_in_loop = vec![false; func.next_vreg as usize];
+        for (b, &in_l) in in_loop.iter().enumerate() {
+            if !in_l {
+                continue;
+            }
+            for &(p, _) in &func.blocks[b].params {
+                defined_in_loop[p.0 as usize] = true;
+            }
+            for inst in &func.blocks[b].insts {
+                defined_in_loop[inst.dst.0 as usize] = true;
+                if let Some(d2) = inst.dst2 {
+                    defined_in_loop[d2.0 as usize] = true;
+                }
+            }
+        }
+
+        loop {
+            let mut hoisted_any = false;
+            let mut hoisted = Vec::new();
+            for b in 0..n {
+                if !in_loop[b] {
+                    continue;
+                }
+                let mut b_hoisted = false;
+                let mut keep = vec![true; func.blocks[b].insts.len()];
+                for (idx, inst) in func.blocks[b].insts.iter().enumerate() {
+                    let is_pure = !matches!(
+                        inst.op,
+                        Op::Arg { .. }
+                            | Op::StackArg { .. }
+                            | Op::VArg { .. }
+                            | Op::Store { .. }
+                            | Op::VStore { .. }
+                            | Op::Call { .. }
+                            | Op::Load { .. }
+                            | Op::VLoad { .. }
+                    );
+                    let is_hoistable_load = !has_stores_or_calls
+                        && matches!(inst.op, Op::Load { .. } | Op::VLoad { .. });
+                    if !(is_pure || is_hoistable_load) || inst.dst2.is_some() {
+                        continue;
+                    }
+                    let mut all_invariant = true;
+                    inst.op.visit_uses(|v| {
+                        if defined_in_loop[v.0 as usize] {
+                            all_invariant = false;
+                        }
+                    });
+                    if all_invariant {
+                        keep[idx] = false;
+                        defined_in_loop[inst.dst.0 as usize] = false;
+                        hoisted.push(inst.clone());
+                        b_hoisted = true;
+                        hoisted_any = true;
+                    }
+                }
+                if b_hoisted {
+                    let mut k_idx = 0;
+                    func.blocks[b].insts.retain(|_| {
+                        let k = keep[k_idx];
+                        k_idx += 1;
+                        k
+                    });
+                }
+            }
+            func.blocks[pre].insts.extend(hoisted);
+            if !hoisted_any {
+                break;
+            }
+        }
+    }
 }
 
 fn op_latency(op: &Op) -> u32 {

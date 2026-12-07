@@ -117,12 +117,13 @@ fn main() {
 // ASM-NEXT:      vpxor xmm0, xmm0, xmm0
 // ASM-NEXT:      cmp rax, rcx
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      lea rdx, [rax+rsi]
-// ASM-NEXT:      lea r8, [rax+rdi]
-// ASM-NEXT:      vmovdqu xmm1, xmmword ptr [r8]
-// ASM-NEXT:      vpxor xmm1, xmm1, xmmword ptr [rdx]
+// ASM-NEXT:      lea rdx, [rax+0x10]
+// ASM-NEXT:      lea r8, [rax+rsi]
+// ASM-NEXT:      lea rax, [rax+rdi]
+// ASM-NEXT:      vmovdqu xmm1, xmmword ptr [rax]
+// ASM-NEXT:      vpxor xmm1, xmm1, xmmword ptr [r8]
 // ASM-NEXT:      vpor xmm0, xmm0, xmm1
-// ASM-NEXT:      lea rax, [rax+0x10]
+// ASM-NEXT:      mov rax, rdx
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      vpextrq rdx, xmm0, 1
 // ASM-NEXT:      vmovq rcx, xmm0
@@ -139,11 +140,12 @@ fn main() {
 // ASM-NEXT:      movzx rcx, cl
 // ASM-NEXT:      cmp rax, 0x46
 // ASM-NEXT:      jae short 7
-// ASM-NEXT:      movzx r8, byte ptr [rsi+rax]
-// ASM-NEXT:      movzx rdx, byte ptr [rdi+rax]
-// ASM-NEXT:      xor edx, r8d
-// ASM-NEXT:      or ecx, edx
-// ASM-NEXT:      add rax, 1
+// ASM-NEXT:      lea rdx, [rax+1]
+// ASM-NEXT:      movzx r9, byte ptr [rsi+rax]
+// ASM-NEXT:      movzx r8, byte ptr [rdi+rax]
+// ASM-NEXT:      xor r8d, r9d
+// ASM-NEXT:      or ecx, r8d
+// ASM-NEXT:      mov rax, rdx
 // ASM-NEXT:      jmp short 5
 // ASM-NEXT:      test rcx, rcx
 // ASM-NEXT:      sete al
