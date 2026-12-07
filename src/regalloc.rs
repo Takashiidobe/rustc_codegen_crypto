@@ -1609,14 +1609,16 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
 
     let has_calls = !mfunc.calls.is_empty();
     let cs_bytes = (used_callee_saved.len() as i32) * 8;
-    let spill_base = mfunc.max_call_stack;
     let spill_bytes = (out.num_spillslots as i32) * 8;
-    let raw_alloc = spill_base + spill_bytes;
-    let stack_alloc = if has_calls {
+    let raw_alloc = mfunc.max_call_stack + spill_bytes;
+    let (spill_base, stack_alloc) = if has_calls {
         let total = (8 + cs_bytes + raw_alloc + 15) & !15;
-        total - 8 - cs_bytes
+        (mfunc.max_call_stack, total - 8 - cs_bytes)
+    } else if raw_alloc <= 128 {
+        // Leaf functions can use the 128-byte x86-64 SysV red zone below RSP.
+        (-raw_alloc, 0)
     } else {
-        raw_alloc
+        (0, raw_alloc)
     };
 
     let mut a = CodeAssembler::new(64)?;
