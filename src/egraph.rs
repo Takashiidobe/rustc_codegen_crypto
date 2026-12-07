@@ -145,6 +145,16 @@ define_language! {
         "vpshufb" = VPshufb([Id; 2]),
         "vload" = VLoad([Id; 3]),
         "vstore" = VStore([Id; 4]),
+        "vaesenc" = VAesEnc([Id; 2]),
+        "vaesenclast" = VAesEncLast([Id; 2]),
+        "vaesdec" = VAesDec([Id; 2]),
+        "vaesdeclast" = VAesDecLast([Id; 2]),
+        "vaesimc" = VAesImc(Id),
+        "vaeskeygenassist" = VAesKeygenAssist([Id; 2]),
+        "vpclmulqdq" = VPclmulqdq([Id; 3]),
+        "vsha256rnds2" = VSha256Rnds2([Id; 3]),
+        "vsha256msg1" = VSha256Msg1([Id; 2]),
+        "vsha256msg2" = VSha256Msg2([Id; 2]),
         // 256-bit SIMD (AVX2)
         "v256_arg" = V256Arg(Id),
         "v256_add32" = V256Add32([Id; 2]),
@@ -739,7 +749,17 @@ fn kind_of(node: &CryptoLang) -> IntKind {
         | CryptoLang::VPshufb(_)
         | CryptoLang::VRolMask128(_)
         | CryptoLang::VLoad(_)
-        | CryptoLang::VStore(_) => ir::VEC128,
+        | CryptoLang::VStore(_)
+        | CryptoLang::VAesEnc(_)
+        | CryptoLang::VAesEncLast(_)
+        | CryptoLang::VAesDec(_)
+        | CryptoLang::VAesDecLast(_)
+        | CryptoLang::VAesImc(_)
+        | CryptoLang::VAesKeygenAssist(_)
+        | CryptoLang::VPclmulqdq(_)
+        | CryptoLang::VSha256Rnds2(_)
+        | CryptoLang::VSha256Msg1(_)
+        | CryptoLang::VSha256Msg2(_) => ir::VEC128,
         CryptoLang::V256Arg(_)
         | CryptoLang::V256Add32(_)
         | CryptoLang::V256Sub32(_)
@@ -1160,6 +1180,26 @@ fn add_insts_to_egraph(
                     _ => egraph.add(CryptoLang::VOr(p)),
                 }
             }
+            Op::VAesEnc(a, b) => egraph.add(CryptoLang::VAesEnc([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::VAesEncLast(a, b) => egraph.add(CryptoLang::VAesEncLast([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::VAesDec(a, b) => egraph.add(CryptoLang::VAesDec([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::VAesDecLast(a, b) => egraph.add(CryptoLang::VAesDecLast([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::VAesImc(a) => egraph.add(CryptoLang::VAesImc(vreg_to_id[a.0 as usize])),
+            Op::VAesKeygenAssist { src, imm } => {
+                let k = egraph.add(CryptoLang::Num(u64::from(imm)));
+                egraph.add(CryptoLang::VAesKeygenAssist([vreg_to_id[src.0 as usize], k]))
+            }
+            Op::VPclmulqdq { lhs, rhs, imm } => {
+                let k = egraph.add(CryptoLang::Num(u64::from(imm)));
+                egraph.add(CryptoLang::VPclmulqdq([vreg_to_id[lhs.0 as usize], vreg_to_id[rhs.0 as usize], k]))
+            }
+            Op::VSha256Rnds2 { a, b, k } => egraph.add(CryptoLang::VSha256Rnds2([
+                vreg_to_id[a.0 as usize],
+                vreg_to_id[b.0 as usize],
+                vreg_to_id[k.0 as usize],
+            ])),
+            Op::VSha256Msg1(a, b) => egraph.add(CryptoLang::VSha256Msg1([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
+            Op::VSha256Msg2(a, b) => egraph.add(CryptoLang::VSha256Msg2([vreg_to_id[a.0 as usize], vreg_to_id[b.0 as usize]])),
             Op::VShl32 { lhs, imm } => {
                 let k = egraph.add(CryptoLang::Num(imm as u64));
                 let p = [vreg_to_id[lhs.0 as usize], k];
@@ -1539,6 +1579,27 @@ fn rebuild_into(
                 c: g(c),
                 imm: consts[usize::from(k)].unwrap() as u8,
             },
+            CryptoLang::VAesEnc([a, b]) => Op::VAesEnc(g(a), g(b)),
+            CryptoLang::VAesEncLast([a, b]) => Op::VAesEncLast(g(a), g(b)),
+            CryptoLang::VAesDec([a, b]) => Op::VAesDec(g(a), g(b)),
+            CryptoLang::VAesDecLast([a, b]) => Op::VAesDecLast(g(a), g(b)),
+            CryptoLang::VAesImc(a) => Op::VAesImc(g(a)),
+            CryptoLang::VAesKeygenAssist([a, k]) => Op::VAesKeygenAssist {
+                src: g(a),
+                imm: consts[usize::from(k)].unwrap() as u8,
+            },
+            CryptoLang::VPclmulqdq([a, b, k]) => Op::VPclmulqdq {
+                lhs: g(a),
+                rhs: g(b),
+                imm: consts[usize::from(k)].unwrap() as u8,
+            },
+            CryptoLang::VSha256Rnds2([a, b, k]) => Op::VSha256Rnds2 {
+                a: g(a),
+                b: g(b),
+                k: g(k),
+            },
+            CryptoLang::VSha256Msg1([a, b]) => Op::VSha256Msg1(g(a), g(b)),
+            CryptoLang::VSha256Msg2([a, b]) => Op::VSha256Msg2(g(a), g(b)),
             CryptoLang::VLoad([_, base, off_id])
             | CryptoLang::V256Load([_, base, off_id])
             | CryptoLang::V512Load([_, base, off_id]) => {

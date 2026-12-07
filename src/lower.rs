@@ -1220,6 +1220,67 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     .ok_or(CodegenError::ConstEval { span })?;
                 Op::VTernlog32 { a, b, c, imm: imm_bits as u8 }
             }
+            "_mm_aesenc_si128" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                Op::VAesEnc(a, b)
+            }
+            "_mm_aesenclast_si128" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                Op::VAesEncLast(a, b)
+            }
+            "_mm_aesdec_si128" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                Op::VAesDec(a, b)
+            }
+            "_mm_aesdeclast_si128" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                Op::VAesDecLast(a, b)
+            }
+            "_mm_aesimc_si128" if args.len() == 1 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                Op::VAesImc(a)
+            }
+            "_mm_aeskeygenassist_si128" if args.len() == 1 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let imm_bits = generic_args
+                    .skip_binder()
+                    .const_at(0)
+                    .try_to_scalar()
+                    .and_then(|s| s.to_u32().discard_err())
+                    .ok_or(CodegenError::ConstEval { span })?;
+                Op::VAesKeygenAssist { src: a, imm: imm_bits as u8 }
+            }
+            "_mm_clmulepi64_si128" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                let imm_bits = generic_args
+                    .skip_binder()
+                    .const_at(0)
+                    .try_to_scalar()
+                    .and_then(|s| s.to_u32().discard_err())
+                    .ok_or(CodegenError::ConstEval { span })?;
+                Op::VPclmulqdq { lhs: a, rhs: b, imm: imm_bits as u8 }
+            }
+            "_mm_sha256rnds2_epu32" if args.len() == 3 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                let k = self.load_scalar(&args[2].node, span)?;
+                Op::VSha256Rnds2 { a, b, k }
+            }
+            "_mm_sha256msg1_epu32" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                Op::VSha256Msg1(a, b)
+            }
+            "_mm_sha256msg2_epu32" if args.len() == 2 => {
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                Op::VSha256Msg2(a, b)
+            }
             "_mm_loadu_si128" | "_mm256_loadu_si256" | "_mm512_loadu_si512" if args.len() == 1 => {
                 let base = self.load_scalar(&args[0].node, span)?;
                 Op::VLoad { base, offset: 0 }

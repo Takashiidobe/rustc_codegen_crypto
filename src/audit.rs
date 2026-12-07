@@ -89,6 +89,16 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Vpternlogd
             | Mnemonic::Vpshufb
             | Mnemonic::Vzeroupper
+            | Mnemonic::Vaesenc
+            | Mnemonic::Vaesenclast
+            | Mnemonic::Vaesdec
+            | Mnemonic::Vaesdeclast
+            | Mnemonic::Vaesimc
+            | Mnemonic::Vaeskeygenassist
+            | Mnemonic::Vpclmulqdq
+            | Mnemonic::Sha256rnds2
+            | Mnemonic::Sha256msg1
+            | Mnemonic::Sha256msg2
     )
 }
 

@@ -361,6 +361,16 @@ enum MOp {
     VRol32 { bits: u32, imm: u8 },
     VPshufb { bits: u32 },
     VTernlog32 { bits: u32, imm: u8 },
+    VAesEnc,
+    VAesEncLast,
+    VAesDec,
+    VAesDecLast,
+    VAesImc,
+    VAesKeygenAssist { imm: u8 },
+    VPclmulqdq { imm: u8 },
+    VSha256Rnds2,
+    VSha256Msg1,
+    VSha256Msg2,
     VLoad { bits: u32, offset: i32, scale: Option<u8> },
     VStore { bits: u32, offset: i32, scale: Option<u8> },
     StoreStackArg { offset: i32, kind: IntKind },
@@ -1163,6 +1173,51 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     Operand::reg_use(rvv(c)),
                 ],
             ),
+            Op::VAesEnc(a, b) => (
+                MOp::VAesEnc,
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
+            ),
+            Op::VAesEncLast(a, b) => (
+                MOp::VAesEncLast,
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
+            ),
+            Op::VAesDec(a, b) => (
+                MOp::VAesDec,
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
+            ),
+            Op::VAesDecLast(a, b) => (
+                MOp::VAesDecLast,
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
+            ),
+            Op::VAesImc(a) => (
+                MOp::VAesImc,
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(a))],
+            ),
+            Op::VAesKeygenAssist { src, imm } => (
+                MOp::VAesKeygenAssist { imm },
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(src))],
+            ),
+            Op::VPclmulqdq { lhs, rhs, imm } => (
+                MOp::VPclmulqdq { imm },
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs)), Operand::reg_use(rvv(rhs))],
+            ),
+            Op::VSha256Rnds2 { a, b, k } => (
+                MOp::VSha256Rnds2,
+                vec![
+                    Operand::reg_reuse_def(rvv(inst.dst), 1),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                    Operand::reg_fixed_use(rvv(k), XMM0),
+                ],
+            ),
+            Op::VSha256Msg1(a, b) => (
+                MOp::VSha256Msg1,
+                vec![Operand::reg_reuse_def(rvv(inst.dst), 1), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
+            ),
+            Op::VSha256Msg2(a, b) => (
+                MOp::VSha256Msg2,
+                vec![Operand::reg_reuse_def(rvv(inst.dst), 1), Operand::reg_use(rvv(a)), Operand::reg_use(rvv(b))],
+            ),
             Op::VLoad { base, offset } => {
                 let mut operands = vec![Operand::reg_def(rvv(inst.dst))];
                 let scale = address(base, &mut operands);
@@ -1830,6 +1885,46 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     256 => a.vpternlogd(ymm(d), ymm(b), ymm(c), imm as i32)?,
                     _ => a.vpternlogd(xmm(d), xmm(b), xmm(c), imm as i32)?,
                 }
+            }
+            MOp::VAesEnc => {
+                let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.vaesenc(xmm(d), xmm(l), xmm(r))?;
+            }
+            MOp::VAesEncLast => {
+                let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.vaesenclast(xmm(d), xmm(l), xmm(r))?;
+            }
+            MOp::VAesDec => {
+                let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.vaesdec(xmm(d), xmm(l), xmm(r))?;
+            }
+            MOp::VAesDecLast => {
+                let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.vaesdeclast(xmm(d), xmm(l), xmm(r))?;
+            }
+            MOp::VAesImc => {
+                let (d, s) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());
+                a.vaesimc(xmm(d), xmm(s))?;
+            }
+            MOp::VAesKeygenAssist { imm } => {
+                let (d, s) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());
+                a.vaeskeygenassist(xmm(d), xmm(s), imm as i32)?;
+            }
+            MOp::VPclmulqdq { imm } => {
+                let (d, l, r) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.vpclmulqdq(xmm(d), xmm(l), xmm(r), imm as i32)?;
+            }
+            MOp::VSha256Rnds2 => {
+                let (d, b) = (allocs[0].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.sha256rnds2(xmm(d), xmm(b))?;
+            }
+            MOp::VSha256Msg1 => {
+                let (d, b) = (allocs[0].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.sha256msg1(xmm(d), xmm(b))?;
+            }
+            MOp::VSha256Msg2 => {
+                let (d, b) = (allocs[0].as_reg().unwrap(), allocs[2].as_reg().unwrap());
+                a.sha256msg2(xmm(d), xmm(b))?;
             }
             MOp::VLoad { bits, offset, scale } => {
                 let d = allocs[0].as_reg().unwrap();

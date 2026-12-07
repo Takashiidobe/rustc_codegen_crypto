@@ -78,6 +78,17 @@ pub enum Op {
     VTernlog32 { a: VReg, b: VReg, c: VReg, imm: u8 },
     VLoad { base: VReg, offset: i32 },
     VStore { base: VReg, offset: i32, val: VReg },
+    // Hardware crypto ISA (128-bit)
+    VAesEnc(VReg, VReg),
+    VAesEncLast(VReg, VReg),
+    VAesDec(VReg, VReg),
+    VAesDecLast(VReg, VReg),
+    VAesImc(VReg),
+    VAesKeygenAssist { src: VReg, imm: u8 },
+    VPclmulqdq { lhs: VReg, rhs: VReg, imm: u8 },
+    VSha256Rnds2 { a: VReg, b: VReg, k: VReg },
+    VSha256Msg1(VReg, VReg),
+    VSha256Msg2(VReg, VReg),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -260,7 +271,9 @@ impl Op {
             | Op::VShl32 { lhs: v, .. }
             | Op::VShr32 { lhs: v, .. }
             | Op::VRol32 { lhs: v, .. }
-            | Op::VLoad { base: v, .. } => r(v),
+            | Op::VLoad { base: v, .. }
+            | Op::VAesImc(v)
+            | Op::VAesKeygenAssist { src: v, .. } => r(v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
             | Op::VStore { base: a, val: b, .. } => {
@@ -274,7 +287,8 @@ impl Op {
                 r(hi2);
             }
             Op::VTernlog32 { a, b, c, .. }
-            | Op::Select { cond: a, true_val: b, false_val: c, .. } => {
+            | Op::Select { cond: a, true_val: b, false_val: c, .. }
+            | Op::VSha256Rnds2 { a, b, k: c } => {
                 r(a);
                 r(b);
                 r(c);
@@ -302,7 +316,14 @@ impl Op {
             | Op::VAnd(a, b)
             | Op::VAndNot(a, b)
             | Op::VOr(a, b)
-            | Op::VPshufb { lhs: a, mask: b } => {
+            | Op::VPshufb { lhs: a, mask: b }
+            | Op::VAesEnc(a, b)
+            | Op::VAesEncLast(a, b)
+            | Op::VAesDec(a, b)
+            | Op::VAesDecLast(a, b)
+            | Op::VPclmulqdq { lhs: a, rhs: b, .. }
+            | Op::VSha256Msg1(a, b)
+            | Op::VSha256Msg2(a, b) => {
                 r(a);
                 r(b);
             }
@@ -321,7 +342,9 @@ impl Op {
             | Op::VShl32 { lhs: v, .. }
             | Op::VShr32 { lhs: v, .. }
             | Op::VRol32 { lhs: v, .. }
-            | Op::VLoad { base: v, .. } => f(*v),
+            | Op::VLoad { base: v, .. }
+            | Op::VAesImc(v)
+            | Op::VAesKeygenAssist { src: v, .. } => f(*v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
             | Op::VStore { base: a, val: b, .. } => {
@@ -335,7 +358,8 @@ impl Op {
                 f(*hi2);
             }
             Op::VTernlog32 { a, b, c, .. }
-            | Op::Select { cond: a, true_val: b, false_val: c, .. } => {
+            | Op::Select { cond: a, true_val: b, false_val: c, .. }
+            | Op::VSha256Rnds2 { a, b, k: c } => {
                 f(*a);
                 f(*b);
                 f(*c);
@@ -363,7 +387,14 @@ impl Op {
             | Op::VAnd(a, b)
             | Op::VAndNot(a, b)
             | Op::VOr(a, b)
-            | Op::VPshufb { lhs: a, mask: b } => {
+            | Op::VPshufb { lhs: a, mask: b }
+            | Op::VAesEnc(a, b)
+            | Op::VAesEncLast(a, b)
+            | Op::VAesDec(a, b)
+            | Op::VAesDecLast(a, b)
+            | Op::VPclmulqdq { lhs: a, rhs: b, .. }
+            | Op::VSha256Msg1(a, b)
+            | Op::VSha256Msg2(a, b) => {
                 f(*a);
                 f(*b);
             }
