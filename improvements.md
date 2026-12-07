@@ -7,8 +7,8 @@ Tracked general codegen improvements compared to stock `rustc` / LLVM output in 
 - [x] **Omit unnecessary frame pointers (`push rbp; mov rbp, rsp`) & unlock `RBP`** as a 14th allocatable GP register using `rsp`-relative addressing for spill slots, stack args, and outgoing call arguments.
 
 ## 2. Branch & Control-Flow Lowering (`src/regalloc.rs`)
-- [ ] **Fuse `Cmp` / `Test` into `MOp::CondJump`** when flags are live and un-clobbered at the terminator, eliminating `setcc -> movzx -> test -> jne`.
-- [ ] **Elide fallthrough `jmp`s** when `target == bi + 1` (and invert `CondJump` when `then_bb == bi + 1`).
+- [x] **Fuse `Cmp` / `Test` into `MOp::CondJump`** when flags are live and un-clobbered at the terminator, eliminating `setcc -> movzx -> test -> jne`.
+- [x] **Elide fallthrough `jmp`s** when `target == bi + 1` (and invert `CondJump` when `then_bb == bi + 1`).
 
 ## 3. Instruction Selection & Memory Folding (`src/regalloc.rs`)
 - [ ] **Fold `Op::StackArg` and indexed loads** into `MOp::BinMem` / `MOp::VBinMem`.

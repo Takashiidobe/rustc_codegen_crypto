@@ -110,17 +110,17 @@ fn main() {
 
 // CT-LABEL: {{.*}}chacha20_20_rounds:
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
-// CT: jne
+// CT: {{j[a-z]+}}
 // CT: ret
 //
 // CT-LABEL: {{.*}}sum_for:
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
-// CT: jne
+// CT: {{j[a-z]+}}
 // CT: ret
 //
 // CT-LABEL: {{.*}}sum_while:
 // CT-NOT: {{^[[:space:]]+(cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
-// CT: jne
+// CT: {{j[a-z]+}}
 // CT: ret
 
 // FILECHECK-BEGIN MIR
@@ -1244,13 +1244,9 @@ fn main() {
 // ASM-NEXT:      xor r14d, r14d
 // ASM-NEXT:      mov qword ptr [rsp+0x48], r14
 // ASM-NEXT:      cmp r14, 0xa
-// ASM-NEXT:      setb dil
-// ASM-NEXT:      movzx rdi, dil
-// ASM-NEXT:      mov qword ptr [rsp+0x48], r14
-// ASM-NEXT:      test rdi, rdi
-// ASM-NEXT:      jne short 3
-// ASM-NEXT:      jmp short 0x0000000000000024
+// ASM-NEXT:      jae short 0x0000000000000024
 // ASM-NEXT:      mov rdi, qword ptr [rsp+8]
+// ASM-NEXT:      mov qword ptr [rsp+0x48], r14
 // ASM-NEXT:      add edi, r9d
 // ASM-NEXT:      mov qword ptr [rsp+8], rdi
 // ASM-NEXT:      xor esi, edi
@@ -1407,8 +1403,8 @@ fn main() {
 // ASM-NEXT:      mov dword ptr [r14+0x1c], r8d
 // ASM-NEXT:      mov r15, qword ptr [rsp+0x30]
 // ASM-NEXT:      mov dword ptr [r14+0x20], r15d
-// ASM-NEXT:      mov r8, qword ptr [rsp+0x40]
-// ASM-NEXT:      mov dword ptr [r14+0x24], r8d
+// ASM-NEXT:      mov rdi, qword ptr [rsp+0x40]
+// ASM-NEXT:      mov dword ptr [r14+0x24], edi
 // ASM-NEXT:      mov rbx, qword ptr [rsp+0x10]
 // ASM-NEXT:      mov dword ptr [r14+0x28], ebx
 // ASM-NEXT:      mov dword ptr [r14+0x2c], r10d
@@ -1428,11 +1424,7 @@ fn main() {
 // ASM-NEXT:      mov eax, edi
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      cmp rcx, 0xa
-// ASM-NEXT:      setb dl
-// ASM-NEXT:      movzx rdx, dl
-// ASM-NEXT:      test rdx, rdx
-// ASM-NEXT:      jne short 3
-// ASM-NEXT:      jmp short 5
+// ASM-NEXT:      jae short 5
 // ASM-NEXT:      lea edx, [rax+rcx]
 // ASM-NEXT:      add ecx, 1
 // ASM-NEXT:      ror eax, 5
@@ -1444,11 +1436,7 @@ fn main() {
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      mov rax, rdi
 // ASM-NEXT:      cmp rcx, 0xa
-// ASM-NEXT:      setb dl
-// ASM-NEXT:      movzx rdx, dl
-// ASM-NEXT:      test rdx, rdx
-// ASM-NEXT:      jne short 3
-// ASM-NEXT:      jmp short 5
+// ASM-NEXT:      jae short 5
 // ASM-NEXT:      add rax, rcx
 // ASM-NEXT:      rol rax, 7
 // ASM-NEXT:      add rcx, 1

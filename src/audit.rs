@@ -126,7 +126,21 @@ pub fn verify_ct(
             continue;
         }
         let m = inst.mnemonic();
-        let branch_ok = allow_branches && matches!(m, Mnemonic::Jmp | Mnemonic::Jne);
+        let branch_ok = allow_branches
+            && matches!(
+                m,
+                Mnemonic::Jmp
+                    | Mnemonic::Je
+                    | Mnemonic::Jne
+                    | Mnemonic::Jl
+                    | Mnemonic::Jle
+                    | Mnemonic::Jg
+                    | Mnemonic::Jge
+                    | Mnemonic::Jb
+                    | Mnemonic::Jbe
+                    | Mnemonic::Ja
+                    | Mnemonic::Jae
+            );
         let call_ok = m == Mnemonic::Call && allowed_call_indices.contains(&idx);
         let cmov_ok = is_cmov_mnemonic(m);
         if !is_ct_mnemonic(m) && !branch_ok && !call_ok && !cmov_ok {

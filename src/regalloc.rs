@@ -383,6 +383,8 @@ enum MOp {
     Call { call_idx: usize },
     Jump { target: usize },
     CondJump { then_bb: usize, else_bb: usize },
+    CondJumpCmp { cond: CmpCond, signed: bool, then_bb: usize, else_bb: usize },
+    CondJumpCmpImm { cond: CmpCond, signed: bool, imm: i32, then_bb: usize, else_bb: usize },
     Ret { max_vec_bits: u32, ret_is_vec: bool },
 }
 
@@ -473,7 +475,13 @@ impl regalloc2::Function for MFunc {
     }
 
     fn is_branch(&self, insn: RInst) -> bool {
-        matches!(self.insts[insn.index()].op, MOp::Jump { .. } | MOp::CondJump { .. })
+        matches!(
+            self.insts[insn.index()].op,
+            MOp::Jump { .. }
+                | MOp::CondJump { .. }
+                | MOp::CondJumpCmp { .. }
+                | MOp::CondJumpCmpImm { .. }
+        )
     }
 
     fn branch_blockparams(&self, block: Block, _insn: RInst, succ_idx: usize) -> &[RVReg] {
@@ -747,6 +755,8 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
         let mut single_use_nots = vec![None; func.next_vreg as usize];
         let mut folded_cmp = vec![None; bb.insts.len()];
         let mut single_use_cmps = vec![None; func.next_vreg as usize];
+        let mut single_use_branch_cmps: Vec<Option<(CmpCond, bool, VReg, VReg, usize, Option<usize>)>> =
+            vec![None; func.next_vreg as usize];
         let mut indexed = vec![None; func.next_vreg as usize];
         let mut address_uses = vec![0; func.next_vreg as usize];
         for inst in &bb.insts {
@@ -795,10 +805,21 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
 
         for (idx, inst) in bb.insts.iter().enumerate() {
             match inst.op {
-                Op::Cmp { cond: CmpCond::Lt, signed: false, lhs, rhs }
+                Op::Cmp { cond, signed, lhs, rhs }
                     if total_uses[inst.dst.0 as usize] == 1 =>
                 {
-                    single_use_cmps[inst.dst.0 as usize] = Some((lhs, rhs, idx));
+                    if cond == CmpCond::Lt && !signed {
+                        single_use_cmps[inst.dst.0 as usize] = Some((lhs, rhs, idx));
+                    }
+                    single_use_branch_cmps[inst.dst.0 as usize] = Some((cond, signed, lhs, rhs, idx, None));
+                }
+                Op::Not { src, is_bool: true } if total_uses[inst.dst.0 as usize] == 1 => {
+                    if let Some((cond, signed, lhs, rhs, cmp_idx, prev_not)) = single_use_branch_cmps[src.0 as usize]
+                        && prev_not.is_none()
+                    {
+                        single_use_branch_cmps[inst.dst.0 as usize] =
+                            Some((invert_cmp(cond), signed, lhs, rhs, cmp_idx, Some(idx)));
+                    }
                 }
                 Op::Neg(src) if inst.kind.bits == 64 => {
                     if let Some((lhs, rhs, cmp_idx)) = single_use_cmps[src.0 as usize] {
@@ -914,6 +935,18 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 }
             }
         }
+
+        let branch_cmp = if let Terminator::Branch { cond, .. } = &bb.term
+            && let Some((c, signed, lhs, rhs, cmp_idx, not_idx)) = single_use_branch_cmps[cond.0 as usize]
+        {
+            folded_away[cmp_idx] = true;
+            if let Some(ni) = not_idx {
+                folded_away[ni] = true;
+            }
+            Some((c, signed, lhs, rhs))
+        } else {
+            None
+        };
 
         let mut binsts = Vec::with_capacity(bb.insts.len() + 1);
         for (inst_idx, inst) in bb.insts.iter().enumerate() {
@@ -1422,10 +1455,25 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 preds[e].push(Block::new(bi));
                 succ_args.push(then_args.iter().copied().map(to_rv).collect());
                 succ_args.push(else_args.iter().copied().map(to_rv).collect());
-                binsts.push(MInst {
-                    op: MOp::CondJump { then_bb: t, else_bb: e },
-                    operands: vec![Operand::reg_use(rv(*cond))],
-                });
+                let (op, operands) = if let Some((c, signed, lhs, rhs)) = branch_cmp {
+                    if let Some(imm) = imm32_of(rhs) {
+                        (
+                            MOp::CondJumpCmpImm { cond: c, signed, imm, then_bb: t, else_bb: e },
+                            vec![Operand::reg_use(rv(lhs))],
+                        )
+                    } else {
+                        (
+                            MOp::CondJumpCmp { cond: c, signed, then_bb: t, else_bb: e },
+                            vec![Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
+                        )
+                    }
+                } else {
+                    (
+                        MOp::CondJump { then_bb: t, else_bb: e },
+                        vec![Operand::reg_use(rv(*cond))],
+                    )
+                };
+                binsts.push(MInst { op, operands });
             }
         }
         per_block_insts.push(binsts);
@@ -2105,9 +2153,42 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             MOp::CondJump { then_bb, else_bb } => {
                 let cond = reg64(allocs[0].as_reg().unwrap());
                 a.test(cond, cond)?;
-                a.jne(labels[then_bb])?;
-                if else_bb != bi + 1 {
-                    a.jmp(labels[else_bb])?;
+                if then_bb == bi + 1 {
+                    a.je(labels[else_bb])?;
+                } else {
+                    a.jne(labels[then_bb])?;
+                    if else_bb != bi + 1 {
+                        a.jmp(labels[else_bb])?;
+                    }
+                }
+            }
+            MOp::CondJumpCmp { cond, signed, then_bb, else_bb } => {
+                let lhs = reg64(allocs[0].as_reg().unwrap());
+                let rhs = reg64(allocs[1].as_reg().unwrap());
+                a.cmp(lhs, rhs)?;
+                if then_bb == bi + 1 {
+                    emit_jcc(&mut a, invert_cmp(cond), signed, labels[else_bb])?;
+                } else {
+                    emit_jcc(&mut a, cond, signed, labels[then_bb])?;
+                    if else_bb != bi + 1 {
+                        a.jmp(labels[else_bb])?;
+                    }
+                }
+            }
+            MOp::CondJumpCmpImm { cond, signed, imm, then_bb, else_bb } => {
+                let lhs = reg64(allocs[0].as_reg().unwrap());
+                if imm == 0 && matches!(cond, CmpCond::Eq | CmpCond::Ne) {
+                    a.test(lhs, lhs)?;
+                } else {
+                    a.cmp(lhs, imm)?;
+                }
+                if then_bb == bi + 1 {
+                    emit_jcc(&mut a, invert_cmp(cond), signed, labels[else_bb])?;
+                } else {
+                    emit_jcc(&mut a, cond, signed, labels[then_bb])?;
+                    if else_bb != bi + 1 {
+                        a.jmp(labels[else_bb])?;
+                    }
                 }
             }
             MOp::Ret { max_vec_bits, ret_is_vec } => {
@@ -2495,6 +2576,33 @@ fn emit_shift_imm(
         (ShiftKind::Ror, 16) => a.ror(reg16(dst), imm)?,
         (ShiftKind::Ror, 8) => a.ror(reg8(dst), imm)?,
         _ => unreachable!("unsupported rotate bit width"),
+    }
+    Ok(())
+}
+
+fn invert_cmp(cond: CmpCond) -> CmpCond {
+    match cond {
+        CmpCond::Eq => CmpCond::Ne,
+        CmpCond::Ne => CmpCond::Eq,
+        CmpCond::Lt => CmpCond::Ge,
+        CmpCond::Le => CmpCond::Gt,
+        CmpCond::Gt => CmpCond::Le,
+        CmpCond::Ge => CmpCond::Lt,
+    }
+}
+
+fn emit_jcc(a: &mut CodeAssembler, cond: CmpCond, signed: bool, target: CodeLabel) -> Result<()> {
+    match (cond, signed) {
+        (CmpCond::Eq, _) => a.je(target)?,
+        (CmpCond::Ne, _) => a.jne(target)?,
+        (CmpCond::Lt, true) => a.jl(target)?,
+        (CmpCond::Le, true) => a.jle(target)?,
+        (CmpCond::Gt, true) => a.jg(target)?,
+        (CmpCond::Ge, true) => a.jge(target)?,
+        (CmpCond::Lt, false) => a.jb(target)?,
+        (CmpCond::Le, false) => a.jbe(target)?,
+        (CmpCond::Gt, false) => a.ja(target)?,
+        (CmpCond::Ge, false) => a.jae(target)?,
     }
     Ok(())
 }
