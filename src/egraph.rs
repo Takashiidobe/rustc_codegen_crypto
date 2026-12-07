@@ -1003,7 +1003,11 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let extractor = Extractor::new(&runner.egraph, CryptoCost);
     let (_, best) = extractor.find_best(root);
 
+    let noalias_arg_regs = func.noalias_arg_regs;
+    let deref_arg_bytes = func.deref_arg_bytes;
     *func = rebuild_ir(&best, ret.is_some(), &vconsts, &stack_args)?;
+    func.noalias_arg_regs = noalias_arg_regs;
+    func.deref_arg_bytes = deref_arg_bytes;
     ir::optimize(func)
 }
 
@@ -1088,6 +1092,8 @@ fn optimize_block_with_egg(
         blocks: vec![BasicBlock { params: vec![], insts: vec![], term: bb.term.clone() }],
         next_vreg: *next_vreg,
         call_syms: Vec::new(),
+        noalias_arg_regs: 0,
+        deref_arg_bytes: [0; 6],
     };
     let new_outs = rebuild_into(&best, &mut new_ir, &vconsts, &stack_args, out_ids.len())?;
     *next_vreg = new_ir.next_vreg;

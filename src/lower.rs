@@ -372,6 +372,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             let sret = self.push(RAW_U64, Op::Arg { reg_idx: 0 });
             self.sret_ptr = Some(sret);
             self.pointer_args.push(sret);
+            self.ir.noalias_arg_regs |= 1 << 0;
             reg_idx = 1;
         }
         for (i, arg) in fn_abi.args.iter().enumerate() {
@@ -408,17 +409,36 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         };
                         self.locals[local.as_usize()] = Some(LocalVal::Pair(lo, hi));
                     } else {
-                        let raw = if reg_idx < MAX_REG_ARGS {
-                            let v = self.push(RAW_U64, Op::Arg { reg_idx });
+                        let reg_used = if reg_idx < MAX_REG_ARGS {
+                            let r = reg_idx;
+                            let v = self.push(RAW_U64, Op::Arg { reg_idx: r });
                             reg_idx += 1;
-                            v
+                            (v, Some(r))
                         } else {
                             let v = self.push(RAW_U64, Op::StackArg { offset: stack_off, kind: RAW_U64 });
                             stack_off += 8;
-                            v
+                            (v, None)
                         };
-                        if matches!(self.body.local_decls[local].ty.kind(), ty::Ref(..) | ty::RawPtr(..)) {
-                            self.pointer_args.push(raw);
+                        let raw = reg_used.0;
+                        match self.body.local_decls[local].ty.kind() {
+                            ty::Ref(_, inner_ty, mutbl) => {
+                                self.pointer_args.push(raw);
+                                if let Some(r) = reg_used.1 {
+                                    if mutbl.is_mut() || inner_ty.is_freeze(self.tcx, typing_env) {
+                                        self.ir.noalias_arg_regs |= 1 << r;
+                                    }
+                                    if let Ok(layout) = self.tcx.layout_of(typing_env.as_query_input(*inner_ty))
+                                        && layout.is_sized()
+                                    {
+                                        self.ir.deref_arg_bytes[r] =
+                                            u32::try_from(layout.size.bytes()).unwrap_or(u32::MAX);
+                                    }
+                                }
+                            }
+                            ty::RawPtr(..) => {
+                                self.pointer_args.push(raw);
+                            }
+                            _ => {}
                         }
                         let norm = self.push(kind, Op::Norm { src: raw, kind });
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(norm));

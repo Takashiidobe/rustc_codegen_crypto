@@ -190,6 +190,8 @@ pub struct FuncIr {
     pub blocks: Vec<BasicBlock>,
     pub next_vreg: u32,
     pub call_syms: Vec<String>,
+    pub noalias_arg_regs: u32,
+    pub deref_arg_bytes: [u32; 6],
 }
 
 impl FuncIr {
@@ -202,6 +204,8 @@ impl FuncIr {
             }],
             next_vreg: 0,
             call_syms: Vec::new(),
+            noalias_arg_regs: 0,
+            deref_arg_bytes: [0; 6],
         }
     }
 
@@ -895,6 +899,28 @@ pub fn licm(func: &mut FuncIr) {
         }
     }
 
+    let mut base_arg: Vec<Option<usize>> = vec![None; func.next_vreg as usize];
+    let mut exact_arg: Vec<Option<usize>> = vec![None; func.next_vreg as usize];
+    for bb in &func.blocks {
+        for inst in &bb.insts {
+            exact_arg[inst.dst.0 as usize] = match inst.op {
+                Op::Arg { reg_idx } => Some(reg_idx),
+                Op::Copy(s) | Op::Norm { src: s, .. } => exact_arg[s.0 as usize],
+                _ => None,
+            };
+            base_arg[inst.dst.0 as usize] = match inst.op {
+                Op::Arg { reg_idx } => Some(reg_idx),
+                Op::Copy(s) | Op::Norm { src: s, .. } => base_arg[s.0 as usize],
+                Op::IndexedAddr { base, .. } => base_arg[base.0 as usize],
+                Op::Add(a, b) => match (base_arg[a.0 as usize], base_arg[b.0 as usize]) {
+                    (Some(r), None) | (None, Some(r)) => Some(r),
+                    _ => None,
+                },
+                _ => None,
+            };
+        }
+    }
+
     for (u, h) in back_edges {
         let mut in_loop = vec![false; n];
         in_loop[h] = true;
@@ -920,11 +946,46 @@ pub fn licm(func: &mut FuncIr) {
             continue;
         }
 
-        let has_stores_or_calls = (0..n).filter(|&b| in_loop[b]).any(|b| {
-            func.blocks[b].insts.iter().any(|i| {
-                matches!(i.op, Op::Store { .. } | Op::VStore { .. } | Op::Call { .. })
-            })
-        });
+        let mut has_calls = false;
+        let mut all_stored_regs: u32 = 0;
+        let mut var_stored_regs: u32 = 0;
+        let mut fixed_stores: Vec<(usize, i32, i32)> = Vec::new();
+        let mut store_may_alias_all = false;
+        for (b, &in_l) in in_loop.iter().enumerate() {
+            if !in_l {
+                continue;
+            }
+            for inst in &func.blocks[b].insts {
+                match inst.op {
+                    Op::Call { .. } => has_calls = true,
+                    Op::Store { base, offset, kind, .. } => {
+                        let sz = (kind.bits / 8).max(1) as i32;
+                        if let Some(r) = exact_arg[base.0 as usize] && r < 6 {
+                            all_stored_regs |= 1 << r;
+                            fixed_stores.push((r, offset, sz));
+                        } else if let Some(r) = base_arg[base.0 as usize] && r < 6 {
+                            all_stored_regs |= 1 << r;
+                            var_stored_regs |= 1 << r;
+                        } else {
+                            store_may_alias_all = true;
+                        }
+                    }
+                    Op::VStore { base, offset, .. } => {
+                        let sz = (inst.kind.bits / 8).max(1) as i32;
+                        if let Some(r) = exact_arg[base.0 as usize] && r < 6 {
+                            all_stored_regs |= 1 << r;
+                            fixed_stores.push((r, offset, sz));
+                        } else if let Some(r) = base_arg[base.0 as usize] && r < 6 {
+                            all_stored_regs |= 1 << r;
+                            var_stored_regs |= 1 << r;
+                        } else {
+                            store_may_alias_all = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
 
         let mut defined_in_loop = vec![false; func.next_vreg as usize];
         for (b, &in_l) in in_loop.iter().enumerate() {
@@ -964,8 +1025,49 @@ pub fn licm(func: &mut FuncIr) {
                             | Op::Load { .. }
                             | Op::VLoad { .. }
                     );
-                    let is_hoistable_load = !has_stores_or_calls
-                        && matches!(inst.op, Op::Load { .. } | Op::VLoad { .. });
+                    let can_hoist_load = |base: VReg, offset: i32, load_bytes: u32| -> bool {
+                        if has_calls {
+                            return false;
+                        }
+                        let alias_ok = if all_stored_regs == 0 && !store_may_alias_all {
+                            true
+                        } else if !store_may_alias_all
+                            && let Some(lr) = base_arg[base.0 as usize]
+                            && lr < 6
+                        {
+                            let other_regs = all_stored_regs & !(1 << lr);
+                            let other_disjoint = other_regs == 0
+                                || (func.noalias_arg_regs & (1 << lr)) != 0
+                                || (other_regs & !func.noalias_arg_regs) == 0;
+                            let same_disjoint = (all_stored_regs & (1 << lr)) == 0
+                                || (exact_arg[base.0 as usize] == Some(lr)
+                                    && (var_stored_regs & (1 << lr)) == 0
+                                    && !fixed_stores.iter().any(|&(sr, soff, ssz)| {
+                                        sr == lr && ranges_overlap(offset, load_bytes as i32, soff, ssz)
+                                    }));
+                            other_disjoint && same_disjoint
+                        } else {
+                            false
+                        };
+                        if !alias_ok {
+                            return false;
+                        }
+                        if b == h {
+                            return true;
+                        }
+                        offset >= 0
+                            && matches!(base_arg[base.0 as usize], Some(lr) if lr < 6
+                                && (offset as u64) + u64::from(load_bytes) <= u64::from(func.deref_arg_bytes[lr]))
+                    };
+                    let is_hoistable_load = match inst.op {
+                        Op::Load { base, offset, kind } => {
+                            can_hoist_load(base, offset, (kind.bits / 8).max(1))
+                        }
+                        Op::VLoad { base, offset } => {
+                            can_hoist_load(base, offset, (inst.kind.bits / 8).max(1))
+                        }
+                        _ => false,
+                    };
                     if !(is_pure || is_hoistable_load) || inst.dst2.is_some() {
                         continue;
                     }
