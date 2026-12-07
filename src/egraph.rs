@@ -495,6 +495,7 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
         rewrite!("nonzero-bit-test"; "(eq (shr64 (| ?x (neg ?x)) 63) 0)" => "(eq ?x 0)"),
         rewrite!("xor-eq-zero"; "(eq (^ ?a ?b) 0)" => "(eq ?a ?b)"),
         rewrite!("sub-borrow-bit"; "(shr64 (^ ?a (| (^ ?a ?b) (^ (- ?a ?b) ?b))) 63)" => "(ltu ?a ?b)"),
+        rewrite!("abs64-select"; "(- (^ ?x (sar64 ?x 63)) (sar64 ?x 63))" => "(select (lts ?x 0) (neg ?x) ?x)"),
         rewrite!("ltu-ne-zero"; "(ne (ltu ?a ?b) 0)" => "(ltu ?a ?b)"),
         // 32-bit identities & hardware zero-extension (`norm_u32` elimination)
         rewrite!("add32-0"; "(+32 ?x 0)" => "?x"),
