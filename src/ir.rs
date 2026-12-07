@@ -571,8 +571,6 @@ pub fn optimize(func: &mut FuncIr) -> Result<()> {
         });
     }
 
-    licm(func);
-
     let final_n = func.next_vreg as usize;
     for bb in &mut func.blocks {
         schedule_block(&mut bb.insts, final_n);
@@ -831,9 +829,9 @@ fn cancel_xor_trees(func: &mut FuncIr) {
     }
 }
 
-/// Hoists loop-invariant pure operations (and loads when the loop has no stores/calls)
-/// into single-entry `Goto` preheaders.
-fn licm(func: &mut FuncIr) {
+/// Hoists loop-invariant pure operations (excluding scalar `Const`, which folds as an immediate)
+/// and loads (when the loop has no stores/calls) into single-entry `Goto` preheaders.
+pub fn licm(func: &mut FuncIr) {
     let n = func.blocks.len();
     if n <= 1 {
         return;
@@ -959,6 +957,7 @@ fn licm(func: &mut FuncIr) {
                         Op::Arg { .. }
                             | Op::StackArg { .. }
                             | Op::VArg { .. }
+                            | Op::Const(_)
                             | Op::Store { .. }
                             | Op::VStore { .. }
                             | Op::Call { .. }

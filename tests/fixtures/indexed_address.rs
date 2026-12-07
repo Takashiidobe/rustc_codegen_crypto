@@ -311,27 +311,25 @@ fn main() {
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10xor_blocks:
 // ASM-NEXT:      vmovdqu ymm0, ymmword ptr [rsi]
 // ASM-NEXT:      xor eax, eax
-// ASM-NEXT:      mov rcx, 0x20
 // ASM-NEXT:      cmp rax, 4
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      mov rdx, rax
-// ASM-NEXT:      imul rdx, rcx
+// ASM-NEXT:      mov rcx, rax
+// ASM-NEXT:      shl rcx, 5
+// ASM-NEXT:      vpxor ymm5, ymm0, ymmword ptr [rdi+rcx]
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rcx], ymm5
 // ASM-NEXT:      add rax, 1
-// ASM-NEXT:      vpxor ymm8, ymm0, ymmword ptr [rdi+rdx]
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rdx], ymm8
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11copy_blocks:
 // ASM-NEXT:      xor eax, eax
-// ASM-NEXT:      mov rcx, 0x20
 // ASM-NEXT:      cmp rax, 4
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      mov rdx, rax
-// ASM-NEXT:      imul rdx, rcx
+// ASM-NEXT:      mov rcx, rax
+// ASM-NEXT:      shl rcx, 5
+// ASM-NEXT:      vmovdqu ymm3, ymmword ptr [rsi+rcx]
+// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rcx], ymm3
 // ASM-NEXT:      add rax, 1
-// ASM-NEXT:      vmovdqu ymm6, ymmword ptr [rsi+rdx]
-// ASM-NEXT:      vmovdqu ymmword ptr [rdi+rdx], ymm6
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      ret
@@ -340,11 +338,10 @@ fn main() {
 // ASM-NEXT:      xor eax, eax
 // ASM-NEXT:      cmp rax, 4
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      lea rcx, [rax+1]
-// ASM-NEXT:      mov rdx, r8
-// ASM-NEXT:      xor edx, dword ptr [rdi+rax*8+4]
-// ASM-NEXT:      mov dword ptr [rdi+rax*8+4], edx
-// ASM-NEXT:      mov rax, rcx
+// ASM-NEXT:      mov rcx, r8
+// ASM-NEXT:      xor ecx, dword ptr [rdi+rax*8+4]
+// ASM-NEXT:      mov dword ptr [rdi+rax*8+4], ecx
+// ASM-NEXT:      add rax, 1
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
