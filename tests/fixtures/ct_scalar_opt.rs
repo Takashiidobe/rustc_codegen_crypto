@@ -187,7 +187,6 @@ fn main() {
 // ASM-NEXT:      test rdx, rdx
 // ASM-NEXT:      sete al
 // ASM-NEXT:      movzx rax, al
-// ASM-NEXT:      and eax, 1
 // ASM-NEXT:      xor rax, rcx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
@@ -211,13 +210,13 @@ fn main() {
 // FILECHECK-BEGIN MCA (advisory: llvm-mca -mcpu=skylake, not checked)
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15scalar_opt_demo:
 // MCA-NEXT:      Iterations: 100
-// MCA-NEXT:      Instructions: 1300
-// MCA-NEXT:      Total Cycles: 332
-// MCA-NEXT:      Total uOps: 1300
+// MCA-NEXT:      Instructions: 1200
+// MCA-NEXT:      Total Cycles: 305
+// MCA-NEXT:      Total uOps: 1200
 // MCA-NEXT:      Dispatch Width: 6
-// MCA-NEXT:      uOps Per Cycle: 3.92
-// MCA-NEXT:      IPC: 3.92
-// MCA-NEXT:      Block RThroughput: 2.5
+// MCA-NEXT:      uOps Per Cycle: 3.93
+// MCA-NEXT:      IPC: 3.93
+// MCA-NEXT:      Block RThroughput: 2.3
 // FILECHECK-END MCA
 
 // FILECHECK-BEGIN RUSTC-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=skylake, not checked)

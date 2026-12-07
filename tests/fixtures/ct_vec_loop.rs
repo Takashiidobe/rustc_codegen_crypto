@@ -122,7 +122,7 @@ fn main() {
 // ASM-NEXT:      vmovdqu xmm1, xmmword ptr [r8]
 // ASM-NEXT:      vpxor xmm1, xmm1, xmmword ptr [rdx]
 // ASM-NEXT:      vpor xmm0, xmm0, xmm1
-// ASM-NEXT:      add rax, 0x10
+// ASM-NEXT:      lea rax, [rax+0x10]
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      vpextrq rdx, xmm0, 1
 // ASM-NEXT:      vmovq rcx, xmm0

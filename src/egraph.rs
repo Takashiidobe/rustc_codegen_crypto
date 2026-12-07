@@ -728,6 +728,11 @@ fn rules() -> Vec<Rewrite<CryptoLang, ConstFold>> {
             let rhs: Pattern<CryptoLang> = format!("({cmp} ?a ?b)").parse().unwrap();
             r.push(Rewrite::new(format!("{norm}-{cmp}"), lhs, rhs).unwrap());
         }
+        for (suffix, and_op) in [("and64", "&"), ("and32", "&32")] {
+            let lhs: Pattern<CryptoLang> = format!("({and_op} ({cmp} ?a ?b) 1)").parse().unwrap();
+            let rhs: Pattern<CryptoLang> = format!("({cmp} ?a ?b)").parse().unwrap();
+            r.push(Rewrite::new(format!("{suffix}-{cmp}-1"), lhs, rhs).unwrap());
+        }
     }
     r
 }

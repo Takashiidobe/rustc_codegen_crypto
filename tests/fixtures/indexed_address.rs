@@ -93,7 +93,7 @@ fn main() {
 // CT: vmovdqu ymm{{[0-9]+}}, ymmword ptr [{{[a-z0-9]+\+[a-z0-9]+}}]
 // CT: vmovdqu ymmword ptr [{{[a-z0-9]+\+[a-z0-9]+}}], ymm{{[0-9]+}}
 // CT-LABEL: {{.*}}xor_words:
-// CT: mov {{[a-z0-9]+}}, dword ptr [{{[a-z0-9]+\+[a-z0-9]+\*8\+4}}]
+// CT: {{mov|xor}} {{[a-z0-9]+}}, dword ptr [{{[a-z0-9]+\+[a-z0-9]+\*8\+4}}]
 // CT: mov dword ptr [{{[a-z0-9]+\+[a-z0-9]+\*8\+4}}], {{[a-z0-9]+}}
 
 // FILECHECK-BEGIN MIR
@@ -342,8 +342,8 @@ fn main() {
 // ASM-NEXT:      xor eax, eax
 // ASM-NEXT:      cmp rax, 4
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      mov ecx, dword ptr [rdi+rax*8+4]
-// ASM-NEXT:      xor ecx, r8d
+// ASM-NEXT:      mov rcx, r8
+// ASM-NEXT:      xor ecx, dword ptr [rdi+rax*8+4]
 // ASM-NEXT:      mov dword ptr [rdi+rax*8+4], ecx
 // ASM-NEXT:      add rax, 1
 // ASM-NEXT:      jmp short 2

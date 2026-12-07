@@ -332,6 +332,7 @@ enum MOp {
     Not { is_bool: bool, bits: u32 },
     LeaScale { bits: u32, scale: u8 },
     LeaAdd { bits: u32 },
+    LeaImm { bits: u32, imm: i32 },
     IndexedAddr { scale: u8 },
     Load { offset: i32, scale: Option<u8>, kind: IntKind },
     Store { offset: i32, scale: Option<u8>, kind: IntKind },
@@ -346,8 +347,8 @@ enum MOp {
     RorxMem { bits: u32, imm: u8, offset: i32 },
     Bin { alu: BinAlu, bits: u32 },
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
-    BinMem { alu: BinAlu, bits: u32, offset: i32 },
-    VBinMem { op: VBinOp, bits: u32, offset: i32 },
+    BinMem { alu: BinAlu, bits: u32, offset: i32, scale: Option<u8>, stack_arg: bool },
+    VBinMem { op: VBinOp, bits: u32, offset: i32, scale: Option<u8>, stack_arg: bool },
     Shift { kind: ShiftKind, bits: u32 },
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool },
@@ -741,14 +742,14 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
     let mut next_vreg = func.next_vreg as usize;
 
     for (bi, bb) in func.blocks.iter().enumerate() {
-        // Identify single-use Load/VLoad instructions that can fold into ALU/SIMD ops.
-        let mut scalar_loads: Vec<Option<(VReg, i32, IntKind, usize, usize)>> =
+        // Identify single-use Load/VLoad/StackArg instructions that can fold into ALU/SIMD ops.
+        let mut scalar_loads: Vec<Option<(Option<VReg>, i32, IntKind, usize, usize)>> =
             vec![None; func.next_vreg as usize];
-        let mut vec_loads: Vec<Option<(VReg, i32, u32, usize, usize)>> =
+        let mut vec_loads: Vec<Option<(Option<VReg>, i32, u32, usize, usize)>> =
             vec![None; func.next_vreg as usize];
         let mut folded_away = vec![false; bb.insts.len()];
-        let mut folded_scalar: Vec<Option<(BinAlu, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
-        let mut folded_vec: Vec<Option<(VBinOp, VReg, VReg, i32)>> = vec![None; bb.insts.len()];
+        let mut folded_scalar: Vec<Option<(BinAlu, VReg, Option<VReg>, i32)>> = vec![None; bb.insts.len()];
+        let mut folded_vec: Vec<Option<(VBinOp, VReg, Option<VReg>, i32)>> = vec![None; bb.insts.len()];
         let mut folded_not = vec![None; bb.insts.len()];
         let mut folded_not_mem: Vec<Option<(VReg, VReg, i32)>> = vec![None; bb.insts.len()];
         let mut folded_rorx_mem: Vec<Option<(VReg, i32, u8)>> = vec![None; bb.insts.len()];
@@ -833,12 +834,21 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     single_use_nots[inst.dst.0 as usize] = Some((src, idx));
                 }
                 Op::Load { base, offset, kind }
-                    if indexed[base.0 as usize].is_none() && total_uses[inst.dst.0 as usize] == 1 => {
-                    scalar_loads[inst.dst.0 as usize] = Some((base, offset, kind, idx, epoch));
+                    if total_uses[inst.dst.0 as usize] == 1 => {
+                    scalar_loads[inst.dst.0 as usize] = Some((Some(base), offset, kind, idx, epoch));
                 }
                 Op::VLoad { base, offset }
-                    if indexed[base.0 as usize].is_none() && total_uses[inst.dst.0 as usize] == 1 => {
-                    vec_loads[inst.dst.0 as usize] = Some((base, offset, inst.kind.bits, idx, epoch));
+                    if total_uses[inst.dst.0 as usize] == 1 => {
+                    vec_loads[inst.dst.0 as usize] = Some((Some(base), offset, inst.kind.bits, idx, epoch));
+                }
+                Op::StackArg { offset, kind }
+                    if total_uses[inst.dst.0 as usize] == 1 =>
+                {
+                    if kind.is_vec {
+                        vec_loads[inst.dst.0 as usize] = Some((None, offset, kind.bits, idx, usize::MAX));
+                    } else if !kind.is_bool && (!kind.signed || kind.bits == 64) && (kind.bits == 32 || kind.bits == 64) {
+                        scalar_loads[inst.dst.0 as usize] = Some((None, offset, kind, idx, usize::MAX));
+                    }
                 }
                 Op::Store { .. } | Op::VStore { .. } | Op::Call { .. } => {
                     epoch += 1;
@@ -853,8 +863,9 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     };
                     if let Some((lhs, rhs, not_idx)) = pick(a, b).or_else(|| pick(b, a)) {
                         folded_away[not_idx] = true;
-                        if let Some((base, off, lk, lidx, le)) = scalar_loads[rhs.0 as usize]
+                        if let Some((Some(base), off, lk, lidx, le)) = scalar_loads[rhs.0 as usize]
                             && !folded_away[lidx]
+                            && indexed[base.0 as usize].is_none()
                             && le == epoch
                             && lk.bits == bits
                         {
@@ -870,8 +881,9 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     && let Op::Rol { lhs, rhs, bits: rbits } | Op::Ror { lhs, rhs, bits: rbits } = inst.op
                     && rbits == bits
                     && let Some(imm) = imm8_of(rhs, bits)
-                    && let Some((base, off, lk, lidx, le)) = scalar_loads[lhs.0 as usize]
+                    && let Some((Some(base), off, lk, lidx, le)) = scalar_loads[lhs.0 as usize]
                     && !folded_away[lidx]
+                    && indexed[base.0 as usize].is_none()
                     && le == epoch
                     && lk.bits == bits
                 {
@@ -896,9 +908,9 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     && imm32_of(a).is_none()
                     && imm32_of(b).is_none()
                 {
-                    let pick = |cand: VReg, other: VReg| -> Option<(VReg, VReg, i32, usize)> {
+                    let pick = |cand: VReg, other: VReg| -> Option<(VReg, Option<VReg>, i32, usize)> {
                         let (base, off, lk, lidx, le) = scalar_loads[cand.0 as usize]?;
-                        if le == epoch && lk.bits == bits {
+                        if (le == epoch || le == usize::MAX) && lk.bits == bits {
                             Some((other, base, off, lidx))
                         } else {
                             None
@@ -920,9 +932,9 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     _ => None,
                 };
                 if let Some((vop, a, b, comm)) = try_vec {
-                    let pick = |cand: VReg, other: VReg| -> Option<(VReg, VReg, i32, usize)> {
+                    let pick = |cand: VReg, other: VReg| -> Option<(VReg, Option<VReg>, i32, usize)> {
                         let (base, off, lbits, lidx, le) = vec_loads[cand.0 as usize]?;
-                        if le == epoch && lbits == bits {
+                        if (le == epoch || le == usize::MAX) && lbits == bits {
                             Some((other, base, off, lidx))
                         } else {
                             None
@@ -975,14 +987,24 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 }
                 (MOp::UnsignedLtMask { imm }, operands)
             } else if let Some((alu, lhs, base, offset)) = folded_scalar[inst_idx] {
+                let mut operands = vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))];
+                let (scale, stack_arg) = match base {
+                    Some(b) => (address(b, &mut operands), false),
+                    None => (None, true),
+                };
                 (
-                    MOp::BinMem { alu, bits, offset },
-                    vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(base))],
+                    MOp::BinMem { alu, bits, offset, scale, stack_arg },
+                    operands,
                 )
             } else if let Some((vop, lhs, base, offset)) = folded_vec[inst_idx] {
+                let mut operands = vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs))];
+                let (scale, stack_arg) = match base {
+                    Some(b) => (address(b, &mut operands), false),
+                    None => (None, true),
+                };
                 (
-                    MOp::VBinMem { op: vop, bits, offset },
-                    vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs)), Operand::reg_use(rv(base))],
+                    MOp::VBinMem { op: vop, bits, offset, scale, stack_arg },
+                    operands,
                 )
             } else {
                 match inst.op.clone() {
@@ -1280,15 +1302,29 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
             }
             Op::Add(a, b) => {
                 if let Some(imm) = imm32_of(b) {
-                    (
-                        MOp::BinImm { alu: BinAlu::Add, bits, imm },
-                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a))],
-                    )
+                    if is_last_use(a, inst_idx) || imm == 0 {
+                        (
+                            MOp::BinImm { alu: BinAlu::Add, bits, imm },
+                            vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(a))],
+                        )
+                    } else {
+                        (
+                            MOp::LeaImm { bits, imm },
+                            vec![Operand::reg_def(d), Operand::reg_use(rv(a))],
+                        )
+                    }
                 } else if let Some(imm) = imm32_of(a) {
-                    (
-                        MOp::BinImm { alu: BinAlu::Add, bits, imm },
-                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))],
-                    )
+                    if is_last_use(b, inst_idx) || imm == 0 {
+                        (
+                            MOp::BinImm { alu: BinAlu::Add, bits, imm },
+                            vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(b))],
+                        )
+                    } else {
+                        (
+                            MOp::LeaImm { bits, imm },
+                            vec![Operand::reg_def(d), Operand::reg_use(rv(b))],
+                        )
+                    }
                 } else if is_last_use(a, inst_idx) {
                     (
                         MOp::Bin { alu: BinAlu::Add, bits },
@@ -1756,17 +1792,27 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     a.lea(reg64(dst), ptr(mem))?;
                 }
             }
+            MOp::LeaImm { bits, imm } => {
+                let dst = allocs[0].as_reg().unwrap();
+                let base = reg64(allocs[1].as_reg().unwrap());
+                let mem = base + imm;
+                if bits == 32 {
+                    a.lea(reg32(dst), ptr(mem))?;
+                } else {
+                    a.lea(reg64(dst), ptr(mem))?;
+                }
+            }
             MOp::IndexedAddr { scale } => {
                 let dst = reg64(allocs[0].as_reg().unwrap());
-                a.lea(dst, memory_operand(allocs, 1, 0, Some(scale)))?;
+                a.lea(dst, memory_operand(allocs, 1, 2, 0, Some(scale)))?;
             }
             MOp::Load { offset, scale, kind } => {
                 let dst = allocs[0].as_reg().unwrap();
-                emit_load(&mut a, dst, memory_operand(allocs, 1, offset, scale), kind)?;
+                emit_load(&mut a, dst, memory_operand(allocs, 1, 2, offset, scale), kind)?;
             }
             MOp::Store { offset, scale, kind } => {
                 let val = allocs[1].as_reg().unwrap();
-                emit_store(&mut a, memory_operand(allocs, 0, offset, scale), val, kind)?;
+                emit_store(&mut a, memory_operand(allocs, 0, 2, offset, scale), val, kind)?;
             }
             MOp::Add128 => {
                 let d_lo = allocs[0].as_reg().unwrap();
@@ -2044,7 +2090,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
             }
             MOp::VLoad { bits, offset, scale } => {
                 let d = allocs[0].as_reg().unwrap();
-                let mem = memory_operand(allocs, 1, offset, scale);
+                let mem = memory_operand(allocs, 1, 2, offset, scale);
                 let evex = is_evex(d);
                 match bits {
                     512 => a.vmovdqu32(zmm(d), zmmword_ptr(mem))?,
@@ -2055,7 +2101,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 }
             }
             MOp::VStore { bits, offset, scale } => {
-                let mem = memory_operand(allocs, 0, offset, scale);
+                let mem = memory_operand(allocs, 0, 2, offset, scale);
                 let val = allocs[1].as_reg().unwrap();
                 let evex = is_evex(val);
                 match bits {
@@ -2075,16 +2121,24 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 let dst = allocs[0].as_reg().unwrap();
                 emit_bin_imm(&mut a, alu, bits, dst, imm)?;
             }
-            MOp::BinMem { alu, bits, offset } => {
+            MOp::BinMem { alu, bits, offset, scale, stack_arg } => {
                 let dst = allocs[0].as_reg().unwrap();
-                let base = reg64(allocs[2].as_reg().unwrap());
-                emit_bin_mem(&mut a, alu, bits, dst, base, offset)?;
+                let mem = if stack_arg {
+                    AsmMemoryOperand::from(rsp + (8 + cs_bytes + stack_alloc + offset))
+                } else {
+                    memory_operand(allocs, 2, 3, offset, scale)
+                };
+                emit_bin_mem(&mut a, alu, bits, dst, mem)?;
             }
-            MOp::VBinMem { op, bits, offset } => {
+            MOp::VBinMem { op, bits, offset, scale, stack_arg } => {
                 let d = allocs[0].as_reg().unwrap();
                 let l = allocs[1].as_reg().unwrap();
-                let base = reg64(allocs[2].as_reg().unwrap());
-                emit_vbin_mem(&mut a, op, bits, d, l, base, offset)?;
+                let mem = if stack_arg {
+                    AsmMemoryOperand::from(rsp + (8 + cs_bytes + stack_alloc + offset))
+                } else {
+                    memory_operand(allocs, 2, 3, offset, scale)
+                };
+                emit_vbin_mem(&mut a, op, bits, d, l, mem)?;
             }
             MOp::Shift { kind, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
@@ -2209,6 +2263,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 op,
                 MOp::Load { scale: Some(_), .. } | MOp::Store { scale: Some(_), .. }
                     | MOp::VLoad { scale: Some(_), .. } | MOp::VStore { scale: Some(_), .. }
+                    | MOp::BinMem { scale: Some(_), .. } | MOp::VBinMem { scale: Some(_), .. }
             ) {
                 indexed_accesses.push(a.instructions().len() - 1);
             }
@@ -2327,10 +2382,16 @@ fn emit_move(
     Ok(())
 }
 
-fn memory_operand(allocs: &[Allocation], base_slot: usize, offset: i32, scale: Option<u8>) -> AsmMemoryOperand {
+fn memory_operand(
+    allocs: &[Allocation],
+    base_slot: usize,
+    index_slot: usize,
+    offset: i32,
+    scale: Option<u8>,
+) -> AsmMemoryOperand {
     let base = reg64(allocs[base_slot].as_reg().unwrap());
     if let Some(scale) = scale {
-        let index = reg64(allocs[2].as_reg().unwrap());
+        let index = reg64(allocs[index_slot].as_reg().unwrap());
         base + index * u32::from(scale) + offset
     } else {
         base + offset
@@ -2421,12 +2482,11 @@ fn emit_bin_mem(
     alu: BinAlu,
     bits: u32,
     dst: PReg,
-    base: AsmRegister64,
-    offset: i32,
+    mem: AsmMemoryOperand,
 ) -> Result<()> {
     if bits == 32 {
         let d = reg32(dst);
-        let mem = dword_ptr(base + offset);
+        let mem = dword_ptr(mem);
         match alu {
             BinAlu::Add => a.add(d, mem)?,
             BinAlu::Sub => a.sub(d, mem)?,
@@ -2437,7 +2497,7 @@ fn emit_bin_mem(
         }
     } else {
         let d = reg64(dst);
-        let mem = qword_ptr(base + offset);
+        let mem = qword_ptr(mem);
         match alu {
             BinAlu::Add => a.add(d, mem)?,
             BinAlu::Sub => a.sub(d, mem)?,
@@ -2456,13 +2516,12 @@ fn emit_vbin_mem(
     bits: u32,
     d: PReg,
     l: PReg,
-    base: AsmRegister64,
-    offset: i32,
+    mem: AsmMemoryOperand,
 ) -> Result<()> {
     let evex = is_evex(d) || is_evex(l);
     match bits {
         512 => {
-            let mem = zmmword_ptr(base + offset);
+            let mem = zmmword_ptr(mem);
             match op {
                 VBinOp::Add32 => a.vpaddd(zmm(d), zmm(l), mem)?,
                 VBinOp::Sub32 => a.vpsubd(zmm(d), zmm(l), mem)?,
@@ -2473,7 +2532,7 @@ fn emit_vbin_mem(
             }
         }
         256 => {
-            let mem = ymmword_ptr(base + offset);
+            let mem = ymmword_ptr(mem);
             match op {
                 VBinOp::Add32 => a.vpaddd(ymm(d), ymm(l), mem)?,
                 VBinOp::Sub32 => a.vpsubd(ymm(d), ymm(l), mem)?,
@@ -2488,7 +2547,7 @@ fn emit_vbin_mem(
             }
         }
         _ => {
-            let mem = xmmword_ptr(base + offset);
+            let mem = xmmword_ptr(mem);
             match op {
                 VBinOp::Add32 => a.vpaddd(xmm(d), xmm(l), mem)?,
                 VBinOp::Sub32 => a.vpsubd(xmm(d), xmm(l), mem)?,
