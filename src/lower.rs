@@ -10,6 +10,7 @@ use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
 use rustc_span::{Span, Symbol, sym};
 use rustc_target::callconv::PassMode;
 
+use crate::attrs::{self, FnCryptoAttrs};
 use crate::audit;
 use crate::egraph;
 use crate::error::{CodegenError, Result};
@@ -51,10 +52,13 @@ struct Lowerer<'a, 'tcx> {
     locals: Vec<Option<LocalVal>>,
     splats: std::collections::HashMap<VReg, u64>,
     pointer_args: Vec<VReg>,
+    public_args: Vec<VReg>,
+    attrs: FnCryptoAttrs,
     addresses_to_check: Vec<(VReg, Span)>,
 }
 
 pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
+    let attrs = attrs::parse_fn_attrs(tcx, instance.def_id())?;
     let body = instance.instantiate_mir_and_normalize_erasing_regions(
         tcx,
         TypingEnv::fully_monomorphized(),
@@ -73,11 +77,15 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         locals: vec![None; body.local_decls.len()],
         splats: std::collections::HashMap::new(),
         pointer_args: Vec::new(),
+        public_args: Vec::new(),
+        attrs,
         addresses_to_check: Vec::new(),
     };
     l.lower()?;
     if !l.addresses_to_check.is_empty() {
-        let public = egraph::public_values_with_egglog(&l.ir, &l.pointer_args)?;
+        let mut addr_public_seeds = l.pointer_args.clone();
+        addr_public_seeds.extend_from_slice(&l.public_args);
+        let public = egraph::public_values_with_egglog(&l.ir, &addr_public_seeds)?;
         for &(address, span) in &l.addresses_to_check {
             if !public[address.0 as usize] {
                 return Err(CodegenError::SecretDependentAddress { span });
@@ -378,6 +386,8 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         }
         for (i, arg) in fn_abi.args.iter().enumerate() {
             let local = Local::from_usize(i + 1);
+            let is_public_param =
+                self.attrs.public_params.get(i).copied().unwrap_or(self.attrs.public.is_some());
             match arg.mode {
                 PassMode::Ignore => {}
                 PassMode::Direct(_) => {
@@ -394,6 +404,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                             stack_off += align;
                             v
                         };
+                        if is_public_param {
+                            self.public_args.push(v);
+                        }
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(v));
                     } else if kind.bits == 128 {
                         let (lo, hi) = if reg_idx + 1 < MAX_REG_ARGS {
@@ -408,6 +421,10 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                             stack_off += 16;
                             (lo, hi)
                         };
+                        if is_public_param {
+                            self.public_args.push(lo);
+                            self.public_args.push(hi);
+                        }
                         self.locals[local.as_usize()] = Some(LocalVal::Pair(lo, hi));
                     } else {
                         let reg_used = if reg_idx < MAX_REG_ARGS {
@@ -421,6 +438,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                             (v, None)
                         };
                         let raw = reg_used.0;
+                        if is_public_param {
+                            self.public_args.push(raw);
+                        }
                         match self.body.local_decls[local].ty.kind() {
                             ty::Ref(_, inner_ty, mutbl) => {
                                 self.pointer_args.push(raw);
@@ -796,7 +816,10 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             }
         }
 
-        verify_public_branches(&self.ir, &branch_spans)?;
+        if self.attrs.no_branches && !branch_spans.is_empty() {
+            return Err(CodegenError::BranchesForbidden { span: branch_spans[0].1 });
+        }
+        verify_public_branches(&self.ir, &branch_spans, &self.public_args)?;
         Ok(())
     }
 
@@ -866,6 +889,15 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         else {
             return Ok(false);
         };
+        if self.attrs.constant_time.is_some() {
+            let callee_attrs = attrs::parse_fn_attrs(self.tcx, callee.def_id())?;
+            if callee_attrs.constant_time.is_none() {
+                return Err(CodegenError::NonConstantTimeCallee {
+                    span,
+                    callee: self.tcx.def_path_str(callee.def_id()),
+                });
+            }
+        }
         let callee_abi = self
             .tcx
             .fn_abi_of_instance(typing_env.as_query_input((callee, ty::List::empty())))
@@ -1722,11 +1754,15 @@ fn mark_rvalue_uses(rv: &Rvalue<'_>, live: &mut [bool]) {
     }
 }
 
-fn verify_public_branches(ir: &FuncIr, branch_spans: &[(BlockId, Span)]) -> Result<()> {
+fn verify_public_branches(
+    ir: &FuncIr,
+    branch_spans: &[(BlockId, Span)],
+    public_args: &[VReg],
+) -> Result<()> {
     if branch_spans.is_empty() {
         return Ok(());
     }
-    let public = egraph::public_values_with_egglog(ir, &[])?;
+    let public = egraph::public_values_with_egglog(ir, public_args)?;
     for &(bb_id, span) in branch_spans {
         if let Terminator::Branch { cond, .. } = ir.blocks[bb_id.0 as usize].term
             && !public[cond.0 as usize]

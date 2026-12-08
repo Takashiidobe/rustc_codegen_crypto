@@ -33,14 +33,14 @@ fn check(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
     Ok(())
 }
 
-fn check_secret_address(name: &str, backend: &Path) -> Result<(), Failed> {
+fn check_reject(name: &str, expected_err: &str, backend: &Path) -> Result<(), Failed> {
     let tmp = tempfile::tempdir()?;
     let path = Path::new(MANIFEST_DIR).join("tests/fixtures/reject").join(format!("{name}.rs"));
     let fixture = Fixture { name: name.into(), path };
     match fixture.compile_lib(tmp.path(), Some(backend), "link") {
-        Err(err) if err.contains("indexed address or pointer argument depends on secret data") => Ok(()),
+        Err(err) if err.contains(expected_err) => Ok(()),
         Err(err) => Err(err.into()),
-        Ok(()) => Err("backend accepted a secret-dependent address".into()),
+        Ok(()) => Err(format!("backend accepted rejected fixture `{name}`").into()),
     }
 }
 
@@ -54,9 +54,18 @@ fn main() {
             Trial::test(fixture.name.clone(), move || check(&fixture, &backend))
         })
         .collect();
-    for name in ["secret_index", "secret_base", "secret_base_after_index"] {
+    for (name, expected_err) in [
+        ("secret_index", "indexed address or pointer argument depends on secret data"),
+        ("secret_base", "indexed address or pointer argument depends on secret data"),
+        ("secret_base_after_index", "indexed address or pointer argument depends on secret data"),
+        ("non_ct_callee", "without `#[crypto::constant_time]`"),
+        ("no_branches", "branches are forbidden"),
+        ("secret_branch_attr", "secret-dependent branch violates constant-time execution"),
+    ] {
         let backend = backend.clone();
-        trials.push(Trial::test(format!("reject::{name}"), move || check_secret_address(name, &backend)));
+        trials.push(Trial::test(format!("reject::{name}"), move || {
+            check_reject(name, expected_err, &backend)
+        }));
     }
     libtest_mimic::run(&args, trials).exit();
 }

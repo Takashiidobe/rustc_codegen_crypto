@@ -34,10 +34,13 @@ inlining and recompiling the kernels with their own backend. Add
 - BMI1 `andn` and BMI2 `rorx` and `mulx` when the corresponding features are
   enabled. Use `-Ctarget-feature=+bmi1,+bmi2` to enable both explicitly.
 
-The backend uses [egg](https://docs.rs/egg) for equality saturation and
-[regalloc2](https://docs.rs/regalloc2) for register allocation. It lowers
-mask-based selects with arithmetic and bitwise instructions. The machine-code
-audit rejects conditional moves. Indexed loads and stores require public base
+The backend lowers MIR into an RVSDG and uses
+[egglog](https://docs.rs/egglog) for equality saturation, public-value
+analysis, loop-invariant code motion, and dead-code elimination. It uses
+[regalloc2](https://docs.rs/regalloc2) for register allocation, lowers
+mask-based selects with arithmetic and bitwise instructions, and scrubs
+caller-saved registers and stack slots before `ret`. The machine-code audit
+rejects conditional moves. Indexed loads and stores require public base
 pointers and indices. Use caller-bounded raw pointer offsets or array access
 whose bounds check rustc has already removed. Unsupported MIR, including
 secret-dependent addresses, secret-dependent branches, and division, produces

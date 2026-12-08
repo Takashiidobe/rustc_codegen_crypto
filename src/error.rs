@@ -66,6 +66,21 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::ct::secret_dependent_address))]
     SecretDependentAddress { span: Span },
 
+    #[error("invalid `crypto` attribute: {detail}")]
+    #[diagnostic(code(crypto::attrs::invalid))]
+    InvalidCryptoAttr { span: Span, detail: String },
+
+    #[error("`#[crypto::constant_time]` function cannot call `{callee}` without `#[crypto::constant_time]`")]
+    #[diagnostic(
+        code(crypto::ct::non_constant_time_callee),
+        help("annotate `{callee}` with `#[crypto::constant_time]`")
+    )]
+    NonConstantTimeCallee { span: Span, callee: String },
+
+    #[error("branches are forbidden inside `#[crypto::constant_time(no_branches)]`")]
+    #[diagnostic(code(crypto::ct::branches_forbidden))]
+    BranchesForbidden { span: Span },
+
     #[error("unsupported terminator `{kind}`: control flow is not lowered yet")]
     #[diagnostic(code(crypto::lower::unsupported_terminator))]
     UnsupportedTerminator { span: Span, kind: &'static str },
@@ -157,6 +172,9 @@ impl CodegenError {
             | Self::UnsupportedStatement { span }
             | Self::SecretDependentBranch { span }
             | Self::SecretDependentAddress { span }
+            | Self::InvalidCryptoAttr { span, .. }
+            | Self::NonConstantTimeCallee { span, .. }
+            | Self::BranchesForbidden { span }
             | Self::UnsupportedTerminator { span, .. }
             | Self::ConstEval { span }
             | Self::RuntimeChecksUnsupported { span }
