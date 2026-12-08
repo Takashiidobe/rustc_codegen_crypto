@@ -61,6 +61,7 @@ fn main() {
         ("non_ct_callee", "without `#[crypto::constant_time]`"),
         ("no_branches", "branches are forbidden"),
         ("secret_branch_attr", "secret-dependent branch violates constant-time execution"),
+        ("runtime_div", "division is not lowered"),
     ] {
         let backend = backend.clone();
         trials.push(Trial::test(format!("reject::{name}"), move || {

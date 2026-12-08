@@ -1680,6 +1680,96 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         }
     }
 
+    fn const_udiv(&mut self, x: VReg, d: u64, bits: u32) -> VReg {
+        debug_assert!(d >= 2);
+        if d.is_power_of_two() {
+            let ck = self.push(RAW_U64, Op::Const(d.trailing_zeros() as u64));
+            return self.push(RAW_U64, Op::Shr { lhs: x, rhs: ck, bits: 64, signed: false });
+        }
+
+        let l = (d - 1).ilog2() + 1;
+        let shift_total = bits + l;
+        let pow_minus_1 = u128::MAX >> (128 - shift_total);
+        let m = (pow_minus_1 / (d as u128)) + 1;
+        let m_prime = (m - (1u128 << bits)) as u64;
+        let mp = self.push(RAW_U64, Op::Const(m_prime));
+
+        let q1 = if bits == 64 {
+            let (_lo, hi) = self.push2(RAW_U64, Op::MulWide64(x, mp));
+            hi
+        } else {
+            let prod = self.push(RAW_U64, Op::Mul(x, mp));
+            let c_bits = self.push(RAW_U64, Op::Const(bits as u64));
+            self.push(RAW_U64, Op::Shr { lhs: prod, rhs: c_bits, bits: 64, signed: false })
+        };
+
+        let diff = self.push(RAW_U64, Op::Sub(x, q1));
+        let c1 = self.push(RAW_U64, Op::Const(1));
+        let half = self.push(RAW_U64, Op::Shr { lhs: diff, rhs: c1, bits: 64, signed: false });
+        let t = self.push(RAW_U64, Op::Add(half, q1));
+        let cl = self.push(RAW_U64, Op::Const((l - 1) as u64));
+        self.push(RAW_U64, Op::Shr { lhs: t, rhs: cl, bits: 64, signed: false })
+    }
+
+    fn const_div_rem(
+        &mut self,
+        is_rem: bool,
+        op_kind: IntKind,
+        dst_kind: IntKind,
+        lhs: VReg,
+        rhs: VReg,
+        span: Span,
+    ) -> Result<VReg> {
+        let Some(c) = self.const_u64_of_vreg(rhs) else {
+            return Err(CodegenError::DivisionUnsupported { span });
+        };
+        if c == 0 {
+            return Err(CodegenError::DivisionUnsupported { span });
+        }
+
+        let q = if op_kind.signed {
+            let sc = c as i64;
+            if sc == 1 {
+                lhs
+            } else if sc == -1 {
+                let z = self.push(RAW_U64, Op::Const(0));
+                self.push(RAW_U64, Op::Sub(z, lhs))
+            } else {
+                let abs_c = sc.unsigned_abs();
+                let c63 = self.push(RAW_U64, Op::Const(63));
+                let sign_x = self.push(RAW_U64, Op::Shr { lhs, rhs: c63, bits: 64, signed: true });
+                let x_xor = self.push(RAW_U64, Op::Xor(lhs, sign_x));
+                let abs_x = self.push(RAW_U64, Op::Sub(x_xor, sign_x));
+                let abs_q = self.const_udiv(abs_x, abs_c, op_kind.bits);
+                let q_xor = self.push(RAW_U64, Op::Xor(abs_q, sign_x));
+                let signed_q = self.push(RAW_U64, Op::Sub(q_xor, sign_x));
+                if sc < 0 {
+                    let z = self.push(RAW_U64, Op::Const(0));
+                    self.push(RAW_U64, Op::Sub(z, signed_q))
+                } else {
+                    signed_q
+                }
+            }
+        } else if c == 1 {
+            lhs
+        } else {
+            self.const_udiv(lhs, c, op_kind.bits)
+        };
+
+        let raw = if is_rem {
+            let prod = self.push(RAW_U64, Op::Mul(q, rhs));
+            self.push(RAW_U64, Op::Sub(lhs, prod))
+        } else {
+            q
+        };
+
+        if dst_kind.bits < 64 {
+            Ok(self.push(dst_kind, Op::Norm { src: raw, kind: dst_kind }))
+        } else {
+            Ok(raw)
+        }
+    }
+
     fn binop(
         &mut self,
         op: BinOp,
@@ -1718,7 +1808,16 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 };
                 Op::Cmp { cond, signed: op_kind.signed, lhs, rhs }
             }
-            BinOp::Div | BinOp::Rem => return Err(CodegenError::DivisionUnsupported { span }),
+            BinOp::Div | BinOp::Rem => {
+                return self.const_div_rem(
+                    matches!(op, BinOp::Rem),
+                    op_kind,
+                    dst_kind,
+                    lhs,
+                    rhs,
+                    span,
+                );
+            }
             _ => return Err(CodegenError::UnsupportedBinOp { span, op: format!("{op:?}") }),
         };
         Ok(self.push(dst_kind, ir_op))
