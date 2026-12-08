@@ -83,8 +83,8 @@ impl CostModel<usize> for CryptoCostModel {
 
     fn enode_cost(&self, _egraph: &EGraph, func: &Function, _enode: &Enode<'_>) -> usize {
         match func.name() {
-            "Mul" | "Mul32" | "VRol32" | "V256Rol32" => 4,
-            "Ext" | "Seq" | "Mem0" => 0,
+            "Mul" | "Mul32" | "VRol32" | "V256Rol32" | "MulWide64" => 4,
+            "Ext" | "Seq" | "Mem0" | "PairLo" | "PairHi" => 0,
             "LeaScale32_3" | "LeaScale32_5" | "LeaScale32_9" | "LeaScale64_3"
             | "LeaScale64_5" | "LeaScale64_9" => 2,
             _ => 1,
@@ -114,6 +114,11 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
   (VRolMask256 i64)
   (Mem0)
   (Seq CryptoExpr CryptoExpr)
+  (PairLo CryptoExpr)
+  (PairHi CryptoExpr)
+  (Add128 CryptoExpr CryptoExpr CryptoExpr CryptoExpr)
+  (Sub128 CryptoExpr CryptoExpr CryptoExpr CryptoExpr)
+  (MulWide64 CryptoExpr CryptoExpr)
   (Neg CryptoExpr)
   (Neg32 CryptoExpr)
   (Not CryptoExpr)
@@ -494,6 +499,17 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
 (rewrite (V512Xor (V512And e f) (V512AndNot e g)) (V512Ternlog32 e f g 202))
 (rewrite (V512Xor (V512Xor (V512And a b) (V512And a c)) (V512And b c)) (V512Ternlog32 a b c 232))
 
+; 128-bit identities
+(rewrite (PairLo (Add128 lo1 hi1 (Num 0) (Num 0))) lo1)
+(rewrite (PairHi (Add128 lo1 hi1 (Num 0) (Num 0))) hi1)
+(rewrite (PairLo (Sub128 lo1 hi1 (Num 0) (Num 0))) lo1)
+(rewrite (PairHi (Sub128 lo1 hi1 (Num 0) (Num 0))) hi1)
+(rewrite (PairLo (MulWide64 x (Num 0))) (Num 0))
+(rewrite (PairHi (MulWide64 x (Num 0))) (Num 0))
+(rewrite (PairLo (MulWide64 x (Num 1))) x)
+(rewrite (PairHi (MulWide64 x (Num 1))) (Num 0))
+(rewrite (MulWide64 a b) (MulWide64 b a))
+
 ; Load-forwarding, load-past-non-overlapping-store, and dead-store elimination
 (rule ((= e (Load (Store mem base val off k) base off k)) (is-u64-kind k)) ((union e val)))
 (rule ((= e (Load (Store mem base val off k) base off k)) (is-u32-kind k)) ((union e (NormU32 val))))
@@ -695,8 +711,11 @@ pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
     let mut rvsdg = rvsdg::func_ir_to_rvsdg(func);
     optimize_rvsdg(&mut rvsdg)?;
     licm_rvsdg_with_egglog(&mut rvsdg)?;
-    dce_rvsdg_with_egglog(&mut rvsdg)?;
     *func = rvsdg::rvsdg_to_func_ir(&rvsdg);
+    ir::cancel_xor_trees(func);
+    let mut rvsdg2 = rvsdg::func_ir_to_rvsdg(func);
+    dce_rvsdg_with_egglog(&mut rvsdg2)?;
+    *func = rvsdg::rvsdg_to_func_ir(&rvsdg2);
     Ok(())
 }
 
@@ -921,11 +940,7 @@ fn optimize_single_region(rvsdg: &mut RvsdgFunc) -> Result<()> {
             _ => None,
         })
         .collect();
-    if ret2.is_some()
-        || insts
-            .iter()
-            .any(|i| i.dst2.is_some() || matches!(i.op, Op::Call { .. }))
-    {
+    if insts.iter().any(|i| matches!(i.op, Op::Call { .. })) {
         return Ok(());
     }
     let has_mem = insts.iter().any(|i| {
@@ -934,7 +949,7 @@ fn optimize_single_region(rvsdg: &mut RvsdgFunc) -> Result<()> {
             Op::Load { .. } | Op::Store { .. } | Op::VLoad { .. } | Op::VStore { .. }
         )
     });
-    if ret.is_none() && !has_mem {
+    if ret.is_none() && ret2.is_none() && !has_mem {
         rvsdg.root.nodes.clear();
         return Ok(());
     }
@@ -954,12 +969,20 @@ fn optimize_single_region(rvsdg: &mut RvsdgFunc) -> Result<()> {
         &mut mem_sym,
     )?;
 
-    let root_expr = match (ret, has_mem) {
-        (Some(r), false) => vreg_to_sym[r.0 as usize].clone(),
-        (Some(r), true) => format!("(Seq {mem_sym} {})", vreg_to_sym[r.0 as usize]),
-        (None, true) => mem_sym,
-        (None, false) => unreachable!(),
-    };
+    let mut roots = Vec::new();
+    if has_mem {
+        roots.push(mem_sym);
+    }
+    if let Some(r) = ret {
+        roots.push(vreg_to_sym[r.0 as usize].clone());
+    }
+    if let Some(r2) = ret2 {
+        roots.push(vreg_to_sym[r2.0 as usize].clone());
+    }
+    let mut root_expr = roots[0].clone();
+    for r in &roots[1..] {
+        root_expr = format!("(Seq {root_expr} {r})");
+    }
     prog.push_str(&format!("(let root {root_expr})\n(run 5)\n"));
 
     let (termdag, root_term) = run_egglog_and_extract(&prog)?;
@@ -972,36 +995,323 @@ fn optimize_single_region(rvsdg: &mut RvsdgFunc) -> Result<()> {
         &mut next_vreg,
         &vconsts,
         &stack_args,
-        usize::from(ret.is_some()),
+        roots.len(),
     );
+    let mut idx = usize::from(has_mem);
     let new_ret = if ret.is_some() {
-        outs.last().copied().flatten()
+        let r = outs.get(idx).copied().flatten();
+        idx += 1;
+        r
+    } else {
+        None
+    };
+    let new_ret2 = if ret2.is_some() {
+        outs.get(idx).copied().flatten()
     } else {
         None
     };
     rvsdg.root.nodes = new_insts.into_iter().map(RvsdgNode::Simple).collect();
-    rvsdg.root.term = RegionTerm::Return { ret: new_ret, ret2: None };
+    rvsdg.root.term = RegionTerm::Return {
+        ret: new_ret,
+        ret2: new_ret2,
+    };
     rvsdg.next_vreg = next_vreg;
     Ok(())
+}
+
+fn collect_node_uses(node: &RvsdgNode, out: &mut Vec<VReg>) {
+    let mut push = |v: VReg| {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    match node {
+        RvsdgNode::Simple(inst) => inst.op.visit_uses(&mut push),
+        RvsdgNode::Gamma {
+            cond,
+            then_region,
+            else_region,
+            ..
+        } => {
+            push(*cond);
+            collect_region_uses(then_region, out);
+            collect_region_uses(else_region, out);
+        }
+        RvsdgNode::Loop {
+            init_args,
+            cond_region,
+            body_region,
+            ..
+        } => {
+            for &v in init_args {
+                push(v);
+            }
+            collect_region_uses(cond_region, out);
+            collect_region_uses(body_region, out);
+        }
+        RvsdgNode::Theta {
+            init_args,
+            body_region,
+            ..
+        } => {
+            for &v in init_args {
+                push(v);
+            }
+            collect_region_uses(body_region, out);
+        }
+    }
+}
+
+fn collect_region_uses(region: &Region, out: &mut Vec<VReg>) {
+    for node in &region.nodes {
+        collect_node_uses(node, out);
+    }
+    collect_term_uses(&region.term, out);
+}
+
+fn collect_term_uses(term: &RegionTerm, out: &mut Vec<VReg>) {
+    let mut push = |v: VReg| {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    match term {
+        RegionTerm::Return { ret, ret2 } => {
+            if let Some(v) = *ret {
+                push(v);
+            }
+            if let Some(v) = *ret2 {
+                push(v);
+            }
+        }
+        RegionTerm::Yield { outputs } => {
+            for &v in outputs {
+                push(v);
+            }
+        }
+        RegionTerm::CondYield {
+            cond,
+            outputs,
+            exit_outputs,
+            ..
+        } => {
+            push(*cond);
+            for &v in outputs {
+                push(v);
+            }
+            for &v in exit_outputs {
+                push(v);
+            }
+        }
+    }
+}
+
+fn optimize_simple_slice(
+    insts: &[Inst],
+    tail_uses: &[VReg],
+    next_vreg: &mut u32,
+    cross_uses: &[bool],
+    remap: &mut Vec<VReg>,
+) -> Result<Option<Vec<Inst>>> {
+    if insts.is_empty() || insts.iter().any(|i| matches!(i.op, Op::Call { .. })) {
+        return Ok(None);
+    }
+
+    let mut live_outs = Vec::new();
+    for inst in insts {
+        if (inst.dst.0 as usize) < cross_uses.len()
+            && cross_uses[inst.dst.0 as usize]
+            && !live_outs.contains(&inst.dst)
+        {
+            live_outs.push(inst.dst);
+        }
+        if let Some(d2) = inst.dst2
+            && (d2.0 as usize) < cross_uses.len()
+            && cross_uses[d2.0 as usize]
+            && !live_outs.contains(&d2)
+        {
+            live_outs.push(d2);
+        }
+    }
+    for &v in tail_uses {
+        if !live_outs.contains(&v) {
+            live_outs.push(v);
+        }
+    }
+
+    let has_mem = insts.iter().any(|i| {
+        matches!(
+            i.op,
+            Op::Load { .. } | Op::Store { .. } | Op::VLoad { .. } | Op::VStore { .. }
+        )
+    });
+    if live_outs.is_empty() && !has_mem {
+        return Ok(Some(Vec::new()));
+    }
+
+    let mut prog = String::new();
+    let mut vreg_to_sym: Vec<String> = (0..*next_vreg).map(|v| format!("(Ext {v})")).collect();
+    let mut vconsts = Vec::new();
+    let mut stack_args = Vec::new();
+    let mut mem_sym = String::from("(Mem0)");
+
+    emit_insts_to_egglog(
+        insts,
+        &mut prog,
+        &mut vreg_to_sym,
+        &mut vconsts,
+        &mut stack_args,
+        &mut mem_sym,
+    )?;
+
+    let defined_here: Vec<bool> = {
+        let mut d = vec![false; *next_vreg as usize];
+        for i in insts {
+            if (i.dst.0 as usize) < d.len() {
+                d[i.dst.0 as usize] = true;
+            }
+            if let Some(d2) = i.dst2
+                && (d2.0 as usize) < d.len()
+            {
+                d[d2.0 as usize] = true;
+            }
+        }
+        d
+    };
+    let live_defined: Vec<VReg> = live_outs
+        .into_iter()
+        .filter(|v| (v.0 as usize) < defined_here.len() && defined_here[v.0 as usize])
+        .collect();
+
+    let mut roots: Vec<String> = Vec::new();
+    if has_mem {
+        roots.push(mem_sym);
+    }
+    for v in &live_defined {
+        roots.push(vreg_to_sym[v.0 as usize].clone());
+    }
+    if roots.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut acc = roots[0].clone();
+    for r in &roots[1..] {
+        acc = format!("(Seq {acc} {r})");
+    }
+    prog.push_str(&format!("(let root {acc})\n(run 5)\n"));
+
+    let (termdag, root_term) = run_egglog_and_extract(&prog)?;
+    let mut new_insts = Vec::new();
+    let outs = rebuild_from_termdag(
+        &termdag,
+        root_term,
+        &mut new_insts,
+        next_vreg,
+        &vconsts,
+        &stack_args,
+        roots.len(),
+    );
+    if remap.len() < *next_vreg as usize {
+        for v in remap.len() as u32..*next_vreg {
+            remap.push(VReg(v));
+        }
+    }
+    let offset = usize::from(has_mem);
+    for (idx, old_v) in live_defined.iter().enumerate() {
+        if let Some(Some(new_v)) = outs.get(offset + idx)
+            && (old_v.0 as usize) < remap.len()
+        {
+            remap[old_v.0 as usize] = *new_v;
+        }
+    }
+    Ok(Some(new_insts))
 }
 
 fn optimize_region_nested(
     region: &mut Region,
     next_vreg: &mut u32,
     cross_uses: &[bool],
-    remap: &mut [VReg],
+    remap: &mut Vec<VReg>,
 ) -> Result<()> {
-    // First, optimize any nested sub-regions and remap uses.
-    for node in &mut region.nodes {
-        match node {
-            RvsdgNode::Simple(inst) => inst.op.remap(remap),
+    let old_nodes = std::mem::take(&mut region.nodes);
+    let mut new_nodes: Vec<RvsdgNode> = Vec::with_capacity(old_nodes.len());
+    let mut const_vals: HashMap<VReg, u64> = HashMap::new();
+
+    let mut i = 0;
+    while i < old_nodes.len() {
+        if matches!(old_nodes[i], RvsdgNode::Simple(_)) {
+            let start = i;
+            while i < old_nodes.len() && matches!(old_nodes[i], RvsdgNode::Simple(_)) {
+                i += 1;
+            }
+            let mut slice_insts: Vec<Inst> = old_nodes[start..i]
+                .iter()
+                .map(|n| match n {
+                    RvsdgNode::Simple(inst) => {
+                        let mut cloned = inst.clone();
+                        cloned.op.remap(remap);
+                        cloned
+                    }
+                    _ => unreachable!(),
+                })
+                .collect();
+
+            let mut tail_uses = Vec::new();
+            for rem in &old_nodes[i..] {
+                collect_node_uses(rem, &mut tail_uses);
+            }
+            collect_term_uses(&region.term, &mut tail_uses);
+            for v in &mut tail_uses {
+                *v = remap[v.0 as usize];
+            }
+
+            if let Some(opt_insts) =
+                optimize_simple_slice(&slice_insts, &tail_uses, next_vreg, cross_uses, remap)?
+            {
+                slice_insts = opt_insts;
+            }
+            for inst in slice_insts {
+                if let Op::Const(c) = inst.op {
+                    const_vals.insert(inst.dst, c);
+                }
+                new_nodes.push(RvsdgNode::Simple(inst));
+            }
+            continue;
+        }
+
+        let mut node = old_nodes[i].clone();
+        i += 1;
+        match &mut node {
+            RvsdgNode::Simple(_) => unreachable!(),
             RvsdgNode::Gamma {
                 cond,
                 then_region,
                 else_region,
-                ..
+                outputs,
             } => {
                 *cond = remap[cond.0 as usize];
+                if let Some(&c) = const_vals.get(cond) {
+                    let chosen = if c != 0 { then_region } else { else_region };
+                    optimize_region_nested(chosen, next_vreg, cross_uses, remap)?;
+                    for n in std::mem::take(&mut chosen.nodes) {
+                        if let RvsdgNode::Simple(ref inst) = n
+                            && let Op::Const(cv) = inst.op
+                        {
+                            const_vals.insert(inst.dst, cv);
+                        }
+                        new_nodes.push(n);
+                    }
+                    if let RegionTerm::Yield { outputs: youts } = &chosen.term {
+                        for (&(out_v, kind), &src_v) in outputs.iter().zip(youts) {
+                            new_nodes.push(RvsdgNode::Simple(Inst {
+                                dst: out_v,
+                                dst2: None,
+                                kind,
+                                op: Op::Copy(src_v),
+                            }));
+                        }
+                    }
+                    continue;
+                }
                 optimize_region_nested(then_region, next_vreg, cross_uses, remap)?;
                 optimize_region_nested(else_region, next_vreg, cross_uses, remap)?;
             }
@@ -1028,186 +1338,10 @@ fn optimize_region_nested(
                 optimize_region_nested(body_region, next_vreg, cross_uses, remap)?;
             }
         }
-    }
-    match &mut region.term {
-        RegionTerm::Return { ret, ret2 } => {
-            if let Some(v) = ret {
-                *v = remap[v.0 as usize];
-            }
-            if let Some(v) = ret2 {
-                *v = remap[v.0 as usize];
-            }
-        }
-        RegionTerm::Yield { outputs } => {
-            for v in outputs {
-                *v = remap[v.0 as usize];
-            }
-        }
-        RegionTerm::CondYield {
-            cond,
-            outputs,
-            exit_outputs,
-            ..
-        } => {
-            *cond = remap[cond.0 as usize];
-            for v in outputs {
-                *v = remap[v.0 as usize];
-            }
-            for v in exit_outputs {
-                *v = remap[v.0 as usize];
-            }
-        }
+        new_nodes.push(node);
     }
 
-    // If this region is a pure sequence of `Simple` nodes (no nested control-flow nodes),
-    // optimize it with egglog just like a basic block.
-    if region.nodes.is_empty()
-        || !region.nodes.iter().all(|n| matches!(n, RvsdgNode::Simple(_)))
-    {
-        return Ok(());
-    }
-    let insts: Vec<Inst> = region
-        .nodes
-        .iter()
-        .filter_map(|n| match n {
-            RvsdgNode::Simple(i) => Some(i.clone()),
-            _ => None,
-        })
-        .collect();
-    if insts
-        .iter()
-        .any(|i| i.dst2.is_some() || matches!(i.op, Op::Call { .. }))
-    {
-        return Ok(());
-    }
-
-    let mut live_outs = Vec::new();
-    for inst in &insts {
-        if (inst.dst.0 as usize) < cross_uses.len()
-            && cross_uses[inst.dst.0 as usize]
-            && !live_outs.contains(&inst.dst)
-        {
-            live_outs.push(inst.dst);
-        }
-    }
-    match &region.term {
-        RegionTerm::Return { ret, ret2 } => {
-            if let Some(v) = *ret
-                && !live_outs.contains(&v)
-            {
-                live_outs.push(v);
-            }
-            if let Some(v) = *ret2
-                && !live_outs.contains(&v)
-            {
-                live_outs.push(v);
-            }
-        }
-        RegionTerm::Yield { outputs } => {
-            for &v in outputs {
-                if !live_outs.contains(&v) {
-                    live_outs.push(v);
-                }
-            }
-        }
-        RegionTerm::CondYield {
-            cond,
-            outputs,
-            exit_outputs,
-            ..
-        } => {
-            if !live_outs.contains(cond) {
-                live_outs.push(*cond);
-            }
-            for &v in outputs {
-                if !live_outs.contains(&v) {
-                    live_outs.push(v);
-                }
-            }
-            for &v in exit_outputs {
-                if !live_outs.contains(&v) {
-                    live_outs.push(v);
-                }
-            }
-        }
-    }
-
-    let has_mem = insts.iter().any(|i| {
-        matches!(
-            i.op,
-            Op::Load { .. } | Op::Store { .. } | Op::VLoad { .. } | Op::VStore { .. }
-        )
-    });
-    if live_outs.is_empty() && !has_mem {
-        region.nodes.clear();
-        return Ok(());
-    }
-
-    let mut prog = String::new();
-    let mut vreg_to_sym: Vec<String> = (0..*next_vreg).map(|v| format!("(Ext {v})")).collect();
-    let mut vconsts = Vec::new();
-    let mut stack_args = Vec::new();
-    let mut mem_sym = String::from("(Mem0)");
-
-    emit_insts_to_egglog(
-        &insts,
-        &mut prog,
-        &mut vreg_to_sym,
-        &mut vconsts,
-        &mut stack_args,
-        &mut mem_sym,
-    )?;
-
-    let mut roots: Vec<String> = Vec::new();
-    if has_mem {
-        roots.push(mem_sym);
-    }
-    let defined_here: Vec<bool> = {
-        let mut d = vec![false; *next_vreg as usize];
-        for i in &insts {
-            if (i.dst.0 as usize) < d.len() {
-                d[i.dst.0 as usize] = true;
-            }
-        }
-        d
-    };
-    let live_defined: Vec<VReg> = live_outs
-        .into_iter()
-        .filter(|v| (v.0 as usize) < defined_here.len() && defined_here[v.0 as usize])
-        .collect();
-    for v in &live_defined {
-        roots.push(vreg_to_sym[v.0 as usize].clone());
-    }
-    if roots.is_empty() {
-        region.nodes.clear();
-        return Ok(());
-    }
-    let mut acc = roots[0].clone();
-    for r in &roots[1..] {
-        acc = format!("(Seq {acc} {r})");
-    }
-    prog.push_str(&format!("(let root {acc})\n(run 5)\n"));
-
-    let (termdag, root_term) = run_egglog_and_extract(&prog)?;
-    let mut new_insts = Vec::new();
-    let outs = rebuild_from_termdag(
-        &termdag,
-        root_term,
-        &mut new_insts,
-        next_vreg,
-        &vconsts,
-        &stack_args,
-        roots.len(),
-    );
-    let offset = usize::from(has_mem);
-    for (idx, old_v) in live_defined.iter().enumerate() {
-        if let Some(Some(new_v)) = outs.get(offset + idx)
-            && (old_v.0 as usize) < remap.len()
-        {
-            remap[old_v.0 as usize] = *new_v;
-        }
-    }
-    region.nodes = new_insts.into_iter().map(RvsdgNode::Simple).collect();
+    region.nodes = new_nodes;
     match &mut region.term {
         RegionTerm::Return { ret, ret2 } => {
             if let Some(v) = ret {
@@ -1351,7 +1485,33 @@ fn emit_insts_to_egglog(
                 *mem_sym = s.clone();
                 s
             }
-            Op::Add128 { .. } | Op::Sub128 { .. } | Op::MulWide64(_, _) => unreachable!(),
+            Op::Add128 { lo1, hi1, lo2, hi2 } => {
+                let p = bind(
+                    prog,
+                    format!("(Add128 {} {} {} {})", g(lo1), g(hi1), g(lo2), g(hi2)),
+                );
+                if let Some(d2) = inst.dst2 {
+                    vreg_to_sym[d2.0 as usize] = format!("(PairHi {p})");
+                }
+                format!("(PairLo {p})")
+            }
+            Op::Sub128 { lo1, hi1, lo2, hi2 } => {
+                let p = bind(
+                    prog,
+                    format!("(Sub128 {} {} {} {})", g(lo1), g(hi1), g(lo2), g(hi2)),
+                );
+                if let Some(d2) = inst.dst2 {
+                    vreg_to_sym[d2.0 as usize] = format!("(PairHi {p})");
+                }
+                format!("(PairLo {p})")
+            }
+            Op::MulWide64(a, b) => {
+                let p = bind(prog, format!("(MulWide64 {} {})", g(a), g(b)));
+                if let Some(d2) = inst.dst2 {
+                    vreg_to_sym[d2.0 as usize] = format!("(PairHi {p})");
+                }
+                format!("(PairLo {p})")
+            }
             Op::VArg { reg_idx } => {
                 let op = match inst.kind.bits {
                     512 => "V512Arg",
@@ -1636,12 +1796,14 @@ fn rebuild_from_termdag(
 
     let mut memo: Vec<Option<Option<VReg>>> = vec![None; termdag.size()];
     let mut seq_outs: Vec<Option<VReg>> = Vec::new();
+    let mut pair_memo: HashMap<TermId, (VReg, VReg)> = HashMap::new();
 
     #[allow(clippy::too_many_arguments)]
     fn emit_term(
         termdag: &TermDag,
         id: TermId,
         memo: &mut [Option<Option<VReg>>],
+        pair_memo: &mut HashMap<TermId, (VReg, VReg)>,
         seq_outs: &mut Vec<Option<VReg>>,
         out_insts: &mut Vec<Inst>,
         next_vreg: &mut u32,
@@ -1674,17 +1836,72 @@ fn rebuild_from_termdag(
                     });
                     Some(dst)
                 }
+                "PairLo" | "PairHi" => {
+                    let pair_id = children[0];
+                    let (lo, hi) = if let Some(&p) = pair_memo.get(&pair_id) {
+                        p
+                    } else {
+                        let (phead, pchildren) = match termdag.get(pair_id) {
+                            Term::App(h, c) => (h.as_str(), c),
+                            other => panic!("expected pair op in TermDag, got {other:?}"),
+                        };
+                        let mut g = |child_idx: usize| -> VReg {
+                            emit_term(
+                                termdag,
+                                pchildren[child_idx],
+                                memo,
+                                pair_memo,
+                                seq_outs,
+                                out_insts,
+                                next_vreg,
+                                vconsts,
+                                stack_args,
+                                arg_vregs,
+                                varg_vregs,
+                            )
+                            .expect("expected value VReg")
+                        };
+                        let op = match phead {
+                            "Add128" => Op::Add128 {
+                                lo1: g(0),
+                                hi1: g(1),
+                                lo2: g(2),
+                                hi2: g(3),
+                            },
+                            "Sub128" => Op::Sub128 {
+                                lo1: g(0),
+                                hi1: g(1),
+                                lo2: g(2),
+                                hi2: g(3),
+                            },
+                            "MulWide64" => Op::MulWide64(g(0), g(1)),
+                            other => panic!("unexpected pair op: {other}"),
+                        };
+                        let dst = VReg(*next_vreg);
+                        let dst2 = VReg(*next_vreg + 1);
+                        *next_vreg += 2;
+                        out_insts.push(Inst {
+                            dst,
+                            dst2: Some(dst2),
+                            kind: RAW_U64,
+                            op,
+                        });
+                        pair_memo.insert(pair_id, (dst, dst2));
+                        (dst, dst2)
+                    };
+                    Some(if head == "PairLo" { lo } else { hi })
+                }
                 "Seq" => {
                     let l = emit_term(
-                        termdag, children[0], memo, seq_outs, out_insts, next_vreg, vconsts,
-                        stack_args, arg_vregs, varg_vregs,
+                        termdag, children[0], memo, pair_memo, seq_outs, out_insts, next_vreg,
+                        vconsts, stack_args, arg_vregs, varg_vregs,
                     );
                     if seq_outs.is_empty() {
                         seq_outs.push(l);
                     }
                     let r = emit_term(
-                        termdag, children[1], memo, seq_outs, out_insts, next_vreg, vconsts,
-                        stack_args, arg_vregs, varg_vregs,
+                        termdag, children[1], memo, pair_memo, seq_outs, out_insts, next_vreg,
+                        vconsts, stack_args, arg_vregs, varg_vregs,
                     );
                     seq_outs.push(r);
                     None
@@ -1696,7 +1913,7 @@ fn rebuild_from_termdag(
                             | "Load" | "Store"
                     ) {
                         let _ = emit_term(
-                            termdag, children[0], memo, seq_outs, out_insts, next_vreg,
+                            termdag, children[0], memo, pair_memo, seq_outs, out_insts, next_vreg,
                             vconsts, stack_args, arg_vregs, varg_vregs,
                         );
                     }
@@ -1705,6 +1922,7 @@ fn rebuild_from_termdag(
                             termdag,
                             children[child_idx],
                             memo,
+                            pair_memo,
                             seq_outs,
                             out_insts,
                             next_vreg,
@@ -1863,6 +2081,7 @@ fn rebuild_from_termdag(
         termdag,
         root,
         &mut memo,
+        &mut pair_memo,
         &mut seq_outs,
         out_insts,
         next_vreg,

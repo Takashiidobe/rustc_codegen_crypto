@@ -683,7 +683,7 @@ fn merge_blocks(func: &mut FuncIr) {
 }
 
 /// Flattens intra-block `Op::Xor` trees and cancels duplicate terms mod 2.
-fn cancel_xor_trees(func: &mut FuncIr) {
+pub(crate) fn cancel_xor_trees(func: &mut FuncIr) {
     fn mask_for(bits: u32) -> u64 {
         if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 }
     }

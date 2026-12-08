@@ -345,20 +345,20 @@ fn main() {
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9xor_words:
-// ASM-NEXT:      mov eax, esi
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      cmp rcx, 4
+// ASM-NEXT:      mov r9d, esi
+// ASM-NEXT:      xor eax, eax
+// ASM-NEXT:      cmp rax, 4
 // ASM-NEXT:      jae short 4
-// ASM-NEXT:      mov rdx, rax
-// ASM-NEXT:      xor edx, dword ptr [rdi+rcx*8+4]
-// ASM-NEXT:      mov dword ptr [rdi+rcx*8+4], edx
-// ASM-NEXT:      add rcx, 1
+// ASM-NEXT:      mov rcx, r9
+// ASM-NEXT:      xor ecx, dword ptr [rdi+rax*8+4]
+// ASM-NEXT:      mov dword ptr [rdi+rax*8+4], ecx
+// ASM-NEXT:      add rax, 1
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      xor eax, eax
 // ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor esi, esi
 // ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r9d, r9d
 // ASM-NEXT:      ret
 // FILECHECK-END ASM
 
