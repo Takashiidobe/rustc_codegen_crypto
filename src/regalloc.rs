@@ -330,6 +330,7 @@ enum MOp {
     Norm(IntKind),
     Neg { bits: u32 },
     Not { is_bool: bool, bits: u32 },
+    Bswap { bits: u32 },
     LeaScale { bits: u32, scale: u8 },
     LeaAdd { bits: u32 },
     LeaImm { bits: u32, imm: i32 },
@@ -340,6 +341,9 @@ enum MOp {
     Sub128,
     MulWide64,
     Mulx,
+    Adc64 { carry_vreg: Option<VReg>, dst2_vreg: VReg },
+    Sbb64 { borrow_vreg: Option<VReg>, dst2_vreg: VReg },
+    CarryingMul64 { adx: bool },
     Andn { bits: u32 },
     AndnMem { bits: u32, offset: i32 },
     UnsignedLtMask { imm: Option<i32> },
@@ -360,6 +364,8 @@ enum MOp {
     VConst { bits: u32, val: [u64; 2] },
     VAdd32 { bits: u32 },
     VSub32 { bits: u32 },
+    VCmpEq32,
+    VBroadcast32,
     VXor { bits: u32 },
     VAnd { bits: u32 },
     VAndNot { bits: u32 },
@@ -552,6 +558,7 @@ fn rvv(v: VReg) -> RVReg {
 pub struct BmiFeatures {
     pub bmi1: bool,
     pub bmi2: bool,
+    pub adx: bool,
 }
 
 fn is_order_barrier(op: &Op) -> bool {
@@ -1163,6 +1170,10 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 MOp::Not { is_bool, bits },
                 vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(src))],
             ),
+            Op::Bswap { src, bits } => (
+                MOp::Bswap { bits },
+                vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(src))],
+            ),
             Op::LeaScale { base, scale } => (
                 MOp::LeaScale { bits, scale },
                 vec![Operand::reg_def(d), Operand::reg_use(rv(base))],
@@ -1207,6 +1218,74 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                         Operand::reg_use(rv(hi1)),
                         Operand::reg_use(rv(lo2)),
                         Operand::reg_use(rv(hi2)),
+                    ],
+                )
+            }
+            Op::Adc64 { lhs, rhs, carry } => {
+                let d2 = rv(inst.dst2.expect("Adc64 missing dst2"));
+                let carry_is_zero = matches!(consts[carry.0 as usize], Some(0));
+                let mut ops = vec![
+                    Operand::reg_reuse_def(d, 2),
+                    Operand::reg_def(d2),
+                    Operand::reg_use(rv(lhs)),
+                    Operand::reg_use(rv(rhs)),
+                ];
+                if !carry_is_zero {
+                    ops.push(Operand::reg_use(rv(carry)));
+                }
+                (
+                    MOp::Adc64 {
+                        carry_vreg: if carry_is_zero { None } else { Some(carry) },
+                        dst2_vreg: inst.dst2.unwrap(),
+                    },
+                    ops,
+                )
+            }
+            Op::Sbb64 { lhs, rhs, borrow } => {
+                let d2 = rv(inst.dst2.expect("Sbb64 missing dst2"));
+                let borrow_is_zero = matches!(consts[borrow.0 as usize], Some(0));
+                let mut ops = vec![
+                    Operand::reg_reuse_def(d, 2),
+                    Operand::reg_def(d2),
+                    Operand::reg_use(rv(lhs)),
+                    Operand::reg_use(rv(rhs)),
+                ];
+                if !borrow_is_zero {
+                    ops.push(Operand::reg_use(rv(borrow)));
+                }
+                (
+                    MOp::Sbb64 {
+                        borrow_vreg: if borrow_is_zero { None } else { Some(borrow) },
+                        dst2_vreg: inst.dst2.unwrap(),
+                    },
+                    ops,
+                )
+            }
+            Op::CarryingMul64 { a, b, carry, add } if features.adx && features.bmi2 => {
+                let d2 = rv(inst.dst2.expect("CarryingMul64 missing dst2"));
+                (
+                    MOp::CarryingMul64 { adx: true },
+                    vec![
+                        Operand::new(d, regalloc2::OperandConstraint::Any, regalloc2::OperandKind::Def, regalloc2::OperandPos::Early),
+                        Operand::new(d2, regalloc2::OperandConstraint::Any, regalloc2::OperandKind::Def, regalloc2::OperandPos::Early),
+                        Operand::reg_fixed_use(rv(a), RDX),
+                        Operand::reg_use(rv(b)),
+                        Operand::reg_use(rv(carry)),
+                        Operand::reg_use(rv(add)),
+                    ],
+                )
+            }
+            Op::CarryingMul64 { a, b, carry, add } => {
+                let d2 = rv(inst.dst2.expect("CarryingMul64 missing dst2"));
+                (
+                    MOp::CarryingMul64 { adx: false },
+                    vec![
+                        Operand::reg_fixed_def(d, RAX),
+                        Operand::new(d2, regalloc2::OperandConstraint::FixedReg(RDX), regalloc2::OperandKind::Def, regalloc2::OperandPos::Early),
+                        Operand::reg_fixed_use(rv(a), RAX),
+                        Operand::reg_use(rv(b)),
+                        Operand::reg_use(rv(carry)),
+                        Operand::reg_use(rv(add)),
                     ],
                 )
             }
@@ -1315,6 +1394,18 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     Operand::reg_use(rvv(b)),
                     Operand::reg_use(rvv(c)),
                 ],
+            ),
+            Op::VCmpEq32(a, b) => (
+                MOp::VCmpEq32,
+                vec![
+                    Operand::reg_def(rvv(inst.dst)),
+                    Operand::reg_use(rvv(a)),
+                    Operand::reg_use(rvv(b)),
+                ],
+            ),
+            Op::VBroadcast32(a) => (
+                MOp::VBroadcast32,
+                vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rv(a))],
             ),
             Op::VAesEnc(a, b) => (
                 MOp::VAesEnc,
@@ -1791,7 +1882,9 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
 
     let mut labels: Vec<CodeLabel> = (0..mfunc.blocks.len()).map(|_| a.create_label()).collect();
     let mut label_position = None;
+    let mut cf_live_vreg: Option<VReg>;
     for (bi, blk) in mfunc.blocks.iter().enumerate() {
+        cf_live_vreg = None;
         if bi > 0 {
             if label_position == Some(a.instructions().len()) {
                 a.zero_bytes()?;
@@ -1851,6 +1944,9 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 continue;
             }
 
+            if !matches!(op, MOp::Adc64 { .. } | MOp::Sbb64 { .. }) {
+                cf_live_vreg = None;
+            }
             match *op {
             MOp::Arg => {}
             MOp::StackArg { offset, kind } => {
@@ -1917,6 +2013,16 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     a.not(reg32(dst))?;
                 } else {
                     a.not(reg64(dst))?;
+                }
+            }
+            MOp::Bswap { bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                if bits == 16 {
+                    a.rol(reg16(dst), 8)?;
+                } else if bits == 32 {
+                    a.bswap(reg32(dst))?;
+                } else {
+                    a.bswap(reg64(dst))?;
                 }
             }
             MOp::LeaScale { bits, scale } => {
@@ -2001,6 +2107,71 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 let hi = reg64(allocs[1].as_reg().unwrap());
                 let rhs = reg64(allocs[3].as_reg().unwrap());
                 a.mulx(hi, lo, rhs)?;
+            }
+            MOp::Adc64 { carry_vreg, dst2_vreg } => {
+                let d = reg64(allocs[0].as_reg().unwrap());
+                let d2 = allocs[1].as_reg().unwrap();
+                let rhs = reg64(allocs[3].as_reg().unwrap());
+                match carry_vreg {
+                    None => {
+                        a.add(d, rhs)?;
+                    }
+                    Some(cv) => {
+                        if cf_live_vreg != Some(cv) {
+                            let carry = reg64(allocs[4].as_reg().unwrap());
+                            a.bt(carry, 0)?;
+                        }
+                        a.adc(d, rhs)?;
+                    }
+                }
+                a.setb(reg8(d2))?;
+                a.movzx(reg32(d2), reg8(d2))?;
+                cf_live_vreg = Some(dst2_vreg);
+            }
+            MOp::Sbb64 { borrow_vreg, dst2_vreg } => {
+                let d = reg64(allocs[0].as_reg().unwrap());
+                let d2 = allocs[1].as_reg().unwrap();
+                let rhs = reg64(allocs[3].as_reg().unwrap());
+                match borrow_vreg {
+                    None => {
+                        a.sub(d, rhs)?;
+                    }
+                    Some(bv) => {
+                        if cf_live_vreg != Some(bv) {
+                            let borrow = reg64(allocs[4].as_reg().unwrap());
+                            a.bt(borrow, 0)?;
+                        }
+                        a.sbb(d, rhs)?;
+                    }
+                }
+                a.setb(reg8(d2))?;
+                a.movzx(reg32(d2), reg8(d2))?;
+                cf_live_vreg = Some(dst2_vreg);
+            }
+            MOp::CarryingMul64 { adx: true } => {
+                let lo = reg64(allocs[0].as_reg().unwrap());
+                let hi = reg64(allocs[1].as_reg().unwrap());
+                let rhs = reg64(allocs[3].as_reg().unwrap());
+                let carry = reg64(allocs[4].as_reg().unwrap());
+                let add = reg64(allocs[5].as_reg().unwrap());
+                a.mulx(hi, lo, rhs)?;
+                a.xor(reg32(R11), reg32(R11))?;
+                a.adcx(lo, carry)?;
+                a.adox(lo, add)?;
+                a.adcx(hi, reg64(R11))?;
+                a.adox(hi, reg64(R11))?;
+            }
+            MOp::CarryingMul64 { adx: false } => {
+                let lo = reg64(allocs[0].as_reg().unwrap());
+                let hi = reg64(allocs[1].as_reg().unwrap());
+                let rhs = reg64(allocs[3].as_reg().unwrap());
+                let carry = reg64(allocs[4].as_reg().unwrap());
+                let add = reg64(allocs[5].as_reg().unwrap());
+                a.mul(rhs)?;
+                a.add(lo, carry)?;
+                a.adc(hi, 0)?;
+                a.add(lo, add)?;
+                a.adc(hi, 0)?;
             }
             MOp::Andn { bits } => {
                 let d = allocs[0].as_reg().unwrap();
@@ -2144,6 +2315,18 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                     256 => a.vpslld(ymm(d), ymm(l), imm as i32)?,
                     _ => a.vpslld(xmm(d), xmm(l), imm as i32)?,
                 }
+            }
+            MOp::VCmpEq32 => {
+                let d = xmm(allocs[0].as_reg().unwrap());
+                let a_r = xmm(allocs[1].as_reg().unwrap());
+                let b_r = xmm(allocs[2].as_reg().unwrap());
+                a.vpcmpeqd(d, a_r, b_r)?;
+            }
+            MOp::VBroadcast32 => {
+                let d = xmm(allocs[0].as_reg().unwrap());
+                let s = reg32(allocs[1].as_reg().unwrap());
+                a.vmovd(d, s)?;
+                a.vpbroadcastd(d, d)?;
             }
             MOp::VShr32 { bits, imm } => {
                 let (d, l) = (allocs[0].as_reg().unwrap(), allocs[1].as_reg().unwrap());

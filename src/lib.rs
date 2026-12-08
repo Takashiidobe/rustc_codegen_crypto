@@ -93,7 +93,7 @@ impl CodegenBackend for CryptoCodegenBackend {
                 |_| Default::default(),
                 |feature| {
                     default_features.contains(&feature)
-                        || (matches!(feature, "bmi1" | "bmi2")
+                        || (matches!(feature, "bmi1" | "bmi2" | "adx")
                             && matches!(cpu, "x86-64-v3" | "x86-64-v4" | "skylake" | "skylake-avx512"))
                 },
             ),

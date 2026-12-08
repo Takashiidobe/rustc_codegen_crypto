@@ -1,4 +1,4 @@
-use crate::ir::{BlockId, FuncIr, Inst, IntKind, Op, Terminator, VReg};
+use crate::ir::{BlockId, CmpCond, FuncIr, Inst, IntKind, Op, Terminator, VReg};
 
 #[derive(Clone, Debug)]
 pub enum RegionTerm {
@@ -690,4 +690,384 @@ fn emit_theta_body(
             };
         }
     }
+}
+
+pub fn unroll_constant_loops(rvsdg: &mut RvsdgFunc, max_trips: usize) {
+    if max_trips == 0 {
+        return;
+    }
+    let mut consts = std::collections::HashMap::new();
+    unroll_region(&mut rvsdg.root, &mut rvsdg.next_vreg, max_trips, &mut consts);
+}
+
+fn collect_region_consts(region: &Region, consts: &mut std::collections::HashMap<VReg, u64>) {
+    for node in &region.nodes {
+        if let RvsdgNode::Simple(inst) = node {
+            match inst.op {
+                Op::Const(c) => {
+                    consts.insert(inst.dst, c);
+                }
+                Op::Copy(s) | Op::Norm { src: s, .. } => {
+                    if let Some(&c) = consts.get(&s) {
+                        consts.insert(inst.dst, c);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn clone_region_nodes(
+    region: &Region,
+    map: &mut std::collections::HashMap<VReg, VReg>,
+    next_vreg: &mut u32,
+    out: &mut Vec<RvsdgNode>,
+) {
+    let alloc = |v: VReg, map: &mut std::collections::HashMap<VReg, VReg>, next: &mut u32| -> VReg {
+        let nv = VReg(*next);
+        *next += 1;
+        map.insert(v, nv);
+        nv
+    };
+    let remap_vreg = |v: VReg, map: &std::collections::HashMap<VReg, VReg>| -> VReg {
+        *map.get(&v).unwrap_or(&v)
+    };
+    for node in &region.nodes {
+        match node {
+            RvsdgNode::Simple(inst) => {
+                let mut cloned = inst.clone();
+                let r_fn = |v: &mut VReg| *v = remap_vreg(*v, map);
+                match &mut cloned.op {
+                    Op::Arg { .. } | Op::StackArg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
+                    Op::Copy(v)
+                    | Op::Norm { src: v, .. }
+                    | Op::Neg(v)
+                    | Op::Not { src: v, .. }
+                    | Op::Bswap { src: v, .. }
+                    | Op::LeaScale { base: v, .. }
+                    | Op::Load { base: v, .. }
+                    | Op::VShl32 { lhs: v, .. }
+                    | Op::VShr32 { lhs: v, .. }
+                    | Op::VRol32 { lhs: v, .. }
+                    | Op::VLoad { base: v, .. }
+                    | Op::VAesImc(v)
+                    | Op::VAesKeygenAssist { src: v, .. }
+                    | Op::VBroadcast32(v)
+                    | Op::VExtract64 { src: v, .. } => r_fn(v),
+                    Op::Store { base: a, val: b, .. }
+                    | Op::MulWide64(a, b)
+                    | Op::VStore { base: a, val: b, .. }
+                    | Op::IndexedAddr { base: a, index: b, .. }
+                    | Op::Add(a, b)
+                    | Op::Sub(a, b)
+                    | Op::Mul(a, b)
+                    | Op::And(a, b)
+                    | Op::Or(a, b)
+                    | Op::Xor(a, b)
+                    | Op::Shl { lhs: a, rhs: b, .. }
+                    | Op::Shr { lhs: a, rhs: b, .. }
+                    | Op::Rol { lhs: a, rhs: b, .. }
+                    | Op::Ror { lhs: a, rhs: b, .. }
+                    | Op::Cmp { lhs: a, rhs: b, .. }
+                    | Op::VAdd32(a, b)
+                    | Op::VSub32(a, b)
+                    | Op::VCmpEq32(a, b)
+                    | Op::VXor(a, b)
+                    | Op::VAnd(a, b)
+                    | Op::VAndNot(a, b)
+                    | Op::VOr(a, b)
+                    | Op::VPshufb { lhs: a, mask: b }
+                    | Op::VAesEnc(a, b)
+                    | Op::VAesEncLast(a, b)
+                    | Op::VAesDec(a, b)
+                    | Op::VAesDecLast(a, b)
+                    | Op::VPclmulqdq { lhs: a, rhs: b, .. }
+                    | Op::VSha256Msg1(a, b)
+                    | Op::VSha256Msg2(a, b) => {
+                        r_fn(a);
+                        r_fn(b);
+                    }
+                    Op::Add128 { lo1, hi1, lo2, hi2 }
+                    | Op::Sub128 { lo1, hi1, lo2, hi2 }
+                    | Op::CarryingMul64 { a: lo1, b: hi1, carry: lo2, add: hi2 } => {
+                        r_fn(lo1);
+                        r_fn(hi1);
+                        r_fn(lo2);
+                        r_fn(hi2);
+                    }
+                    Op::VTernlog32 { a, b, c, .. }
+                    | Op::Select { cond: a, true_val: b, false_val: c, .. }
+                    | Op::Adc64 { lhs: a, rhs: b, carry: c }
+                    | Op::Sbb64 { lhs: a, rhs: b, borrow: c }
+                    | Op::VSha256Rnds2 { a, b, k: c } => {
+                        r_fn(a);
+                        r_fn(b);
+                        r_fn(c);
+                    }
+                    Op::Call { args, .. } => {
+                        for a in args {
+                            r_fn(&mut a.val);
+                        }
+                    }
+                }
+                cloned.dst = alloc(inst.dst, map, next_vreg);
+                if let Some(d2) = inst.dst2 {
+                    cloned.dst2 = Some(alloc(d2, map, next_vreg));
+                }
+                out.push(RvsdgNode::Simple(cloned));
+            }
+            RvsdgNode::Gamma { cond, then_region, else_region, outputs } => {
+                let ncond = remap_vreg(*cond, map);
+                let mut t_reg = then_region.clone();
+                let mut e_reg = else_region.clone();
+                let mut t_nodes = Vec::new();
+                clone_region_nodes(then_region, map, next_vreg, &mut t_nodes);
+                t_reg.nodes = t_nodes;
+                if let RegionTerm::Yield { outputs: ref mut yo } = t_reg.term {
+                    for v in yo {
+                        *v = remap_vreg(*v, map);
+                    }
+                }
+                let mut e_nodes = Vec::new();
+                clone_region_nodes(else_region, map, next_vreg, &mut e_nodes);
+                e_reg.nodes = e_nodes;
+                if let RegionTerm::Yield { outputs: ref mut yo } = e_reg.term {
+                    for v in yo {
+                        *v = remap_vreg(*v, map);
+                    }
+                }
+                let mut new_outputs = Vec::with_capacity(outputs.len());
+                for &(ov, ok) in outputs {
+                    new_outputs.push((alloc(ov, map, next_vreg), ok));
+                }
+                out.push(RvsdgNode::Gamma {
+                    cond: ncond,
+                    then_region: t_reg,
+                    else_region: e_reg,
+                    outputs: new_outputs,
+                });
+            }
+            RvsdgNode::Loop { .. } | RvsdgNode::Theta { .. } => {
+                unreachable!("nested loops are not cloned during unrolling");
+            }
+        }
+    }
+}
+
+fn try_unroll_loop(
+    params: &[(VReg, IntKind)],
+    init_args: &[VReg],
+    cond_region: &Region,
+    body_region: &Region,
+    outputs: &[(VReg, IntKind)],
+    consts: &std::collections::HashMap<VReg, u64>,
+    next_vreg: &mut u32,
+    max_trips: usize,
+) -> Option<Vec<RvsdgNode>> {
+    if !cond_region.nodes.iter().all(|n| matches!(n, RvsdgNode::Simple(_))) {
+        return None;
+    }
+    if body_region.nodes.iter().any(|n| matches!(n, RvsdgNode::Loop { .. } | RvsdgNode::Theta { .. })) {
+        return None;
+    }
+    let RegionTerm::CondYield {
+        cond,
+        outputs: cond_outs,
+        cond_inverted,
+        exit_outputs,
+    } = &cond_region.term
+    else {
+        return None;
+    };
+    let RegionTerm::Yield { outputs: body_outs } = &body_region.term else {
+        return None;
+    };
+    if body_outs.len() != params.len()
+        || body_region.params.len() != params.len()
+        || cond_outs.len() != params.len()
+        || exit_outputs.len() != outputs.len()
+    {
+        return None;
+    }
+
+    let mut local_consts = consts.clone();
+    collect_region_consts(cond_region, &mut local_consts);
+    collect_region_consts(body_region, &mut local_consts);
+
+    let mut unwrap_cond: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new();
+    let mut cmp_op = None;
+    for node in &cond_region.nodes {
+        if let RvsdgNode::Simple(inst) = node {
+            match inst.op {
+                Op::Copy(s) | Op::Norm { src: s, .. } => {
+                    unwrap_cond.insert(inst.dst, s);
+                }
+                Op::Cmp { cond: c, signed: false, lhs, rhs } => {
+                    if inst.dst == *cond || unwrap_cond.values().any(|&v| v == inst.dst) {
+                        cmp_op = Some((inst.dst, c, lhs, rhs));
+                    } else {
+                        cmp_op = Some((inst.dst, c, lhs, rhs));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let (cmp_dst, cmp_c, lhs, rhs) = cmp_op?;
+    let mut cur_cond = *cond;
+    for _ in 0..4 {
+        if cur_cond == cmp_dst {
+            break;
+        }
+        if let Some(&prev) = unwrap_cond.get(&cur_cond) {
+            cur_cond = prev;
+        } else {
+            break;
+        }
+    }
+    if cur_cond != cmp_dst {
+        return None;
+    }
+    let is_lt = (!cond_inverted && cmp_c == CmpCond::Lt) || (*cond_inverted && cmp_c == CmpCond::Ge);
+    if !is_lt {
+        return None;
+    }
+
+    let i_param = *unwrap_cond.get(&lhs).unwrap_or(&lhs);
+    let i_slot = params.iter().position(|&(v, _)| v == i_param)?;
+    let start = *local_consts.get(&init_args[i_slot])?;
+    let end = *local_consts.get(&rhs)?;
+    if end < start {
+        return None;
+    }
+
+    // Verify induction variable updates by a constant step > 0 in body_region.
+    let mut body_unwrap: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new();
+    let mut step_val = None;
+    let body_i_param = body_region.params[i_slot].0;
+    let cond_i_out = cond_outs[i_slot];
+    let mut i_aliases = std::collections::HashSet::from([body_i_param, i_param, cond_i_out]);
+    for node in &body_region.nodes {
+        if let RvsdgNode::Simple(inst) = node {
+            match inst.op {
+                Op::Copy(s) | Op::Norm { src: s, .. } => {
+                    body_unwrap.insert(inst.dst, s);
+                    if i_aliases.contains(&s) {
+                        i_aliases.insert(inst.dst);
+                    }
+                }
+                Op::Add(a, b) => {
+                    let ra = *body_unwrap.get(&a).unwrap_or(&a);
+                    let rb = *body_unwrap.get(&b).unwrap_or(&b);
+                    if i_aliases.contains(&ra)
+                        && let Some(&st) = local_consts.get(&rb)
+                        && (inst.dst == body_outs[i_slot]
+                            || body_unwrap.get(&body_outs[i_slot]) == Some(&inst.dst))
+                    {
+                        step_val = Some(st);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let step = step_val?;
+    if step == 0 {
+        return None;
+    }
+    let trips = ((end - start) + step - 1) / step;
+    if trips == 0 || trips as usize > max_trips {
+        return None;
+    }
+    let trips = trips as usize;
+    if body_region.nodes.len() * trips > 1024 {
+        return None;
+    }
+
+    let mut out_nodes = Vec::new();
+    let mut cur_args = init_args.to_vec();
+    for _ in 0..trips {
+        let mut map = std::collections::HashMap::new();
+        for (j, &(pv, _)) in params.iter().enumerate() {
+            map.insert(pv, cur_args[j]);
+        }
+        clone_region_nodes(cond_region, &mut map, next_vreg, &mut out_nodes);
+        for (j, &(bp, _)) in body_region.params.iter().enumerate() {
+            let co = *map.get(&cond_outs[j]).unwrap_or(&cond_outs[j]);
+            map.insert(bp, co);
+        }
+        clone_region_nodes(body_region, &mut map, next_vreg, &mut out_nodes);
+        cur_args = body_outs
+            .iter()
+            .map(|&v| *map.get(&v).unwrap_or(&v))
+            .collect();
+    }
+
+    // Final condition evaluation to bind exit outputs.
+    let mut exit_map = std::collections::HashMap::new();
+    for (j, &(pv, _)) in params.iter().enumerate() {
+        exit_map.insert(pv, cur_args[j]);
+    }
+    clone_region_nodes(cond_region, &mut exit_map, next_vreg, &mut out_nodes);
+    for (j, &(ov, ok)) in outputs.iter().enumerate() {
+        let ev = *exit_map.get(&exit_outputs[j]).unwrap_or(&exit_outputs[j]);
+        out_nodes.push(RvsdgNode::Simple(Inst {
+            dst: ov,
+            dst2: None,
+            kind: ok,
+            op: Op::Copy(ev),
+        }));
+    }
+    Some(out_nodes)
+}
+
+fn unroll_region(
+    region: &mut Region,
+    next_vreg: &mut u32,
+    max_trips: usize,
+    consts: &mut std::collections::HashMap<VReg, u64>,
+) {
+    collect_region_consts(region, consts);
+    let mut new_nodes = Vec::with_capacity(region.nodes.len());
+    for mut node in std::mem::take(&mut region.nodes) {
+        match &mut node {
+            RvsdgNode::Simple(_) => {
+                new_nodes.push(node);
+            }
+            RvsdgNode::Gamma { then_region, else_region, .. } => {
+                unroll_region(then_region, next_vreg, max_trips, &mut consts.clone());
+                unroll_region(else_region, next_vreg, max_trips, &mut consts.clone());
+                new_nodes.push(node);
+            }
+            RvsdgNode::Loop {
+                params,
+                init_args,
+                cond_region,
+                body_region,
+                outputs,
+            } => {
+                unroll_region(body_region, next_vreg, max_trips, &mut consts.clone());
+                if let Some(unrolled) = try_unroll_loop(
+                    params,
+                    init_args,
+                    cond_region,
+                    body_region,
+                    outputs,
+                    consts,
+                    next_vreg,
+                    max_trips,
+                ) {
+                    new_nodes.extend(unrolled);
+                } else {
+                    new_nodes.push(node);
+                }
+            }
+            RvsdgNode::Theta { body_region, .. } => {
+                unroll_region(body_region, next_vreg, max_trips, &mut consts.clone());
+                new_nodes.push(node);
+            }
+        }
+    }
+    region.nodes = new_nodes;
 }

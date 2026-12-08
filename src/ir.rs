@@ -43,6 +43,7 @@ pub enum Op {
     Norm { src: VReg, kind: IntKind },
     Neg(VReg),
     Not { src: VReg, is_bool: bool },
+    Bswap { src: VReg, bits: u32 },
     LeaScale { base: VReg, scale: u8 },
     IndexedAddr { base: VReg, index: VReg, scale: u8 },
     Load { base: VReg, offset: i32, kind: IntKind },
@@ -50,6 +51,9 @@ pub enum Op {
     Add128 { lo1: VReg, hi1: VReg, lo2: VReg, hi2: VReg },
     Sub128 { lo1: VReg, hi1: VReg, lo2: VReg, hi2: VReg },
     MulWide64(VReg, VReg),
+    Adc64 { lhs: VReg, rhs: VReg, carry: VReg },
+    Sbb64 { lhs: VReg, rhs: VReg, borrow: VReg },
+    CarryingMul64 { a: VReg, b: VReg, carry: VReg, add: VReg },
     Add(VReg, VReg),
     Sub(VReg, VReg),
     Mul(VReg, VReg),
@@ -67,6 +71,8 @@ pub enum Op {
     VConst([u64; 2]),
     VAdd32(VReg, VReg),
     VSub32(VReg, VReg),
+    VCmpEq32(VReg, VReg),
+    VBroadcast32(VReg),
     VXor(VReg, VReg),
     VAnd(VReg, VReg),
     VAndNot(VReg, VReg),
@@ -271,6 +277,7 @@ impl Op {
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
             | Op::Not { src: v, .. }
+            | Op::Bswap { src: v, .. }
             | Op::LeaScale { base: v, .. }
             | Op::Load { base: v, .. }
             | Op::VShl32 { lhs: v, .. }
@@ -279,6 +286,7 @@ impl Op {
             | Op::VLoad { base: v, .. }
             | Op::VAesImc(v)
             | Op::VAesKeygenAssist { src: v, .. }
+            | Op::VBroadcast32(v)
             | Op::VExtract64 { src: v, .. } => r(v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
@@ -286,7 +294,9 @@ impl Op {
                 r(a);
                 r(b);
             }
-            Op::Add128 { lo1, hi1, lo2, hi2 } | Op::Sub128 { lo1, hi1, lo2, hi2 } => {
+            Op::Add128 { lo1, hi1, lo2, hi2 }
+            | Op::Sub128 { lo1, hi1, lo2, hi2 }
+            | Op::CarryingMul64 { a: lo1, b: hi1, carry: lo2, add: hi2 } => {
                 r(lo1);
                 r(hi1);
                 r(lo2);
@@ -294,6 +304,8 @@ impl Op {
             }
             Op::VTernlog32 { a, b, c, .. }
             | Op::Select { cond: a, true_val: b, false_val: c, .. }
+            | Op::Adc64 { lhs: a, rhs: b, carry: c }
+            | Op::Sbb64 { lhs: a, rhs: b, borrow: c }
             | Op::VSha256Rnds2 { a, b, k: c } => {
                 r(a);
                 r(b);
@@ -318,6 +330,7 @@ impl Op {
             | Op::Cmp { lhs: a, rhs: b, .. }
             | Op::VAdd32(a, b)
             | Op::VSub32(a, b)
+            | Op::VCmpEq32(a, b)
             | Op::VXor(a, b)
             | Op::VAnd(a, b)
             | Op::VAndNot(a, b)
@@ -343,6 +356,7 @@ impl Op {
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
             | Op::Not { src: v, .. }
+            | Op::Bswap { src: v, .. }
             | Op::LeaScale { base: v, .. }
             | Op::Load { base: v, .. }
             | Op::VShl32 { lhs: v, .. }
@@ -351,6 +365,7 @@ impl Op {
             | Op::VLoad { base: v, .. }
             | Op::VAesImc(v)
             | Op::VAesKeygenAssist { src: v, .. }
+            | Op::VBroadcast32(v)
             | Op::VExtract64 { src: v, .. } => f(*v),
             Op::Store { base: a, val: b, .. }
             | Op::MulWide64(a, b)
@@ -358,7 +373,9 @@ impl Op {
                 f(*a);
                 f(*b);
             }
-            Op::Add128 { lo1, hi1, lo2, hi2 } | Op::Sub128 { lo1, hi1, lo2, hi2 } => {
+            Op::Add128 { lo1, hi1, lo2, hi2 }
+            | Op::Sub128 { lo1, hi1, lo2, hi2 }
+            | Op::CarryingMul64 { a: lo1, b: hi1, carry: lo2, add: hi2 } => {
                 f(*lo1);
                 f(*hi1);
                 f(*lo2);
@@ -366,6 +383,8 @@ impl Op {
             }
             Op::VTernlog32 { a, b, c, .. }
             | Op::Select { cond: a, true_val: b, false_val: c, .. }
+            | Op::Adc64 { lhs: a, rhs: b, carry: c }
+            | Op::Sbb64 { lhs: a, rhs: b, borrow: c }
             | Op::VSha256Rnds2 { a, b, k: c } => {
                 f(*a);
                 f(*b);
@@ -390,6 +409,7 @@ impl Op {
             | Op::Cmp { lhs: a, rhs: b, .. }
             | Op::VAdd32(a, b)
             | Op::VSub32(a, b)
+            | Op::VCmpEq32(a, b)
             | Op::VXor(a, b)
             | Op::VAnd(a, b)
             | Op::VAndNot(a, b)
@@ -492,8 +512,101 @@ fn forward_loads_and_dse(bb: &mut BasicBlock, kinds: &[Option<IntKind>]) {
 
 /// Performs block merging, XOR-tree cancellation, constant folding, identity simplification,
 /// copy propagation, DCE, and loop-invariant code motion.
+fn fuse_carry_chains(func: &mut FuncIr) {
+    use std::collections::HashMap;
+    for bb in &mut func.blocks {
+        let mut const_zero: HashMap<VReg, bool> = HashMap::new();
+        let mut unwrap_map: HashMap<VReg, VReg> = HashMap::new();
+        // dst2 -> (inst_idx, is_sub, lhs, rhs, carry_or_borrow)
+        let mut step_by_c: HashMap<VReg, (usize, bool, VReg, VReg, VReg)> = HashMap::new();
+        // dst -> dst2 for 0-carry step1
+        let mut s1_to_c1: HashMap<VReg, VReg> = HashMap::new();
+
+        let resolve = |mut v: VReg, map: &HashMap<VReg, VReg>| -> VReg {
+            for _ in 0..8 {
+                if let Some(&prev) = map.get(&v) {
+                    v = prev;
+                } else {
+                    break;
+                }
+            }
+            v
+        };
+
+        let mut replacements: Vec<(usize, Op, Option<VReg>)> = Vec::new();
+
+        for (idx, inst) in bb.insts.iter().enumerate() {
+            match inst.op {
+                Op::Const(0) => {
+                    const_zero.insert(inst.dst, true);
+                }
+                Op::Copy(s) | Op::Norm { src: s, .. } => {
+                    unwrap_map.insert(inst.dst, s);
+                    if const_zero.contains_key(&s) {
+                        const_zero.insert(inst.dst, true);
+                    }
+                }
+                Op::Adc64 { lhs, rhs, carry } if const_zero.contains_key(&carry) => {
+                    if let Some(c2) = inst.dst2 {
+                        let s1 = resolve(lhs, &unwrap_map);
+                        if s1_to_c1.contains_key(&s1) {
+                            step_by_c.insert(c2, (idx, false, s1, rhs, carry));
+                        } else {
+                            s1_to_c1.insert(inst.dst, c2);
+                            step_by_c.insert(c2, (idx, false, lhs, rhs, carry));
+                        }
+                    }
+                }
+                Op::Sbb64 { lhs, rhs, borrow } if const_zero.contains_key(&borrow) => {
+                    if let Some(c2) = inst.dst2 {
+                        let s1 = resolve(lhs, &unwrap_map);
+                        if s1_to_c1.contains_key(&s1) {
+                            step_by_c.insert(c2, (idx, true, s1, rhs, borrow));
+                        } else {
+                            s1_to_c1.insert(inst.dst, c2);
+                            step_by_c.insert(c2, (idx, true, lhs, rhs, borrow));
+                        }
+                    }
+                }
+                Op::Or(x, y) => {
+                    let rx = resolve(x, &unwrap_map);
+                    let ry = resolve(y, &unwrap_map);
+                    let pair = match (step_by_c.get(&rx), step_by_c.get(&ry)) {
+                        (Some(a), Some(b)) if a.0 < b.0 => Some((*a, *b)),
+                        (Some(a), Some(b)) if b.0 < a.0 => Some((*b, *a)),
+                        _ => None,
+                    };
+                    if let Some(((idx1, sub1, a, b, _), (idx2, sub2, s1, c_in_ext, _))) = pair
+                        && sub1 == sub2
+                        && s1 == bb.insts[idx1].dst
+                        && let Some(c2) = bb.insts[idx2].dst2
+                    {
+                        let c_in = resolve(c_in_ext, &unwrap_map);
+                        let fused = if sub1 {
+                            Op::Sbb64 { lhs: a, rhs: b, borrow: c_in }
+                        } else {
+                            Op::Adc64 { lhs: a, rhs: b, carry: c_in }
+                        };
+                        replacements.push((idx2, fused, Some(c2)));
+                        replacements.push((idx, Op::Copy(c2), None));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for (idx, op, dst2) in replacements {
+            bb.insts[idx].op = op;
+            if dst2.is_some() {
+                bb.insts[idx].dst2 = dst2;
+            }
+        }
+    }
+}
+
 pub fn optimize(func: &mut FuncIr) -> Result<()> {
     merge_blocks(func);
+    fuse_carry_chains(func);
     cancel_xor_trees(func);
 
     let n = func.next_vreg as usize;
@@ -1107,7 +1220,7 @@ pub fn licm(func: &mut FuncIr) {
 fn op_latency(op: &Op) -> u32 {
     match op {
         Op::Arg { .. } | Op::StackArg { .. } | Op::VArg { .. } | Op::Const(_) | Op::VConst(_) | Op::Copy(_) => 0,
-        Op::Mul(_, _) | Op::MulWide64(_, _) => 3,
+        Op::Mul(_, _) | Op::MulWide64(_, _) | Op::CarryingMul64 { .. } => 3,
         Op::Load { .. } | Op::VLoad { .. } => 4,
         _ => 1,
     }
@@ -1648,6 +1761,460 @@ pub fn vectorize_byte_xor_or_loops(func: &mut FuncIr) {
                 Terminator::Branch { then_bb, else_bb, .. } => {
                     dfs_post(else_bb.0 as usize, blocks, visited, post);
                     dfs_post(then_bb.0 as usize, blocks, visited, post);
+                }
+                Terminator::Return { .. } => {}
+            }
+            post.push(b);
+        }
+        dfs_post(0, &func.blocks, &mut visited, &mut post);
+        post.reverse();
+        let mut old_to_new = vec![0u32; total];
+        for (new_i, &old_i) in post.iter().enumerate() {
+            old_to_new[old_i] = new_i as u32;
+        }
+        let mut old_blocks: Vec<Option<BasicBlock>> = func.blocks.drain(..).map(Some).collect();
+        for &old_i in &post {
+            let mut bb = old_blocks[old_i].take().unwrap();
+            match &mut bb.term {
+                Terminator::Goto { target, .. } => target.0 = old_to_new[target.0 as usize],
+                Terminator::Branch { then_bb, else_bb, .. } => {
+                    then_bb.0 = old_to_new[then_bb.0 as usize];
+                    else_bb.0 = old_to_new[else_bb.0 as usize];
+                }
+                Terminator::Return { .. } => {}
+            }
+            func.blocks.push(bb);
+        }
+        return;
+    }
+}
+
+pub fn vectorize_ct_lookup_loops(func: &mut FuncIr) {
+    let n_blocks = func.blocks.len();
+    if n_blocks < 3 {
+        return;
+    }
+
+    let u64_k = IntKind { bits: 64, signed: false, is_bool: false, is_vec: false };
+    let u32_k = IntKind { bits: 32, signed: false, is_bool: false, is_vec: false };
+    let bool_k = IntKind { bits: 8, signed: false, is_bool: true, is_vec: false };
+
+    let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
+    for bb in &func.blocks {
+        for inst in &bb.insts {
+            if let Op::Const(c) = inst.op {
+                consts[inst.dst.0 as usize] = Some(c);
+            }
+        }
+    }
+
+    for h_idx in 0..n_blocks {
+        let (h_params, cond_v, b_idx, then_args, exit_idx) = {
+            let hb = &func.blocks[h_idx];
+            if hb.params.len() < 2 {
+                continue;
+            }
+            let Terminator::Branch { cond, then_bb, ref then_args, else_bb, .. } = hb.term else {
+                continue;
+            };
+            (hb.params.clone(), cond, then_bb.0 as usize, then_args.clone(), else_bb.0 as usize)
+        };
+        if b_idx == h_idx || exit_idx == h_idx || b_idx >= n_blocks {
+            continue;
+        }
+        let b_params = func.blocks[b_idx].params.clone();
+        if b_params.len() != then_args.len() {
+            continue;
+        }
+        let back_args = match func.blocks[b_idx].term {
+            Terminator::Goto { target, ref args }
+                if target.0 as usize == h_idx && args.len() == h_params.len() =>
+            {
+                args.clone()
+            }
+            _ => continue,
+        };
+
+        let mut cmp_info = None;
+        for inst in &func.blocks[h_idx].insts {
+            if inst.dst == cond_v
+                && let Op::Cmp { cond: CmpCond::Lt, signed: false, lhs, rhs } = inst.op
+            {
+                cmp_info = Some((lhs, rhs));
+            }
+        }
+        let Some((i_param_h, n_vreg)) = cmp_info else {
+            continue;
+        };
+        let Some(n_const) = consts[n_vreg.0 as usize] else {
+            continue;
+        };
+        if n_const < 4 || n_const % 4 != 0 {
+            continue;
+        }
+        let Some(i_slot) = h_params.iter().position(|&(v, k)| v == i_param_h && k.bits == 64 && !k.is_vec)
+        else {
+            continue;
+        };
+
+        let mut acc_slot = None;
+        let mut all_others_invariant = true;
+        for (m, &(hp, hk)) in h_params.iter().enumerate() {
+            if m == i_slot {
+                continue;
+            }
+            if then_args[m] != hp {
+                all_others_invariant = false;
+                break;
+            }
+            if back_args[m] != b_params[m].0 {
+                if hk.bits == 32 && !hk.is_vec && acc_slot.is_none() {
+                    acc_slot = Some(m);
+                } else {
+                    all_others_invariant = false;
+                    break;
+                }
+            }
+        }
+        let (Some(acc_slot), true) = (acc_slot, all_others_invariant) else {
+            continue;
+        };
+
+        // Check preheader feeding h_idx with i_init == 0 and acc_init == 0.
+        let mut pre_idx = None;
+        for (p_i, bb) in func.blocks.iter().enumerate() {
+            if p_i != b_idx
+                && let Terminator::Goto { target, .. } = bb.term
+                && target.0 as usize == h_idx
+            {
+                if pre_idx.is_some() {
+                    pre_idx = None;
+                    break;
+                }
+                pre_idx = Some(p_i);
+            }
+        }
+        let Some(pre_idx) = pre_idx else {
+            continue;
+        };
+        let Terminator::Goto { args: ref pre_args, .. } = func.blocks[pre_idx].term else {
+            continue;
+        };
+        if pre_args.len() != h_params.len()
+            || consts[pre_args[i_slot].0 as usize] != Some(0)
+            || consts[pre_args[acc_slot].0 as usize] != Some(0)
+        {
+            continue;
+        }
+        let pre_args = pre_args.clone();
+
+        // Analyze body: i_next = i + 1, load table[i] (u32, scale 4), mask = -(i == idx), acc = acc |/^ (val & mask).
+        let i_body = b_params[i_slot].0;
+        let acc_body = b_params[acc_slot].0;
+        let mut unwrap: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new();
+        let mut loads: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new(); // dst -> table_base
+        let mut addrs: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new(); // addr -> table_base
+        let mut eq_cmps: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new(); // cmp_dst -> idx_vreg
+        let mut masks: std::collections::HashMap<VReg, VReg> = std::collections::HashMap::new(); // mask_dst -> idx_vreg
+        let mut masked_vals: std::collections::HashMap<VReg, (VReg, VReg)> =
+            std::collections::HashMap::new(); // and_dst -> (table_base, idx_vreg)
+        let mut i_next_ok = false;
+        let mut acc_update: Option<(bool, VReg, VReg)> = None; // (is_xor, table_base, idx_vreg)
+
+        let resolve = |mut v: VReg, map: &std::collections::HashMap<VReg, VReg>| -> VReg {
+            for _ in 0..8 {
+                if let Some(&prev) = map.get(&v) {
+                    v = prev;
+                } else {
+                    break;
+                }
+            }
+            v
+        };
+
+        for inst in &func.blocks[b_idx].insts {
+            match inst.op {
+                Op::Copy(s) | Op::Norm { src: s, .. } => {
+                    unwrap.insert(inst.dst, s);
+                }
+                Op::IndexedAddr { base, index, scale: 4 } if resolve(index, &unwrap) == i_body => {
+                    addrs.insert(inst.dst, base);
+                }
+                Op::Load { base, offset: 0, kind } if kind.bits == 32 && !kind.is_vec => {
+                    if let Some(&tb) = addrs.get(&base) {
+                        loads.insert(inst.dst, tb);
+                    }
+                }
+                Op::Cmp { cond: CmpCond::Eq, lhs, rhs, .. } => {
+                    let rl = resolve(lhs, &unwrap);
+                    let rr = resolve(rhs, &unwrap);
+                    if rl == i_body {
+                        eq_cmps.insert(inst.dst, rr);
+                    } else if rr == i_body {
+                        eq_cmps.insert(inst.dst, rl);
+                    }
+                }
+                Op::Neg(s) => {
+                    let rs = resolve(s, &unwrap);
+                    if let Some(&idx_v) = eq_cmps.get(&rs) {
+                        masks.insert(inst.dst, idx_v);
+                    }
+                }
+                Op::And(a, b) => {
+                    let ra = resolve(a, &unwrap);
+                    let rb = resolve(b, &unwrap);
+                    if let (Some(&tb), Some(&idx_v)) = (loads.get(&ra), masks.get(&rb)) {
+                        masked_vals.insert(inst.dst, (tb, idx_v));
+                    } else if let (Some(&tb), Some(&idx_v)) = (loads.get(&rb), masks.get(&ra)) {
+                        masked_vals.insert(inst.dst, (tb, idx_v));
+                    }
+                }
+                Op::Or(a, b) | Op::Xor(a, b) if inst.dst == back_args[acc_slot]
+                    || resolve(back_args[acc_slot], &unwrap) == inst.dst =>
+                {
+                    let is_xor = matches!(inst.op, Op::Xor(..));
+                    let ra = resolve(a, &unwrap);
+                    let rb = resolve(b, &unwrap);
+                    if ra == acc_body
+                        && let Some(&(tb, idx_v)) = masked_vals.get(&rb)
+                    {
+                        acc_update = Some((is_xor, tb, idx_v));
+                    } else if rb == acc_body
+                        && let Some(&(tb, idx_v)) = masked_vals.get(&ra)
+                    {
+                        acc_update = Some((is_xor, tb, idx_v));
+                    }
+                }
+                Op::Add(a, b)
+                    if (inst.dst == back_args[i_slot]
+                        || resolve(back_args[i_slot], &unwrap) == inst.dst)
+                        && ((resolve(a, &unwrap) == i_body && consts[b.0 as usize] == Some(1))
+                            || (resolve(b, &unwrap) == i_body && consts[a.0 as usize] == Some(1))) =>
+                {
+                    i_next_ok = true;
+                }
+                _ => {}
+            }
+        }
+
+        let (Some((is_xor, table_base, idx_vreg)), true) = (acc_update, i_next_ok) else {
+            continue;
+        };
+
+        // Ensure table_base and idx_vreg are invariant (defined outside b_idx, or invariant h_params).
+        let is_param_inv = |v: VReg| -> bool {
+            if let Some(slot) = b_params.iter().position(|&(bp, _)| bp == v) {
+                slot != i_slot && slot != acc_slot
+            } else {
+                !func.blocks[b_idx].insts.iter().any(|i| i.dst == v)
+            }
+        };
+        if !is_param_inv(table_base) || !is_param_inv(idx_vreg) {
+            continue;
+        }
+
+        let map_b_to_h = |v: VReg| -> VReg {
+            if let Some(slot) = b_params.iter().position(|&(bp, _)| bp == v) {
+                h_params[slot].0
+            } else {
+                v
+            }
+        };
+        let table_base_h = map_b_to_h(table_base);
+        let idx_h = map_b_to_h(idx_vreg);
+        let table_init = if let Some(slot) = h_params.iter().position(|&(hp, _)| hp == table_base_h) {
+            pre_args[slot]
+        } else {
+            table_base_h
+        };
+        let idx_init = if let Some(slot) = h_params.iter().position(|&(hp, _)| hp == idx_h) {
+            pre_args[slot]
+        } else {
+            idx_h
+        };
+
+        let mut next_v = func.next_vreg;
+        let mut fresh = || {
+            let v = VReg(next_v);
+            next_v += 1;
+            v
+        };
+
+        let v_zero = fresh();
+        let v_idx_vec = fresh();
+        let v_i_init = fresh();
+        let v_step = fresh();
+        let v_lim = fresh();
+        let v_ptr_init = fresh();
+
+        {
+            let pre_insts = &mut func.blocks[pre_idx].insts;
+            pre_insts.push(Inst { dst: v_zero, dst2: None, kind: VEC128, op: Op::VConst([0, 0]) });
+            pre_insts.push(Inst { dst: v_idx_vec, dst2: None, kind: VEC128, op: Op::VBroadcast32(idx_init) });
+            pre_insts.push(Inst {
+                dst: v_i_init,
+                dst2: None,
+                kind: VEC128,
+                op: Op::VConst([0 | (1u64 << 32), 2 | (3u64 << 32)]),
+            });
+            pre_insts.push(Inst {
+                dst: v_step,
+                dst2: None,
+                kind: VEC128,
+                op: Op::VConst([4 | (4u64 << 32), 4 | (4u64 << 32)]),
+            });
+            pre_insts.push(Inst { dst: v_lim, dst2: None, kind: u64_k, op: Op::Const(n_const) });
+            pre_insts.push(Inst { dst: v_ptr_init, dst2: None, kind: u64_k, op: Op::Copy(table_init) });
+        }
+
+        let vec_header_id = BlockId(func.blocks.len() as u32);
+        let vec_body_id = BlockId(vec_header_id.0 + 1);
+        let vec_exit_id = BlockId(vec_header_id.0 + 2);
+
+        let vi = fresh();
+        let vp = fresh();
+        let vacc = fresh();
+        let vvi = fresh();
+        let v_cond = fresh();
+        let vec_header = BasicBlock {
+            params: vec![(vi, u64_k), (vp, u64_k), (vacc, VEC128), (vvi, VEC128)],
+            insts: vec![Inst {
+                dst: v_cond,
+                dst2: None,
+                kind: bool_k,
+                op: Op::Cmp { cond: CmpCond::Lt, signed: false, lhs: vi, rhs: v_lim },
+            }],
+            term: Terminator::Branch {
+                cond: v_cond,
+                then_bb: vec_body_id,
+                then_args: Vec::new(),
+                else_bb: vec_exit_id,
+                else_args: Vec::new(),
+            },
+        };
+
+        let v_load = fresh();
+        let v_eq = fresh();
+        let v_masked = fresh();
+        let vacc_next = fresh();
+        let vvi_next = fresh();
+        let c4 = fresh();
+        let vi_next = fresh();
+        let c16 = fresh();
+        let vp_next = fresh();
+        let vec_body = BasicBlock {
+            params: Vec::new(),
+            insts: vec![
+                Inst { dst: v_load, dst2: None, kind: VEC128, op: Op::VLoad { base: vp, offset: 0 } },
+                Inst { dst: v_eq, dst2: None, kind: VEC128, op: Op::VCmpEq32(vvi, v_idx_vec) },
+                Inst { dst: v_masked, dst2: None, kind: VEC128, op: Op::VAnd(v_load, v_eq) },
+                Inst {
+                    dst: vacc_next,
+                    dst2: None,
+                    kind: VEC128,
+                    op: if is_xor { Op::VXor(vacc, v_masked) } else { Op::VOr(vacc, v_masked) },
+                },
+                Inst { dst: vvi_next, dst2: None, kind: VEC128, op: Op::VAdd32(vvi, v_step) },
+                Inst { dst: c4, dst2: None, kind: u64_k, op: Op::Const(4) },
+                Inst { dst: vi_next, dst2: None, kind: u64_k, op: Op::Add(vi, c4) },
+                Inst { dst: c16, dst2: None, kind: u64_k, op: Op::Const(16) },
+                Inst { dst: vp_next, dst2: None, kind: u64_k, op: Op::Add(vp, c16) },
+            ],
+            term: Terminator::Goto {
+                target: vec_header_id,
+                args: vec![vi_next, vp_next, vacc_next, vvi_next],
+            },
+        };
+
+        let lo64 = fresh();
+        let hi64 = fresh();
+        let r64 = fresh();
+        let sh32 = fresh();
+        let s32 = fresh();
+        let r32 = fresh();
+        let acc_res = fresh();
+        let mut exit_args = pre_args.clone();
+        exit_args[i_slot] = vi;
+        exit_args[acc_slot] = acc_res;
+        let vec_exit = BasicBlock {
+            params: Vec::new(),
+            insts: vec![
+                Inst { dst: lo64, dst2: None, kind: u64_k, op: Op::VExtract64 { src: vacc, lane: 0 } },
+                Inst { dst: hi64, dst2: None, kind: u64_k, op: Op::VExtract64 { src: vacc, lane: 1 } },
+                Inst {
+                    dst: r64,
+                    dst2: None,
+                    kind: u64_k,
+                    op: if is_xor { Op::Xor(lo64, hi64) } else { Op::Or(lo64, hi64) },
+                },
+                Inst { dst: sh32, dst2: None, kind: u64_k, op: Op::Const(32) },
+                Inst { dst: s32, dst2: None, kind: u64_k, op: Op::Shr { lhs: r64, rhs: sh32, bits: 64, signed: false } },
+                Inst {
+                    dst: r32,
+                    dst2: None,
+                    kind: u32_k,
+                    op: if is_xor { Op::Xor(r64, s32) } else { Op::Or(r64, s32) },
+                },
+                Inst { dst: acc_res, dst2: None, kind: u32_k, op: Op::Norm { src: r32, kind: u32_k } },
+            ],
+            term: Terminator::Goto {
+                target: BlockId(exit_idx as u32),
+                args: exit_args,
+            },
+        };
+
+        // Rewire exit_idx params to match what h_idx's else_args passed.
+        let else_args = if let Terminator::Branch { ref else_args, .. } = func.blocks[h_idx].term {
+            else_args.clone()
+        } else {
+            unreachable!()
+        };
+        let mut final_exit_args = else_args;
+        for (k, arg) in final_exit_args.iter_mut().enumerate() {
+            if let Some(slot) = h_params.iter().position(|&(hp, _)| hp == *arg) {
+                if slot == i_slot {
+                    *arg = vi;
+                } else if slot == acc_slot {
+                    *arg = acc_res;
+                } else {
+                    *arg = pre_args[slot];
+                }
+            } else {
+                let _ = k;
+            }
+        }
+        let mut vec_exit = vec_exit;
+        vec_exit.term = Terminator::Goto {
+            target: BlockId(exit_idx as u32),
+            args: final_exit_args,
+        };
+
+        let c0_init = fresh();
+        func.blocks[pre_idx].insts.push(Inst { dst: c0_init, dst2: None, kind: u64_k, op: Op::Const(0) });
+        func.blocks[pre_idx].term = Terminator::Goto {
+            target: vec_header_id,
+            args: vec![c0_init, v_ptr_init, v_zero, v_i_init],
+        };
+
+        func.blocks.push(vec_header);
+        func.blocks.push(vec_body);
+        func.blocks.push(vec_exit);
+        func.next_vreg = next_v;
+
+        // Compact CFG in RPO (removing unreachable old h_idx and b_idx).
+        let total = func.blocks.len();
+        let mut visited = vec![false; total];
+        let mut post = Vec::new();
+        fn dfs_post(b: usize, blocks: &[BasicBlock], visited: &mut [bool], post: &mut Vec<usize>) {
+            if visited[b] {
+                return;
+            }
+            visited[b] = true;
+            match &blocks[b].term {
+                Terminator::Goto { target, .. } => dfs_post(target.0 as usize, blocks, visited, post),
+                Terminator::Branch { then_bb, else_bb, .. } => {
+                    dfs_post(then_bb.0 as usize, blocks, visited, post);
+                    dfs_post(else_bb.0 as usize, blocks, visited, post);
                 }
                 Terminator::Return { .. } => {}
             }

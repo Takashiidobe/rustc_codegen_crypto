@@ -30,18 +30,32 @@ pub fn is_mod3_one(x: u64) -> bool {
     (x % 3) == 1
 }
 
+pub fn is_div_by_3(x: u64) -> bool {
+    (x % 3) == 0
+}
+
+pub fn is_not_div_by_6(x: u64) -> bool {
+    (x % 6) != 0
+}
+
+pub fn is_div_by_7_u32(x: u32) -> bool {
+    (x % 7) == 0
+}
+
 #[cfg(ct_driver)]
 fn main() {
-    for x in [0u64, 1, 2, 3, 250, 251, 252, 1000, u64::MAX / 2, u64::MAX - 1, u64::MAX] {
+    for x in [0u64, 1, 2, 3, 6, 9, 12, 250, 251, 252, 1000, u64::MAX / 2, u64::MAX - 1, u64::MAX] {
         println!(
-            "u64 {x}: div3={} rem251={} mod3_one={}",
+            "u64 {x}: div3={} rem251={} mod3_one={} div_by_3={} not_div_by_6={}",
             fixture::udiv64_3(x),
             fixture::urem64_251(x),
             fixture::is_mod3_one(x),
+            fixture::is_div_by_3(x),
+            fixture::is_not_div_by_6(x),
         );
     }
-    for x in [0u32, 9, 10, 11, 12345, u32::MAX] {
-        println!("u32 {x}: div10={}", fixture::udiv32_10(x));
+    for x in [0u32, 6, 7, 9, 10, 11, 14, 12345, u32::MAX] {
+        println!("u32 {x}: div10={} div_by_7={}", fixture::udiv32_10(x), fixture::is_div_by_7_u32(x));
     }
     for x in [0u8, 6, 7, 8, 255] {
         println!("u8 {x}: rem7={}", fixture::urem8_7(x));
@@ -58,6 +72,13 @@ fn main() {
     }
 }
 
+// CT-LABEL: {{.*}}is_div_by_3:
+// CT-NOT: {{^[[:space:]]+(div|idiv|mulx|j[a-z]+)[[:space:]]}}
+// CT: imul
+// CT: cmp
+// CT: setbe
+// CT: ret
+
 // CT-LABEL: {{.*}}udiv64_3:
 // CT-NOT: {{^[[:space:]]+(div|idiv|j[a-z]+)[[:space:]]}}
 // CT: mul
@@ -70,6 +91,19 @@ fn main() {
 // MIR-EMPTY:
 // MIR-NEXT:      bb0: {
 // MIR-NEXT:          _0 = Rem(copy _1, const 251_u64);
+// MIR-NEXT:          return;
+// MIR-NEXT:      }
+// MIR-NEXT:  }
+// MIR-LABEL: fn is_div_by_3(_1: u64) -> bool {
+// MIR-NEXT:      debug x => _1;
+// MIR-NEXT:      let mut _0: bool;
+// MIR-NEXT:      let mut _2: u64;
+// MIR-EMPTY:
+// MIR-NEXT:      bb0: {
+// MIR-NEXT:          StorageLive(_2);
+// MIR-NEXT:          _2 = Rem(copy _1, const 3_u64);
+// MIR-NEXT:          _0 = Eq(move _2, const 0_u64);
+// MIR-NEXT:          StorageDead(_2);
 // MIR-NEXT:          return;
 // MIR-NEXT:      }
 // MIR-NEXT:  }
@@ -92,6 +126,32 @@ fn main() {
 // MIR-EMPTY:
 // MIR-NEXT:      bb0: {
 // MIR-NEXT:          _0 = Div(copy _1, const -5_i64);
+// MIR-NEXT:          return;
+// MIR-NEXT:      }
+// MIR-NEXT:  }
+// MIR-LABEL: fn is_div_by_7_u32(_1: u32) -> bool {
+// MIR-NEXT:      debug x => _1;
+// MIR-NEXT:      let mut _0: bool;
+// MIR-NEXT:      let mut _2: u32;
+// MIR-EMPTY:
+// MIR-NEXT:      bb0: {
+// MIR-NEXT:          StorageLive(_2);
+// MIR-NEXT:          _2 = Rem(copy _1, const 7_u32);
+// MIR-NEXT:          _0 = Eq(move _2, const 0_u32);
+// MIR-NEXT:          StorageDead(_2);
+// MIR-NEXT:          return;
+// MIR-NEXT:      }
+// MIR-NEXT:  }
+// MIR-LABEL: fn is_not_div_by_6(_1: u64) -> bool {
+// MIR-NEXT:      debug x => _1;
+// MIR-NEXT:      let mut _0: bool;
+// MIR-NEXT:      let mut _2: u64;
+// MIR-EMPTY:
+// MIR-NEXT:      bb0: {
+// MIR-NEXT:          StorageLive(_2);
+// MIR-NEXT:          _2 = Rem(copy _1, const 6_u64);
+// MIR-NEXT:          _0 = Ne(move _2, const 0_u64);
+// MIR-NEXT:          StorageDead(_2);
 // MIR-NEXT:          return;
 // MIR-NEXT:      }
 // MIR-NEXT:  }
@@ -161,6 +221,17 @@ fn main() {
 // ASM-NEXT:      xor esi, esi
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
+// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_div_by_3:
+// ASM-NEXT:      mov rdx, 0xaaaaaaaaaaaaaaab
+// ASM-NEXT:      imul rdi, rdx
+// ASM-NEXT:      mov r9, 0x5555555555555555
+// ASM-NEXT:      cmp rdi, r9
+// ASM-NEXT:      setbe al
+// ASM-NEXT:      movzx rax, al
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r9d, r9d
+// ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_mod3_one:
 // ASM-NEXT:      mov rdx, 0x5555555555555556
 // ASM-NEXT:      mov rax, rdi
@@ -200,6 +271,27 @@ fn main() {
 // ASM-NEXT:      xor edx, edx
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      xor r9d, r9d
+// ASM-NEXT:      ret
+// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_div_by_7_u32:
+// ASM-NEXT:      mov edi, edi
+// ASM-NEXT:      mov r8, 0xb6db6db7
+// ASM-NEXT:      imul rdi, r8
+// ASM-NEXT:      cmp edi, 0x24924924
+// ASM-NEXT:      setbe al
+// ASM-NEXT:      movzx rax, al
+// ASM-NEXT:      xor edi, edi
+// ASM-NEXT:      xor r8d, r8d
+// ASM-NEXT:      ret
+// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_not_div_by_6:
+// ASM-NEXT:      mov rdx, 0xaaaaaaaaaaaaaaab
+// ASM-NEXT:      imul rdi, rdx
+// ASM-NEXT:      ror rdi, 1
+// ASM-NEXT:      mov rax, 0x2aaaaaaaaaaaaaaa
+// ASM-NEXT:      cmp rdi, rax
+// ASM-NEXT:      seta al
+// ASM-NEXT:      movzx rax, al
+// ASM-NEXT:      xor edx, edx
+// ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret
 // ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7urem8_7:
 // ASM-NEXT:      movzx rax, dil
@@ -304,6 +396,13 @@ fn main() {
 // RUSTC-ASM-NEXT:      sub rdi, rax
 // RUSTC-ASM-NEXT:      mov rax, rdi
 // RUSTC-ASM-NEXT:      ret
+// RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_div_by_3:
+// RUSTC-ASM-NEXT:      movabs rax, -6148914691236517205
+// RUSTC-ASM-NEXT:      imul rax, rdi
+// RUSTC-ASM-NEXT:      movabs rcx, 6148914691236517206
+// RUSTC-ASM-NEXT:      cmp rax, rcx
+// RUSTC-ASM-NEXT:      setb al
+// RUSTC-ASM-NEXT:      ret
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_mod3_one:
 // RUSTC-ASM-NEXT:      movabs rax, -6148914691236517205
 // RUSTC-ASM-NEXT:      imul rax, rdi
@@ -320,6 +419,19 @@ fn main() {
 // RUSTC-ASM-NEXT:      shr rax, 63
 // RUSTC-ASM-NEXT:      sar rdx
 // RUSTC-ASM-NEXT:      add rax, rdx
+// RUSTC-ASM-NEXT:      ret
+// RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_div_by_7_u32:
+// RUSTC-ASM-NEXT:      imul eax, edi, -1227133513
+// RUSTC-ASM-NEXT:      cmp eax, 613566757
+// RUSTC-ASM-NEXT:      setb al
+// RUSTC-ASM-NEXT:      ret
+// RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_not_div_by_6:
+// RUSTC-ASM-NEXT:      movabs rax, -6148914691236517205
+// RUSTC-ASM-NEXT:      imul rax, rdi
+// RUSTC-ASM-NEXT:      ror rax
+// RUSTC-ASM-NEXT:      movabs rcx, 3074457345618258602
+// RUSTC-ASM-NEXT:      cmp rax, rcx
+// RUSTC-ASM-NEXT:      seta al
 // RUSTC-ASM-NEXT:      ret
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7urem8_7:
 // RUSTC-ASM-NEXT:      movzx eax, dil
@@ -377,6 +489,15 @@ fn main() {
 // MCA-NEXT:      uOps Per Cycle: 3.87
 // MCA-NEXT:      IPC: 3.57
 // MCA-NEXT:      Block RThroughput: 2.2
+// MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_div_by_3:
+// MCA-NEXT:      Iterations: 100
+// MCA-NEXT:      Instructions: 600
+// MCA-NEXT:      Total Cycles: 351
+// MCA-NEXT:      Total uOps: 700
+// MCA-NEXT:      Dispatch Width: 6
+// MCA-NEXT:      uOps Per Cycle: 1.99
+// MCA-NEXT:      IPC: 1.71
+// MCA-NEXT:      Block RThroughput: 1.2
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_mod3_one:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 1300
@@ -395,6 +516,24 @@ fn main() {
 // MCA-NEXT:      uOps Per Cycle: 3.91
 // MCA-NEXT:      IPC: 3.70
 // MCA-NEXT:      Block RThroughput: 3.0
+// MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_div_by_7_u32:
+// MCA-NEXT:      Iterations: 100
+// MCA-NEXT:      Instructions: 600
+// MCA-NEXT:      Total Cycles: 407
+// MCA-NEXT:      Total uOps: 700
+// MCA-NEXT:      Dispatch Width: 6
+// MCA-NEXT:      uOps Per Cycle: 1.72
+// MCA-NEXT:      IPC: 1.47
+// MCA-NEXT:      Block RThroughput: 1.2
+// MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_not_div_by_6:
+// MCA-NEXT:      Iterations: 100
+// MCA-NEXT:      Instructions: 700
+// MCA-NEXT:      Total Cycles: 554
+// MCA-NEXT:      Total uOps: 900
+// MCA-NEXT:      Dispatch Width: 6
+// MCA-NEXT:      uOps Per Cycle: 1.62
+// MCA-NEXT:      IPC: 1.26
+// MCA-NEXT:      Block RThroughput: 2.0
 // MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7urem8_7:
 // MCA-NEXT:      Iterations: 100
 // MCA-NEXT:      Instructions: 1400
@@ -452,6 +591,15 @@ fn main() {
 // RUSTC-MCA-NEXT:      uOps Per Cycle: 0.92
 // RUSTC-MCA-NEXT:      IPC: 0.84
 // RUSTC-MCA-NEXT:      Block RThroughput: 2.0
+// RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_div_by_3:
+// RUSTC-MCA-NEXT:      Iterations: 100
+// RUSTC-MCA-NEXT:      Instructions: 500
+// RUSTC-MCA-NEXT:      Total Cycles: 132
+// RUSTC-MCA-NEXT:      Total uOps: 500
+// RUSTC-MCA-NEXT:      Dispatch Width: 6
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 3.79
+// RUSTC-MCA-NEXT:      IPC: 3.79
+// RUSTC-MCA-NEXT:      Block RThroughput: 1.0
 // RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11is_mod3_one:
 // RUSTC-MCA-NEXT:      Iterations: 100
 // RUSTC-MCA-NEXT:      Instructions: 600
@@ -470,6 +618,24 @@ fn main() {
 // RUSTC-MCA-NEXT:      uOps Per Cycle: 3.79
 // RUSTC-MCA-NEXT:      IPC: 3.32
 // RUSTC-MCA-NEXT:      Block RThroughput: 1.3
+// RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_div_by_7_u32:
+// RUSTC-MCA-NEXT:      Iterations: 100
+// RUSTC-MCA-NEXT:      Instructions: 300
+// RUSTC-MCA-NEXT:      Total Cycles: 107
+// RUSTC-MCA-NEXT:      Total uOps: 300
+// RUSTC-MCA-NEXT:      Dispatch Width: 6
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 2.80
+// RUSTC-MCA-NEXT:      IPC: 2.80
+// RUSTC-MCA-NEXT:      Block RThroughput: 1.0
+// RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15is_not_div_by_6:
+// RUSTC-MCA-NEXT:      Iterations: 100
+// RUSTC-MCA-NEXT:      Instructions: 600
+// RUSTC-MCA-NEXT:      Total Cycles: 222
+// RUSTC-MCA-NEXT:      Total uOps: 800
+// RUSTC-MCA-NEXT:      Dispatch Width: 6
+// RUSTC-MCA-NEXT:      uOps Per Cycle: 3.60
+// RUSTC-MCA-NEXT:      IPC: 2.70
+// RUSTC-MCA-NEXT:      Block RThroughput: 2.0
 // RUSTC-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7urem8_7:
 // RUSTC-MCA-NEXT:      Iterations: 100
 // RUSTC-MCA-NEXT:      Instructions: 1300

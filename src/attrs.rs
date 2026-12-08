@@ -10,6 +10,7 @@ pub struct FnCryptoAttrs {
     pub constant_time: Option<Span>,
     pub public: Option<Span>,
     pub no_branches: bool,
+    pub unroll: bool,
     pub public_params: Vec<bool>,
 }
 
@@ -39,23 +40,46 @@ pub fn parse_fn_attrs(tcx: TyCtxt<'_>, def_id: DefId) -> Result<FnCryptoAttrs> {
             AttrArgs::Delimited(delim) => {
                 let mut found_any = false;
                 for tree in delim.tokens.iter() {
-                    if let rustc_ast::tokenstream::TokenTree::Token(tok, _) = tree
-                        && let Some((sym, _)) = tok.ident()
-                        && sym.as_str() == "no_branches"
-                    {
-                        out.no_branches = true;
-                        found_any = true;
-                    } else {
-                        return Err(CodegenError::InvalidCryptoAttr {
-                            span: item.span,
-                            detail: "expected `#[crypto::constant_time]` or `#[crypto::constant_time(no_branches)]`".to_string(),
-                        });
+                    match tree {
+                        rustc_ast::tokenstream::TokenTree::Token(tok, _) => {
+                            if let Some((sym, _)) = tok.ident() {
+                                match sym.as_str() {
+                                    "no_branches" => {
+                                        out.no_branches = true;
+                                        found_any = true;
+                                    }
+                                    "unroll" => {
+                                        out.unroll = true;
+                                        found_any = true;
+                                    }
+                                    _ => {
+                                        return Err(CodegenError::InvalidCryptoAttr {
+                                            span: item.span,
+                                            detail: "expected `no_branches` or `unroll` inside `#[crypto::constant_time(...)]`".to_string(),
+                                        });
+                                    }
+                                }
+                            } else if matches!(tok.kind, rustc_ast::token::TokenKind::Comma) {
+                                continue;
+                            } else {
+                                return Err(CodegenError::InvalidCryptoAttr {
+                                    span: item.span,
+                                    detail: "expected `no_branches` or `unroll` inside `#[crypto::constant_time(...)]`".to_string(),
+                                });
+                            }
+                        }
+                        _ => {
+                            return Err(CodegenError::InvalidCryptoAttr {
+                                span: item.span,
+                                detail: "expected `no_branches` or `unroll` inside `#[crypto::constant_time(...)]`".to_string(),
+                            });
+                        }
                     }
                 }
                 if !found_any {
                     return Err(CodegenError::InvalidCryptoAttr {
                         span: item.span,
-                        detail: "expected `no_branches` inside `#[crypto::constant_time(...)]`".to_string(),
+                        detail: "expected `no_branches` or `unroll` inside `#[crypto::constant_time(...)]`".to_string(),
                     });
                 }
             }

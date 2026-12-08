@@ -38,8 +38,11 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Lea
             | Mnemonic::Add
             | Mnemonic::Adc
+            | Mnemonic::Adcx
+            | Mnemonic::Adox
             | Mnemonic::Sub
             | Mnemonic::Sbb
+            | Mnemonic::Bt
             | Mnemonic::Imul
             | Mnemonic::Mul
             | Mnemonic::Mulx
@@ -55,6 +58,7 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Rol
             | Mnemonic::Ror
             | Mnemonic::Rorx
+            | Mnemonic::Bswap
             | Mnemonic::Cmp
             | Mnemonic::Test
             | Mnemonic::Sete
@@ -100,6 +104,8 @@ fn is_ct_mnemonic(m: Mnemonic) -> bool {
             | Mnemonic::Sha256msg1
             | Mnemonic::Sha256msg2
             | Mnemonic::Vmovq
+            | Mnemonic::Vmovd
+            | Mnemonic::Vpcmpeqd
             | Mnemonic::Vpextrq
     )
 }

@@ -39,7 +39,7 @@ fn rol_mask_128(k: u8) -> [u64; 2] {
 
 fn kind_of_head(head: &str) -> IntKind {
     match head {
-        "VArg" | "VConst" | "VAdd32" | "VSub32" | "VXor" | "VAnd" | "VAndNot" | "VOr"
+        "VArg" | "VConst" | "VAdd32" | "VSub32" | "VCmpEq32" | "VBroadcast32" | "VXor" | "VAnd" | "VAndNot" | "VOr"
         | "VShl32" | "VShr32" | "VRol32" | "VPshufb" | "VRolMask128" | "VLoad" | "VStore"
         | "VAesEnc" | "VAesEncLast" | "VAesDec" | "VAesDecLast" | "VAesImc"
         | "VAesKeygenAssist" | "VPclmulqdq" | "VSha256Rnds2" | "VSha256Msg1"
@@ -83,7 +83,7 @@ impl CostModel<usize> for CryptoCostModel {
 
     fn enode_cost(&self, _egraph: &EGraph, func: &Function, _enode: &Enode<'_>) -> usize {
         match func.name() {
-            "Mul" | "Mul32" | "VRol32" | "V256Rol32" | "MulWide64" => 4,
+            "Mul" | "Mul32" | "VRol32" | "V256Rol32" | "MulWide64" | "CarryingMul64" => 4,
             "Ext" | "Seq" | "Mem0" | "PairLo" | "PairHi" => 0,
             "LeaScale32_3" | "LeaScale32_5" | "LeaScale32_9" | "LeaScale64_3"
             | "LeaScale64_5" | "LeaScale64_9" => 2,
@@ -113,12 +113,18 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
   (VRolMask128 i64)
   (VRolMask256 i64)
   (Mem0)
+  (Bswap16 CryptoExpr)
+  (Bswap32 CryptoExpr)
+  (Bswap64 CryptoExpr)
   (Seq CryptoExpr CryptoExpr)
   (PairLo CryptoExpr)
   (PairHi CryptoExpr)
   (Add128 CryptoExpr CryptoExpr CryptoExpr CryptoExpr)
   (Sub128 CryptoExpr CryptoExpr CryptoExpr CryptoExpr)
   (MulWide64 CryptoExpr CryptoExpr)
+  (Adc64 CryptoExpr CryptoExpr CryptoExpr)
+  (Sbb64 CryptoExpr CryptoExpr CryptoExpr)
+  (CarryingMul64 CryptoExpr CryptoExpr CryptoExpr CryptoExpr)
   (Neg CryptoExpr)
   (Neg32 CryptoExpr)
   (Not CryptoExpr)
@@ -183,6 +189,8 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
   (VArg i64)
   (VAdd32 CryptoExpr CryptoExpr)
   (VSub32 CryptoExpr CryptoExpr)
+  (VCmpEq32 CryptoExpr CryptoExpr)
+  (VBroadcast32 CryptoExpr)
   (VXor CryptoExpr CryptoExpr)
   (VAnd CryptoExpr CryptoExpr)
   (VAndNot CryptoExpr CryptoExpr)
@@ -314,6 +322,9 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
 
 ; Boolean / bitwise simplifications
 (rewrite (Xor (Xor a b) b) a)
+(rewrite (Bswap16 (Bswap16 x)) x)
+(rewrite (Bswap32 (Bswap32 x)) x)
+(rewrite (Bswap64 (Bswap64 x)) x)
 (rewrite (Xor x (And (Not x) y)) (Or x y))
 (rewrite (Xor x (And x y)) (And x (Not y)))
 (rewrite (Xor x (Not x)) (Num -1))
@@ -707,8 +718,9 @@ pub fn public_values_with_egglog(ir: &FuncIr, public_args: &[VReg]) -> Result<Ve
     Ok(public)
 }
 
-pub fn optimize_with_egg(func: &mut FuncIr) -> Result<()> {
+pub fn optimize_with_egg(func: &mut FuncIr, max_unroll_trips: usize) -> Result<()> {
     let mut rvsdg = rvsdg::func_ir_to_rvsdg(func);
+    rvsdg::unroll_constant_loops(&mut rvsdg, max_unroll_trips);
     optimize_rvsdg(&mut rvsdg)?;
     licm_rvsdg_with_egglog(&mut rvsdg)?;
     *func = rvsdg::rvsdg_to_func_ir(&rvsdg);
@@ -1452,6 +1464,15 @@ fn emit_insts_to_egglog(
                 };
                 bind(prog, format!("({op} {s})"))
             }
+            Op::Bswap { src, bits } => {
+                let s = g(src);
+                let op = match bits {
+                    16 => "Bswap16",
+                    32 => "Bswap32",
+                    _ => "Bswap64",
+                };
+                bind(prog, format!("({op} {s})"))
+            }
             Op::LeaScale { base, scale } => {
                 let b = g(base);
                 let op = match (inst.kind.bits == 32, scale) {
@@ -1512,6 +1533,30 @@ fn emit_insts_to_egglog(
                 }
                 format!("(PairLo {p})")
             }
+            Op::Adc64 { lhs, rhs, carry } => {
+                let p = bind(prog, format!("(Adc64 {} {} {})", g(lhs), g(rhs), g(carry)));
+                if let Some(d2) = inst.dst2 {
+                    vreg_to_sym[d2.0 as usize] = format!("(PairHi {p})");
+                }
+                format!("(PairLo {p})")
+            }
+            Op::Sbb64 { lhs, rhs, borrow } => {
+                let p = bind(prog, format!("(Sbb64 {} {} {})", g(lhs), g(rhs), g(borrow)));
+                if let Some(d2) = inst.dst2 {
+                    vreg_to_sym[d2.0 as usize] = format!("(PairHi {p})");
+                }
+                format!("(PairLo {p})")
+            }
+            Op::CarryingMul64 { a, b, carry, add } => {
+                let p = bind(
+                    prog,
+                    format!("(CarryingMul64 {} {} {} {})", g(a), g(b), g(carry), g(add)),
+                );
+                if let Some(d2) = inst.dst2 {
+                    vreg_to_sym[d2.0 as usize] = format!("(PairHi {p})");
+                }
+                format!("(PairLo {p})")
+            }
             Op::VArg { reg_idx } => {
                 let op = match inst.kind.bits {
                     512 => "V512Arg",
@@ -1533,6 +1578,8 @@ fn emit_insts_to_egglog(
                 };
                 bind(prog, format!("({op} {} {})", g(a), g(b)))
             }
+            Op::VCmpEq32(a, b) => bind(prog, format!("(VCmpEq32 {} {})", g(a), g(b))),
+            Op::VBroadcast32(a) => bind(prog, format!("(VBroadcast32 {})", g(a))),
             Op::VSub32(a, b) => {
                 let op = match inst.kind.bits {
                     512 => "V512Sub32",
@@ -1875,6 +1922,14 @@ fn rebuild_from_termdag(
                                 hi2: g(3),
                             },
                             "MulWide64" => Op::MulWide64(g(0), g(1)),
+                            "Adc64" => Op::Adc64 { lhs: g(0), rhs: g(1), carry: g(2) },
+                            "Sbb64" => Op::Sbb64 { lhs: g(0), rhs: g(1), borrow: g(2) },
+                            "CarryingMul64" => Op::CarryingMul64 {
+                                a: g(0),
+                                b: g(1),
+                                carry: g(2),
+                                add: g(3),
+                            },
                             other => panic!("unexpected pair op: {other}"),
                         };
                         let dst = VReg(*next_vreg);
@@ -1945,6 +2000,8 @@ fn rebuild_from_termdag(
                             Op::VConst(rol_mask_128(term_i64(termdag, children[0]) as u8))
                         }
                         "VAdd32" | "V256Add32" | "V512Add32" => Op::VAdd32(g(0), g(1)),
+                        "VCmpEq32" => Op::VCmpEq32(g(0), g(1)),
+                        "VBroadcast32" => Op::VBroadcast32(g(0)),
                         "VSub32" | "V256Sub32" | "V512Sub32" => Op::VSub32(g(0), g(1)),
                         "VXor" | "V256Xor" | "V512Xor" => Op::VXor(g(0), g(1)),
                         "VAnd" | "V256And" | "V512And" => Op::VAnd(g(0), g(1)),
@@ -2021,6 +2078,9 @@ fn rebuild_from_termdag(
                         "Neg" | "Neg32" => Op::Neg(g(0)),
                         "Not" | "Not32" => Op::Not { src: g(0), is_bool: false },
                         "BoolNot" => Op::Not { src: g(0), is_bool: true },
+                        "Bswap16" => Op::Bswap { src: g(0), bits: 16 },
+                        "Bswap32" => Op::Bswap { src: g(0), bits: 32 },
+                        "Bswap64" => Op::Bswap { src: g(0), bits: 64 },
                         "LeaScale32_3" | "LeaScale64_3" => Op::LeaScale { base: g(0), scale: 2 },
                         "LeaScale32_5" | "LeaScale64_5" => Op::LeaScale { base: g(0), scale: 4 },
                         "LeaScale32_9" | "LeaScale64_9" => Op::LeaScale { base: g(0), scale: 8 },

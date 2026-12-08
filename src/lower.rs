@@ -51,6 +51,7 @@ struct Lowerer<'a, 'tcx> {
     sret_ptr: Option<VReg>,
     locals: Vec<Option<LocalVal>>,
     splats: std::collections::HashMap<VReg, u64>,
+    rem_by_const: std::collections::HashMap<VReg, (VReg, u64, u32)>,
     pointer_args: Vec<VReg>,
     public_args: Vec<VReg>,
     attrs: FnCryptoAttrs,
@@ -76,6 +77,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         sret_ptr: None,
         locals: vec![None; body.local_decls.len()],
         splats: std::collections::HashMap::new(),
+        rem_by_const: std::collections::HashMap::new(),
         pointer_args: Vec::new(),
         public_args: Vec::new(),
         attrs,
@@ -107,7 +109,11 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     }
     ir::optimize(&mut l.ir)?;
     ir::vectorize_byte_xor_or_loops(&mut l.ir);
-    egraph::optimize_with_egg(&mut l.ir)?;
+    ir::vectorize_ct_lookup_loops(&mut l.ir);
+    egraph::optimize_with_egg(&mut l.ir, if l.attrs.unroll { 32 } else { 8 })?;
+    if l.attrs.no_branches && !l.ir.is_single_block() {
+        return Err(CodegenError::BranchesForbidden { span: body.span });
+    }
     let features = &tcx.codegen_fn_attrs(instance.def_id()).target_features;
     let enabled = |feature| {
         let name = Symbol::intern(feature);
@@ -115,7 +121,11 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     };
     let emitted = regalloc::allocate_and_emit(
         &l.ir,
-        regalloc::BmiFeatures { bmi1: enabled("bmi1"), bmi2: enabled("bmi2") },
+        regalloc::BmiFeatures {
+            bmi1: enabled("bmi1"),
+            bmi2: enabled("bmi2"),
+            adx: enabled("adx"),
+        },
     )?;
     let symbol = tcx.symbol_name(instance).name.to_string();
     let allowed_call_indices: Vec<usize> = emitted.relocs.iter().map(|r| r.insn_idx).collect();
@@ -174,6 +184,13 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 if inner.is_sized(self.tcx, TypingEnv::fully_monomorphized()) =>
             {
                 (64, false, false)
+            }
+            ty::Array(elem_ty, len)
+                if matches!(elem_ty.kind(), ty::Uint(ty::UintTy::U8))
+                    && matches!(len.try_to_target_usize(self.tcx), Some(4 | 8)) =>
+            {
+                let n = len.try_to_target_usize(self.tcx).unwrap() as u32;
+                (n * 8, false, false)
             }
             ty::Tuple(elems) if elems.len() == 2 => {
                 let k0 = self.int_kind(elems[0], span)?;
@@ -816,9 +833,6 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             }
         }
 
-        if self.attrs.no_branches && !branch_spans.is_empty() {
-            return Err(CodegenError::BranchesForbidden { span: branch_spans[0].1 });
-        }
         verify_public_branches(&self.ir, &branch_spans, &self.public_args)?;
         Ok(())
     }
@@ -860,6 +874,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             let addr = self.pointer_offset(&base.node, &index.node, span)?;
             self.locals[dest.as_usize()] = Some(LocalVal::Scalar(addr));
             return Ok(true);
+        }
+        if let Some(res) = self.try_lower_crypto_scalar_intrinsic(func, args, destination, span)? {
+            return Ok(res);
         }
         if self.try_lower_simd_call(func, args, destination, span)? {
             return Ok(true);
@@ -1158,6 +1175,69 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 None => Ok((None, None)),
             },
             _ => Err(CodegenError::NonScalarReturn { span: fn_span }),
+        }
+    }
+
+    fn try_lower_crypto_scalar_intrinsic(
+        &mut self,
+        func: &Operand<'tcx>,
+        args: &[rustc_span::Spanned<Operand<'tcx>>],
+        destination: &Place<'tcx>,
+        span: Span,
+    ) -> Result<Option<bool>> {
+        let Operand::Constant(c) = func else {
+            return Ok(None);
+        };
+        let ty::FnDef(def_id, _) = *c.ty().kind() else {
+            return Ok(None);
+        };
+        if self.tcx.intrinsic(def_id).is_none() {
+            return Ok(None);
+        }
+        match self.tcx.item_name(def_id).as_str() {
+            "bswap" if args.len() == 1 => {
+                let dest = self.place_local(destination, span)?;
+                let kind = self.local_kind(dest, span)?;
+                if !matches!(kind.bits, 16 | 32 | 64) || kind.is_vec {
+                    return Ok(None);
+                }
+                let src = self.load_scalar(&args[0].node, span)?;
+                let val = self.push(kind, Op::Bswap { src, bits: kind.bits });
+                let norm = self.push(kind, Op::Norm { src: val, kind });
+                self.locals[dest.as_usize()] = Some(LocalVal::Scalar(norm));
+                Ok(Some(true))
+            }
+            "disjoint_bitor" if args.len() == 2 => {
+                let dest = self.place_local(destination, span)?;
+                let kind = self.local_kind(dest, span)?;
+                let lhs = self.load_scalar(&args[0].node, span)?;
+                let rhs = self.load_scalar(&args[1].node, span)?;
+                let val = self.push(kind, Op::Or(lhs, rhs));
+                let norm = self.push(kind, Op::Norm { src: val, kind });
+                self.locals[dest.as_usize()] = Some(LocalVal::Scalar(norm));
+                Ok(Some(true))
+            }
+            "carrying_mul_add" if args.len() == 4 => {
+                let dest = self.place_local(destination, span)?;
+                let dest_ty = self.body.local_decls[dest].ty;
+                let ty::Tuple(elems) = dest_ty.kind() else {
+                    return Ok(None);
+                };
+                if elems.len() != 2
+                    || self.int_kind(elems[0], span)?.bits != 64
+                    || self.int_kind(elems[1], span)?.bits != 64
+                {
+                    return Ok(None);
+                }
+                let a = self.load_scalar(&args[0].node, span)?;
+                let b = self.load_scalar(&args[1].node, span)?;
+                let carry = self.load_scalar(&args[2].node, span)?;
+                let add = self.load_scalar(&args[3].node, span)?;
+                let (lo, hi) = self.push2(RAW_U64, Op::CarryingMul64 { a, b, carry, add });
+                self.locals[dest.as_usize()] = Some(LocalVal::Pair(lo, hi));
+                Ok(Some(true))
+            }
+            _ => Ok(None),
         }
     }
 
@@ -1478,7 +1558,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             }
             Rvalue::Cast(CastKind::Transmute, op, _) => {
                 let src_kind = self.operand_kind(op, span)?;
-                if src_kind.is_vec && dst_kind.is_vec && src_kind.bits == dst_kind.bits {
+                if src_kind.is_vec == dst_kind.is_vec && src_kind.bits == dst_kind.bits {
                     self.load_val(op, span)
                 } else {
                     Err(CodegenError::UnsupportedRvalue { span })
@@ -1526,6 +1606,23 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 let (base, index) = &**operands;
                 Ok(LocalVal::Scalar(self.pointer_offset(base, index, span)?))
             }
+            Rvalue::BinaryOp(op @ (BinOp::AddWithOverflow | BinOp::SubWithOverflow), operands) => {
+                let (lhs, rhs) = &**operands;
+                let kind = self.operand_kind(lhs, span)?;
+                if kind.bits != 64 || kind.signed {
+                    return Err(CodegenError::UnsupportedBinOp { span, op: format!("{op:?}") });
+                }
+                let l = self.load_scalar(lhs, span)?;
+                let r = self.load_scalar(rhs, span)?;
+                let zero = self.push(RAW_U64, Op::Const(0));
+                let ir_op = if matches!(op, BinOp::AddWithOverflow) {
+                    Op::Adc64 { lhs: l, rhs: r, carry: zero }
+                } else {
+                    Op::Sbb64 { lhs: l, rhs: r, borrow: zero }
+                };
+                let (val, flag) = self.push2(RAW_U64, ir_op);
+                Ok(LocalVal::Pair(val, flag))
+            }
             Rvalue::BinaryOp(op, operands) => {
                 let (lhs, rhs) = &**operands;
                 let kind = self.operand_kind(lhs, span)?;
@@ -1538,6 +1635,20 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     let r = self.load_scalar(rhs, span)?;
                     Ok(LocalVal::Scalar(self.binop(*op, kind, dst_kind, l, r, span)?))
                 }
+            }
+            Rvalue::Aggregate(kind, operands)
+                if matches!(&**kind, AggregateKind::Array(_))
+                    && matches!(operands.len(), 4 | 8)
+                    && dst_kind.bits == (operands.len() as u32) * 8 =>
+            {
+                let mut acc = self.load_scalar(&operands.raw[0], span)?;
+                for (i, op) in operands.raw.iter().enumerate().skip(1) {
+                    let byte = self.load_scalar(op, span)?;
+                    let sh = self.push(RAW_U64, Op::Const((i * 8) as u64));
+                    let shifted = self.push(dst_kind, Op::Shl { lhs: byte, rhs: sh, bits: dst_kind.bits });
+                    acc = self.push(dst_kind, Op::Or(acc, shifted));
+                }
+                Ok(LocalVal::Scalar(acc))
             }
             Rvalue::Aggregate(kind, operands)
                 if matches!(&**kind, AggregateKind::Adt(..)) && operands.len() == 1 =>
@@ -1763,11 +1874,79 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             q
         };
 
-        if dst_kind.bits < 64 {
-            Ok(self.push(dst_kind, Op::Norm { src: raw, kind: dst_kind }))
+        let res = if dst_kind.bits < 64 {
+            self.push(dst_kind, Op::Norm { src: raw, kind: dst_kind })
         } else {
-            Ok(raw)
+            raw
+        };
+        if is_rem && !op_kind.signed && !c.is_power_of_two() {
+            self.rem_by_const.insert(res, (lhs, c, op_kind.bits));
         }
+        Ok(res)
+    }
+
+    fn unwrap_rem_by_const(&self, mut v: VReg) -> Option<(VReg, u64, u32)> {
+        for _ in 0..8 {
+            if let Some(&entry) = self.rem_by_const.get(&v) {
+                return Some(entry);
+            }
+            let inst = self
+                .ir
+                .blocks
+                .iter()
+                .flat_map(|b| b.insts.iter())
+                .find(|i| i.dst == v)?;
+            match inst.op {
+                Op::Copy(s) | Op::Norm { src: s, .. } => v = s,
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    fn try_divisibility_cmp(
+        &mut self,
+        cond: CmpCond,
+        dst_kind: IntKind,
+        lhs: VReg,
+        rhs: VReg,
+    ) -> Option<VReg> {
+        let cmp_cond = match cond {
+            CmpCond::Eq => CmpCond::Le,
+            CmpCond::Ne => CmpCond::Gt,
+            _ => return None,
+        };
+        let (x, c, bits) = if self.const_u64_of_vreg(rhs) == Some(0) {
+            self.unwrap_rem_by_const(lhs)?
+        } else if self.const_u64_of_vreg(lhs) == Some(0) {
+            self.unwrap_rem_by_const(rhs)?
+        } else {
+            return None;
+        };
+
+        let k = c.trailing_zeros();
+        let d = c >> k;
+        let mut inv = 1u64;
+        for _ in 0..6 {
+            inv = inv.wrapping_mul(2u64.wrapping_sub(d.wrapping_mul(inv)));
+        }
+        let mask = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
+        inv &= mask;
+        let max_val = (u128::MAX >> (128 - bits)) as u64;
+        let limit = max_val / c;
+
+        let inv_v = self.push(RAW_U64, Op::Const(inv));
+        let mut prod = self.push(RAW_U64, Op::Mul(x, inv_v));
+        if bits < 64 {
+            let uk = IntKind { bits, signed: false, is_bool: false, is_vec: false };
+            prod = self.push(uk, Op::Norm { src: prod, kind: uk });
+        }
+        if k > 0 {
+            let ck = self.push(RAW_U64, Op::Const(k as u64));
+            prod = self.push(RAW_U64, Op::Ror { lhs: prod, rhs: ck, bits });
+        }
+        let lim_v = self.push(RAW_U64, Op::Const(limit));
+        Some(self.push(dst_kind, Op::Cmp { cond: cmp_cond, signed: false, lhs: prod, rhs: lim_v }))
     }
 
     fn binop(
@@ -1806,6 +1985,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                     BinOp::Ge => CmpCond::Ge,
                     _ => unreachable!(),
                 };
+                if let Some(res) = self.try_divisibility_cmp(cond, dst_kind, lhs, rhs) {
+                    return Ok(res);
+                }
                 Op::Cmp { cond, signed: op_kind.signed, lhs, rhs }
             }
             BinOp::Div | BinOp::Rem => {
