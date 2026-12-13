@@ -1,0 +1,799 @@
+{
+  "block_size": 100,
+  "chain_length": 32,
+  "controls_ok": true,
+  "host": {
+    "cpu": 3,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "3,9",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": 0.2072727272727093,
+      "feature": "baseline",
+      "paired_t": 2.7902439805990835,
+      "status": "ok",
+      "ticks_a": 138.77177777777777,
+      "ticks_b": 138.56450505050506
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": 0.009595959595955605,
+      "feature": "baseline",
+      "paired_t": 0.16515725868381861,
+      "status": "ok",
+      "ticks_a": 89.25144444444445,
+      "ticks_b": 89.24184848484849
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -72.11517171717172,
+      "feature": "baseline",
+      "paired_t": -1218.6950623413918,
+      "status": "ok",
+      "ticks_a": 68.39347474747474,
+      "ticks_b": 140.50864646464646
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld32.zero",
+      "code": "Shld_rm32_r32_CL",
+      "delta_ticks": 46.07365656565656,
+      "feature": "baseline",
+      "paired_t": 1265.2749411482728,
+      "status": "investigate",
+      "ticks_a": 162.1669191919192,
+      "ticks_b": 116.09326262626263
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        31
+      ],
+      "case": "double.shld32.nonzero",
+      "code": "Shld_rm32_r32_CL",
+      "delta_ticks": -0.023030303030310506,
+      "feature": "baseline",
+      "paired_t": -0.9099923977941148,
+      "status": "no-signal",
+      "ticks_a": 116.0700404040404,
+      "ticks_b": 116.09307070707071
+    },
+    {
+      "a": [
+        0,
+        32
+      ],
+      "b": [
+        0,
+        33
+      ],
+      "case": "double.shld32.masked",
+      "code": "Shld_rm32_r32_CL",
+      "delta_ticks": 45.99708080808081,
+      "feature": "baseline",
+      "paired_t": 1993.2695896775574,
+      "status": "investigate",
+      "ticks_a": 161.9510101010101,
+      "ticks_b": 115.95392929292929
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "double.shld32.data",
+      "code": "Shld_rm32_r32_CL",
+      "delta_ticks": 46.25924242424243,
+      "feature": "baseline",
+      "paired_t": 1610.8934580494686,
+      "status": "investigate",
+      "ticks_a": 163.2558686868687,
+      "ticks_b": 116.99662626262626
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld32.carry",
+      "code": "Shld_rm32_r32_CL Setb_rm8",
+      "delta_ticks": 846.2588484848485,
+      "feature": "baseline",
+      "paired_t": 3613.778077722384,
+      "status": "investigate",
+      "ticks_a": 964.1333131313131,
+      "ticks_b": 117.87446464646465
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld32.clear",
+      "code": "Shld_rm32_r32_CL Setb_rm8",
+      "delta_ticks": 845.7456565656566,
+      "feature": "baseline",
+      "paired_t": 4446.9284233081935,
+      "status": "investigate",
+      "ticks_a": 963.5266565656566,
+      "ticks_b": 117.781
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld32.overwrite",
+      "code": "Shld_rm32_r32_CL Test_rm64_r64 Setb_rm8",
+      "delta_ticks": -0.01708080808080581,
+      "feature": "baseline",
+      "paired_t": -0.2502031250719025,
+      "status": "no-signal",
+      "ticks_a": 139.65748484848484,
+      "ticks_b": 139.67456565656565
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        31
+      ],
+      "case": "double.shld32.carry_nonzero",
+      "code": "Shld_rm32_r32_CL Setb_rm8",
+      "delta_ticks": 0.010939393939395359,
+      "feature": "baseline",
+      "paired_t": 0.4732837146758598,
+      "status": "no-signal",
+      "ticks_a": 117.24804040404041,
+      "ticks_b": 117.23710101010101
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld32.fixed",
+      "code": "Shld_rm32_r32_imm8",
+      "delta_ticks": 0.039343434343436456,
+      "feature": "baseline",
+      "paired_t": 1.297404152719605,
+      "status": "no-signal",
+      "ticks_a": 115.98041414141414,
+      "ticks_b": 115.94107070707071
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        4294967295,
+        1
+      ],
+      "case": "double.shld32.density",
+      "code": "Shld_rm32_r32_imm8",
+      "delta_ticks": 0.009212121212129887,
+      "feature": "baseline",
+      "paired_t": 0.34897964877788895,
+      "status": "no-signal",
+      "ticks_a": 116.01611111111112,
+      "ticks_b": 116.00689898989899
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld64.zero",
+      "code": "Shld_rm64_r64_CL",
+      "delta_ticks": 46.17153535353535,
+      "feature": "baseline",
+      "paired_t": 1645.1859547482427,
+      "status": "investigate",
+      "ticks_a": 162.56764646464646,
+      "ticks_b": 116.39611111111111
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        63
+      ],
+      "case": "double.shld64.nonzero",
+      "code": "Shld_rm64_r64_CL",
+      "delta_ticks": -0.005757575757570521,
+      "feature": "baseline",
+      "paired_t": -0.19815469856840112,
+      "status": "no-signal",
+      "ticks_a": 116.02724242424243,
+      "ticks_b": 116.033
+    },
+    {
+      "a": [
+        0,
+        64
+      ],
+      "b": [
+        0,
+        65
+      ],
+      "case": "double.shld64.masked",
+      "code": "Shld_rm64_r64_CL",
+      "delta_ticks": 46.176333333333346,
+      "feature": "baseline",
+      "paired_t": 1445.3550330364112,
+      "status": "investigate",
+      "ticks_a": 162.54634343434344,
+      "ticks_b": 116.3700101010101
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "double.shld64.data",
+      "code": "Shld_rm64_r64_CL",
+      "delta_ticks": 46.2158686868687,
+      "feature": "baseline",
+      "paired_t": 1572.4887163127805,
+      "status": "investigate",
+      "ticks_a": 163.01712121212122,
+      "ticks_b": 116.80125252525252
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld64.carry",
+      "code": "Shld_rm64_r64_CL Setb_rm8",
+      "delta_ticks": 844.5463535353534,
+      "feature": "baseline",
+      "paired_t": 5662.011960486267,
+      "status": "investigate",
+      "ticks_a": 962.185909090909,
+      "ticks_b": 117.63955555555556
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld64.clear",
+      "code": "Shld_rm64_r64_CL Setb_rm8",
+      "delta_ticks": 845.8439191919192,
+      "feature": "baseline",
+      "paired_t": 5016.301321358836,
+      "status": "investigate",
+      "ticks_a": 963.4982525252525,
+      "ticks_b": 117.65433333333333
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld64.overwrite",
+      "code": "Shld_rm64_r64_CL Test_rm64_r64 Setb_rm8",
+      "delta_ticks": 0.10517171717171436,
+      "feature": "baseline",
+      "paired_t": 1.5133767900238304,
+      "status": "no-signal",
+      "ticks_a": 140.04132323232324,
+      "ticks_b": 139.93615151515152
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        63
+      ],
+      "case": "double.shld64.carry_nonzero",
+      "code": "Shld_rm64_r64_CL Setb_rm8",
+      "delta_ticks": 0.005757575757584732,
+      "feature": "baseline",
+      "paired_t": 0.19300036603164064,
+      "status": "no-signal",
+      "ticks_a": 117.2159898989899,
+      "ticks_b": 117.21023232323232
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shld64.fixed",
+      "code": "Shld_rm64_r64_imm8",
+      "delta_ticks": 0.05296969696969711,
+      "feature": "baseline",
+      "paired_t": 2.197421591681287,
+      "status": "no-signal",
+      "ticks_a": 117.25437373737374,
+      "ticks_b": 117.20140404040404
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        18446744073709551615,
+        1
+      ],
+      "case": "double.shld64.density",
+      "code": "Shld_rm64_r64_imm8",
+      "delta_ticks": 0.004222222222225014,
+      "feature": "baseline",
+      "paired_t": 0.1676881670587651,
+      "status": "no-signal",
+      "ticks_a": 116.40628282828283,
+      "ticks_b": 116.4020606060606
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd32.zero",
+      "code": "Shrd_rm32_r32_CL",
+      "delta_ticks": 46.19936363636364,
+      "feature": "baseline",
+      "paired_t": 1554.8446720889172,
+      "status": "investigate",
+      "ticks_a": 162.59336363636365,
+      "ticks_b": 116.394
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        31
+      ],
+      "case": "double.shrd32.nonzero",
+      "code": "Shrd_rm32_r32_CL",
+      "delta_ticks": 0.02725252525252131,
+      "feature": "baseline",
+      "paired_t": 1.0715623672006307,
+      "status": "no-signal",
+      "ticks_a": 116.16734343434344,
+      "ticks_b": 116.14009090909092
+    },
+    {
+      "a": [
+        0,
+        32
+      ],
+      "b": [
+        0,
+        33
+      ],
+      "case": "double.shrd32.masked",
+      "code": "Shrd_rm32_r32_CL",
+      "delta_ticks": 46.215676767676754,
+      "feature": "baseline",
+      "paired_t": 1412.6103147187428,
+      "status": "investigate",
+      "ticks_a": 162.60545454545453,
+      "ticks_b": 116.38977777777778
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "double.shrd32.data",
+      "code": "Shrd_rm32_r32_CL",
+      "delta_ticks": 46.20723232323233,
+      "feature": "baseline",
+      "paired_t": 1315.3772524356968,
+      "status": "investigate",
+      "ticks_a": 162.59144444444445,
+      "ticks_b": 116.38421212121212
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd32.carry",
+      "code": "Shrd_rm32_r32_CL Setb_rm8",
+      "delta_ticks": 845.495202020202,
+      "feature": "baseline",
+      "paired_t": 4984.232976378202,
+      "status": "investigate",
+      "ticks_a": 963.3934646464646,
+      "ticks_b": 117.89826262626262
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd32.clear",
+      "code": "Shrd_rm32_r32_CL Setb_rm8",
+      "delta_ticks": 846.9476464646465,
+      "feature": "baseline",
+      "paired_t": 4170.50172026584,
+      "status": "investigate",
+      "ticks_a": 964.7307575757576,
+      "ticks_b": 117.78311111111111
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd32.overwrite",
+      "code": "Shrd_rm32_r32_CL Test_rm64_r64 Setb_rm8",
+      "delta_ticks": 0.06793939393938331,
+      "feature": "baseline",
+      "paired_t": 0.9473807164033693,
+      "status": "no-signal",
+      "ticks_a": 139.65959595959595,
+      "ticks_b": 139.59165656565656
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        31
+      ],
+      "case": "double.shrd32.carry_nonzero",
+      "code": "Shrd_rm32_r32_CL Setb_rm8",
+      "delta_ticks": -0.0013434343434397533,
+      "feature": "baseline",
+      "paired_t": -0.0745974587949712,
+      "status": "no-signal",
+      "ticks_a": 117.18144444444444,
+      "ticks_b": 117.18278787878788
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd32.fixed",
+      "code": "Shrd_rm32_r32_imm8",
+      "delta_ticks": -0.03473737373737151,
+      "feature": "baseline",
+      "paired_t": -1.2013400014675806,
+      "status": "no-signal",
+      "ticks_a": 116.01284848484849,
+      "ticks_b": 116.04758585858586
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        4294967295,
+        1
+      ],
+      "case": "double.shrd32.density",
+      "code": "Shrd_rm32_r32_imm8",
+      "delta_ticks": 0.004606060606064943,
+      "feature": "baseline",
+      "paired_t": 0.15817147913148022,
+      "status": "no-signal",
+      "ticks_a": 116.03568686868687,
+      "ticks_b": 116.0310808080808
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd64.zero",
+      "code": "Shrd_rm64_r64_CL",
+      "delta_ticks": 46.109929292929294,
+      "feature": "baseline",
+      "paired_t": 1505.9449787561232,
+      "status": "investigate",
+      "ticks_a": 162.49817171717172,
+      "ticks_b": 116.38824242424242
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        63
+      ],
+      "case": "double.shrd64.nonzero",
+      "code": "Shrd_rm64_r64_CL",
+      "delta_ticks": -0.00690909090909031,
+      "feature": "baseline",
+      "paired_t": -0.27162165551963174,
+      "status": "no-signal",
+      "ticks_a": 116.30015151515151,
+      "ticks_b": 116.3070606060606
+    },
+    {
+      "a": [
+        0,
+        64
+      ],
+      "b": [
+        0,
+        65
+      ],
+      "case": "double.shrd64.masked",
+      "code": "Shrd_rm64_r64_CL",
+      "delta_ticks": 46.03469696969697,
+      "feature": "baseline",
+      "paired_t": 1598.5620829780123,
+      "status": "investigate",
+      "ticks_a": 162.06961616161615,
+      "ticks_b": 116.03491919191919
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "double.shrd64.data",
+      "code": "Shrd_rm64_r64_CL",
+      "delta_ticks": 46.242353535353544,
+      "feature": "baseline",
+      "paired_t": 1337.0512694582278,
+      "status": "investigate",
+      "ticks_a": 162.62061616161617,
+      "ticks_b": 116.37826262626263
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd64.carry",
+      "code": "Shrd_rm64_r64_CL Setb_rm8",
+      "delta_ticks": 844.9716464646465,
+      "feature": "baseline",
+      "paired_t": 5174.155121312713,
+      "status": "investigate",
+      "ticks_a": 962.4793535353535,
+      "ticks_b": 117.50770707070707
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd64.clear",
+      "code": "Shrd_rm64_r64_CL Setb_rm8",
+      "delta_ticks": 846.9758585858585,
+      "feature": "baseline",
+      "paired_t": 4793.685293920991,
+      "status": "investigate",
+      "ticks_a": 964.7960101010101,
+      "ticks_b": 117.82015151515151
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd64.overwrite",
+      "code": "Shrd_rm64_r64_CL Test_rm64_r64 Setb_rm8",
+      "delta_ticks": -0.018040404040419844,
+      "feature": "baseline",
+      "paired_t": -0.2511685103601199,
+      "status": "no-signal",
+      "ticks_a": 139.5791818181818,
+      "ticks_b": 139.59722222222223
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        63
+      ],
+      "case": "double.shrd64.carry_nonzero",
+      "code": "Shrd_rm64_r64_CL Setb_rm8",
+      "delta_ticks": -0.044141414141421365,
+      "feature": "baseline",
+      "paired_t": -1.963274199515633,
+      "status": "no-signal",
+      "ticks_a": 117.14382828282828,
+      "ticks_b": 117.1879696969697
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "double.shrd64.fixed",
+      "code": "Shrd_rm64_r64_imm8",
+      "delta_ticks": -0.01919191919192542,
+      "feature": "baseline",
+      "paired_t": -0.7320885673455725,
+      "status": "no-signal",
+      "ticks_a": 115.96525252525252,
+      "ticks_b": 115.98444444444445
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        18446744073709551615,
+        1
+      ],
+      "case": "double.shrd64.density",
+      "code": "Shrd_rm64_r64_imm8",
+      "delta_ticks": 0.013626262626260655,
+      "feature": "baseline",
+      "paired_t": 0.531222120312562,
+      "status": "no-signal",
+      "ticks_a": 116.11725252525252,
+      "ticks_b": 116.10362626262626
+    }
+  ],
+  "schema": 1,
+  "seed": 4067,
+  "swapped": false,
+  "threshold": 4.5
+}

@@ -126,3 +126,139 @@ The backend uses SHLX, SHRX and SARX for variable shifts. The next
 experiment would feed the result back as the count, since the current
 chains exercise only the data dependency. These measurements do not
 establish constant-time behavior on this or other processors.
+
+## Variable rotates and bit scans
+
+On the Ryzen 5 7600, every 32-bit and 64-bit CL rotate showed a zero-count
+penalty. The [BMI2 expansions](README.md#compare-variable-rotates) showed
+no signal. The table gives the range of count 0 minus count 1 in TSC ticks
+per chain with zero data. Each row covers CPUs 3 and 5 at lengths 32 and 256.
+
+| Rotate | CL | BMI2 |
+| --- | ---: | ---: |
+| ROL32 | +46.10 to +60.23 | −0.13 to +0.06 |
+| ROR32 | +45.99 to +56.70 | −0.33 to +0.02 |
+| ROL64 | +46.01 to +66.26 | −0.07 to +0.16 |
+| ROR64 | +46.05 to +68.75 | −0.16 to +0.04 |
+
+The effect also appeared for width vs width+1 and for 0 vs 1 on nonzero data.
+Neither implementation crossed the threshold for 1 vs width−1. Across all
+16 BMI2 cases the largest absolute t was 2.81. These results support testing
+the expansion in codegen. They do not cover 8-bit or 16-bit expansions.
+
+All 48 [bit-scan cases](README.md#test-bit-scans) stayed below the threshold
+for both widths and both chain lengths.
+
+| Instruction | Largest absolute t, 32-bit | Largest absolute t, 64-bit |
+| --- | ---: | ---: |
+| BSF | 2.29 | 2.33 |
+| BSR | 3.05 | 2.20 |
+| TZCNT | 2.56 | 2.17 |
+| LZCNT | 1.86 | 2.85 |
+
+Destination reuse affected overall timing. In the 256-step position tests,
+64-bit BSF and BSR averaged 265–302 ticks per chain with reuse and 132–150
+with a MOV before each scan. TZCNT and LZCNT took 115–119 with reuse and
+132–137 with the MOV. These separate runs suggest a destination dependency
+for BSF and BSR. The paired tests compare inputs within each kernel, so
+they do not establish the cause of the difference between kernels.
+
+Both groups used 200,000 pairs per case with reversed classes on CPU 5.
+All controls passed. Background jobs ran during the session. The saved
+reports are from a repeat after the busiest interval. Results apply to the
+tested register sequences on this processor.
+
+```sh
+python3 compare.py results/rotate-*.json
+python3 compare.py results/scan-*.json
+```
+
+## Population count and double shifts
+
+The [POPCNT cases](README.md#test-population-counts-and-double-shifts)
+showed no signal across 12 comparisons and four runs. The largest absolute
+t was 2.72 for 32-bit inputs and 1.66 for 64-bit inputs. Register POPCNT
+is a candidate for `count_ones()` when the target enables `popcnt`. These
+measurements cover this Ryzen 5 7600 and the tested input classes only.
+
+For SHLD and SHRD, avoid CL counts derived from secrets. All four register
+forms showed a repeatable penalty for count 0 vs 1, including with both
+limbs zero. Width vs width+1 reproduced the effect. Counts 1 vs width−1
+stayed below the threshold. Immediate 1 showed no signal when varying
+unused CL or changing both limbs from all zeros to all ones.
+
+Reading carry after each shift amplified the effect even with CF initially
+clear and zero data, where SETB produced zero in both classes. Inserting
+TEST between the shift and SETB removed the detectable difference. This
+implicates the flag dependency without identifying the processor mechanism.
+
+| Count 0 minus 1 on zero data | 32 steps, TSC ticks | 256 steps, TSC ticks |
+| --- | ---: | ---: |
+| Shift alone | +45 to +46 | +46 to +52 |
+| Shift then SETB, CF initially set | +838 to +880 | +6,721 to +7,532 |
+| Shift then SETB, CF initially clear | +839 to +861 | +6,723 to +7,859 |
+| Shift then TEST then SETB | −0.07 to +0.11 | −0.16 to +0.20 |
+
+Ranges cover both widths and directions on CPUs 3 and 5. Each case used
+200,000 pairs, with inputs reversed on CPU 5. All controls passed. The saved
+double-shift measurements repeat a noisier pass during background compilation.
+The timing results do not justify allowing arbitrary immediate counts or
+assuming an intervening flag write will protect other sequences.
+
+```sh
+python3 compare.py results/popcnt-*.json
+python3 compare.py results/double-*.json
+```
+
+## BMI1 and per-lane shifts and rotates
+
+All 162 new register cases stayed below the screening threshold of 4.5 on
+the Ryzen 5 7600. Each ran with 200,000 pairs per case on CPUs 3 and 5 at
+chain lengths 32 and 256, reversing inputs on CPU 5. All controls passed.
+
+| Instruction or sequence | Cases | Largest absolute t |
+| --- | ---: | ---: |
+| BEXTR | 16 | 2.44 |
+| BLSI | 6 | 1.51 |
+| BLSMSK | 6 | 1.83 |
+| BLSR | 6 | 1.14 |
+| VPSLLVQ | 24 | 3.10 |
+| VPSRLVQ | 24 | 2.70 |
+| VPSRAVD | 24 | 2.25 |
+| VPROLVQ | 24 | 2.00 |
+| VPRORVQ | 24 | 2.80 |
+| Scalar via XMM, both directions | 8 | 2.99 |
+
+The [BMI1 tests](README.md#test-bmi1-extraction-and-low-bit-operations)
+support considering register forms for matching bit operations when BMI1
+is enabled. BEXTR needs a control word, so include its construction cost
+when deciding whether to replace a shift and mask.
+
+The [packed tests](README.md#test-per-lane-shifts-and-rotates) covered
+128-, 256- and 512-bit registers. Use packed shifts when their boundary
+semantics match. For wrapping shifts, mask the counts to the lane width
+minus one first. In the correctness tests an out-of-range logical shift
+produced zero and an arithmetic right shift replicated the sign bit.
+
+Prefer VPROLVQ and VPRORVQ when operands are already in vector registers.
+For scalar 64-bit rotates, prefer the BMI2 expansion on this processor.
+We ran the vector group and the earlier rotate group consecutively with
+matching CPUs, seeds and input pairs. Averaging the two input means per
+case gave these ranges in TSC ticks per dependent chain.
+
+| Sequence | 32 steps | 256 steps |
+| --- | ---: | ---: |
+| BMI2 shifts and OR | 115–119 | 461–481 |
+| Move both operands to XMM, rotate and move back | 264–276 | 1,644–1,797 |
+
+These are separate runs. The comparison includes all register transfers
+and timing overhead. It does not measure isolated instruction latency.
+The timing screen excludes memory operands, masked operations and other
+CPUs. It cannot establish constant-time behavior for all inputs.
+
+```sh
+python3 compare.py results/bmi1-*.json
+python3 compare.py results/vshift-*.json
+python3 compare.py results/vrot-*.json
+python3 compare.py results/recheck-rotate-*.json
+```

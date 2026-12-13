@@ -1,0 +1,295 @@
+{
+  "block_size": 100,
+  "chain_length": 256,
+  "controls_ok": true,
+  "host": {
+    "cpu": 3,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "3,9",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": 0.11994949494942375,
+      "feature": "baseline",
+      "paired_t": 0.9321524098540294,
+      "status": "ok",
+      "ticks_a": 694.2087575757575,
+      "ticks_b": 694.0888080808081
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": 0.05009090909089764,
+      "feature": "baseline",
+      "paired_t": 0.641830749883513,
+      "status": "ok",
+      "ticks_a": 278.91750505050504,
+      "ticks_b": 278.86741414141414
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -632.6506767676768,
+      "feature": "baseline",
+      "paired_t": -2185.8798054516606,
+      "status": "ok",
+      "ticks_a": 72.51186868686868,
+      "ticks_b": 705.1625454545455
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "popcnt.32.zero",
+      "code": "Popcnt_r32_rm32",
+      "delta_ticks": -0.037232323232331055,
+      "feature": "popcnt",
+      "paired_t": -0.7246122901940782,
+      "status": "no-signal",
+      "ticks_a": 129.34528282828282,
+      "ticks_b": 129.38251515151515
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        4294967295
+      ],
+      "case": "popcnt.32.full",
+      "code": "Popcnt_r32_rm32",
+      "delta_ticks": 0.06813131313131748,
+      "feature": "popcnt",
+      "paired_t": 1.0706721330317208,
+      "status": "no-signal",
+      "ticks_a": 151.97159595959596,
+      "ticks_b": 151.90346464646464
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        4294967294
+      ],
+      "case": "popcnt.32.density",
+      "code": "Popcnt_r32_rm32",
+      "delta_ticks": -0.02936363636362671,
+      "feature": "popcnt",
+      "paired_t": -0.3641871005760334,
+      "status": "no-signal",
+      "ticks_a": 167.31457575757577,
+      "ticks_b": 167.3439393939394
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        2147483648
+      ],
+      "case": "popcnt.32.position",
+      "code": "Popcnt_r32_rm32",
+      "delta_ticks": 0.051050505050511674,
+      "feature": "popcnt",
+      "paired_t": 0.709560708108395,
+      "status": "no-signal",
+      "ticks_a": 168.9418585858586,
+      "ticks_b": 168.89080808080809
+    },
+    {
+      "a": [
+        0,
+        65535
+      ],
+      "b": [
+        0,
+        1431655765
+      ],
+      "case": "popcnt.32.layout",
+      "code": "Popcnt_r32_rm32",
+      "delta_ticks": 0.004222222222239225,
+      "feature": "popcnt",
+      "paired_t": 0.060466504062573284,
+      "status": "no-signal",
+      "ticks_a": 133.12973737373738,
+      "ticks_b": 133.12551515151515
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "popcnt.32.self",
+      "code": "Popcnt_r32_rm32",
+      "delta_ticks": 0.009020202020224133,
+      "feature": "popcnt",
+      "paired_t": 0.09296425473637099,
+      "status": "no-signal",
+      "ticks_a": 290.97847474747476,
+      "ticks_b": 290.96945454545454
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "popcnt.64.zero",
+      "code": "Popcnt_r64_rm64",
+      "delta_ticks": -0.021686868686870753,
+      "feature": "popcnt",
+      "paired_t": -0.4549966288096481,
+      "status": "no-signal",
+      "ticks_a": 121.47506060606061,
+      "ticks_b": 121.49674747474748
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        18446744073709551615
+      ],
+      "case": "popcnt.64.full",
+      "code": "Popcnt_r64_rm64",
+      "delta_ticks": -0.0861717171717089,
+      "feature": "popcnt",
+      "paired_t": -1.6565115634313816,
+      "status": "no-signal",
+      "ticks_a": 121.64433333333334,
+      "ticks_b": 121.73050505050504
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        18446744073709551614
+      ],
+      "case": "popcnt.64.density",
+      "code": "Popcnt_r64_rm64",
+      "delta_ticks": 0.0013434343434255425,
+      "feature": "popcnt",
+      "paired_t": 0.026257496830693842,
+      "status": "no-signal",
+      "ticks_a": 121.79057575757575,
+      "ticks_b": 121.78923232323233
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        9223372036854775808
+      ],
+      "case": "popcnt.64.position",
+      "code": "Popcnt_r64_rm64",
+      "delta_ticks": -0.011131313131315324,
+      "feature": "popcnt",
+      "paired_t": -0.28364240746497393,
+      "status": "no-signal",
+      "ticks_a": 119.50213131313131,
+      "ticks_b": 119.51326262626263
+    },
+    {
+      "a": [
+        0,
+        4294967295
+      ],
+      "b": [
+        0,
+        6148914691236517205
+      ],
+      "case": "popcnt.64.layout",
+      "code": "Popcnt_r64_rm64",
+      "delta_ticks": 0.03780808080809095,
+      "feature": "popcnt",
+      "paired_t": 1.5888501060512936,
+      "status": "no-signal",
+      "ticks_a": 117.80153535353536,
+      "ticks_b": 117.76372727272727
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "popcnt.64.self",
+      "code": "Popcnt_r64_rm64",
+      "delta_ticks": 0.03013131313133499,
+      "feature": "popcnt",
+      "paired_t": 0.4940205800214216,
+      "status": "no-signal",
+      "ticks_a": 273.26222222222225,
+      "ticks_b": 273.2320909090909
+    }
+  ],
+  "schema": 1,
+  "seed": 27907,
+  "swapped": false,
+  "threshold": 4.5
+}

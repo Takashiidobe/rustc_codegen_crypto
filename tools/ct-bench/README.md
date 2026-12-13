@@ -1,13 +1,14 @@
 # ct-bench
 
 Measure whether changing register inputs affects the timing of a repeated x86-64
-instruction. This standalone tool runs on Linux with stable Rust, `rdtscp`, and
+instruction or sequence. This standalone tool runs on Linux with stable Rust, `rdtscp`, and
 `constant_tsc`. It needs no root privileges or rustc backend build. The test
 suite uses iced-x86 to decode the assembled chains and check their instruction
 codes against [the backend allowlist](../../src/forms.rs).
 
 Read the [Ryzen 5 7600 findings](FINDINGS.md) for shifts, rotates, conditional
-instructions, carry arithmetic, BMI2, vector and crypto cases.
+instructions, carry arithmetic, BMI2, bit scans, population counts, double
+shifts, vector and crypto cases.
 
 ## Run on your CPU
 
@@ -44,7 +45,7 @@ any unusual conditions such as virtualization or power limits.
 Each case warms up its kernel with 2,000 calls, then measures 100,000 pairs by
 default. A seeded generator randomizes which input runs first in each pair. The
 same assembly function handles both inputs. Each timing includes register setup
-and 256 repeated instructions (32 with `short-chain`), bracketed by `RDTSCP` and
+and 256 repetitions of the kernel body (32 with `short-chain`), bracketed by `RDTSCP` and
 `LFENCE`. The reported difference is A minus B in **TSC ticks per whole chain**.
 Frequency changes, flag dependencies, interrupts, setup and timing overhead can
 affect it. Dividing by the chain length does not establish single-instruction
@@ -123,3 +124,81 @@ operand while the count, index or mask stays fixed.
 
 Each input keeps the data value unchanged across the entire chain. These cases
 do not measure a dependency through the count, index or mask.
+
+## Compare variable rotates
+
+Use `--filter rotate.` for [32-bit and 64-bit ROL and ROR](src/kernels/rotate.rs).
+The CL and BMI2 kernels use identical input pairs. For width W, the zero-data
+cases compare 0 vs 1, 1 vs W−1 and W vs W+1. The data case rotates a nonzero
+pattern by 0 vs 1. The count stays fixed while the result feeds the next step.
+
+Each BMI2 repetition copies and negates the count, shifts the same value in
+opposite directions by the count and its negation, then ORs the results.
+The shifts mask both counts to the operand width. Each step includes all five
+instructions. Compare the A−B differences within each sequence.
+
+## Test bit scans
+
+Use `--filter scan.` for [BSF, BSR, TZCNT and LZCNT](src/kernels/scan.rs).
+TZCNT requires BMI1 and LZCNT requires its own feature. The source stays
+fixed in ESI or RSI. The first input in the JSON pair is the initial destination,
+and the second is the source.
+
+- `reuse` writes the same destination on every scan. `reset` restores it with
+  a MOV before every scan. Both compare zero vs one and low vs high one-hot bits.
+- `reset.dest0` and `reset.dest1` compare previous destinations of zero and
+  all ones while holding the source at zero or one respectively.
+
+For zero input, the [BSF](https://www.felixcloutier.com/x86/bsf) and
+[BSR](https://www.felixcloutier.com/x86/bsr) destinations are undefined.
+The tests measure timing but skip result assertions for those inputs.
+
+## Test population counts and double shifts
+
+Use `--filter popcnt.` for [32-bit and 64-bit POPCNT](src/kernels/popcnt.rs).
+A fixed source keeps the input population unchanged. Compare zero vs one,
+zero vs all ones, one bit vs all but one, low vs high bits, and contiguous
+vs alternating half-full masks. The self cases feed the output back into
+the source with 0 and 1, which stay unchanged.
+
+Use `--filter double.` for [32-bit and 64-bit SHLD and SHRD](src/kernels/double.rs).
+Both limbs start equal. The source stays fixed and the destination feeds
+the next shift. For width W the CL tests compare 0 vs 1, 1 vs W−1 and
+W vs W+1 on zero data, then 0 vs 1 on a nonzero pattern.
+
+- `carry` and `clear` start with CF set or clear once and read CF with SETB
+  after each shift of zero by 0 vs 1. `carry_nonzero` compares 1 vs W−1.
+- `overwrite` starts with CF clear and inserts TEST between each shift and
+  SETB, so SETB reads flags from TEST.
+- `fixed` uses immediate 1 with unused CL set to 0 vs 1. `density` uses
+  immediate 1 with both limbs zero vs both limbs full.
+
+Chain length counts shifts. The timing includes all intervening instructions.
+
+## Test BMI1 extraction and low-bit operations
+
+Use `--filter bmi1.` for [32-bit and 64-bit register forms](src/kernels/bmi1.rs).
+The source remains fixed across repetitions. BEXTR takes the source and a
+control word with the start in the low byte and length in the next byte.
+Cases include zero length, full width, an extraction crossing the high bit,
+starts outside the operand and lengths up to 255. BLSI, BLSMSK and BLSR
+compare zero vs one, low vs high one-hot bits and one vs all ones.
+
+## Test per-lane shifts and rotates
+
+Use `--filter vshift.` for VPSLLVQ, VPSRLVQ and VPSRAVD, or `--filter vrot.`
+for VPROLVQ and VPRORVQ. The [packed kernels](src/kernels/lanes.rs) cover
+128-, 256- and 512-bit vectors without memory operands or mask registers.
+The first input repeats across 64-bit chunks. Bytes of the second input,
+least significant first, expand to lane counts. The pattern repeats after
+eight lanes. Counts stay fixed while each result feeds the next operation.
+
+For lane width W, compare uniform counts 0 vs 1, 1 vs W−1, W−1 vs W and W
+vs W+1. Mixed cases alternate zero or W with one. The nonzero data cases
+include both positive and negative 32-bit lanes. The tests check every lane
+of one operation against Rust, including the out-of-range cases.
+
+The `vrot.*.scalar` cases use the second input directly as a 64-bit count.
+Each repetition moves both inputs from general-purpose registers to XMM,
+rotates, and moves the result back. Compare the same count pairs with the
+64-bit BMI2 expansion under `--filter rotate.`.

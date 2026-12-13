@@ -95,11 +95,7 @@ mod tests {
 
     #[test]
     fn input_classes_produce_expected_destinations() {
-        if !std::fs::read_to_string("/proc/cpuinfo")
-            .unwrap()
-            .split_whitespace()
-            .any(|f| f == "rdtscp")
-        {
+        if !super::super::has_rdtscp() {
             return;
         }
         for case in CONDITIONS

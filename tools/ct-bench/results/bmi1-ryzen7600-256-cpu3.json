@@ -1,0 +1,691 @@
+{
+  "block_size": 100,
+  "chain_length": 256,
+  "controls_ok": true,
+  "host": {
+    "cpu": 3,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "3,9",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -0.14931313131307888,
+      "feature": "baseline",
+      "paired_t": -1.904342983465517,
+      "status": "ok",
+      "ticks_a": 650.3268181818182,
+      "ticks_b": 650.4761313131313
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": -0.018808080808128125,
+      "feature": "baseline",
+      "paired_t": -0.2983410692317224,
+      "status": "ok",
+      "ticks_a": 259.12583838383836,
+      "ticks_b": 259.1446464646465
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -584.0876363636363,
+      "feature": "baseline",
+      "paired_t": -4977.620382560502,
+      "status": "ok",
+      "ticks_a": 66.82626262626263,
+      "ticks_b": 650.9138989898989
+    },
+    {
+      "a": [
+        0,
+        8192
+      ],
+      "b": [
+        4294967295,
+        8192
+      ],
+      "case": "bmi1.bextr32.data",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": 0.059686868686867456,
+      "feature": "bmi1",
+      "paired_t": 1.543411184761459,
+      "status": "no-signal",
+      "ticks_a": 162.02547474747476,
+      "ticks_b": 161.9657878787879
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        256
+      ],
+      "case": "bmi1.bextr32.empty",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": 0.013242424242406514,
+      "feature": "bmi1",
+      "paired_t": 0.25978817805775045,
+      "status": "no-signal",
+      "ticks_a": 162.9370909090909,
+      "ticks_b": 162.9238484848485
+    },
+    {
+      "a": [
+        0,
+        256
+      ],
+      "b": [
+        0,
+        8192
+      ],
+      "case": "bmi1.bextr32.length",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": 0.031090909090920604,
+      "feature": "bmi1",
+      "paired_t": 0.7618028387748944,
+      "status": "no-signal",
+      "ticks_a": 162.1880303030303,
+      "ticks_b": 162.15693939393938
+    },
+    {
+      "a": [
+        4294967295,
+        8192
+      ],
+      "b": [
+        4294967295,
+        65280
+      ],
+      "case": "bmi1.bextr32.long",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": 0.0589191919191876,
+      "feature": "bmi1",
+      "paired_t": 1.588467147660011,
+      "status": "no-signal",
+      "ticks_a": 161.87865656565657,
+      "ticks_b": 161.81973737373738
+    },
+    {
+      "a": [
+        4294967295,
+        256
+      ],
+      "b": [
+        4294967295,
+        287
+      ],
+      "case": "bmi1.bextr32.position",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": 0.040686868686862,
+      "feature": "bmi1",
+      "paired_t": 1.0893954378396262,
+      "status": "no-signal",
+      "ticks_a": 161.6059393939394,
+      "ticks_b": 161.56525252525253
+    },
+    {
+      "a": [
+        4294967295,
+        287
+      ],
+      "b": [
+        4294967295,
+        543
+      ],
+      "case": "bmi1.bextr32.cross",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": -0.010363636363649675,
+      "feature": "bmi1",
+      "paired_t": -0.2424247598982478,
+      "status": "no-signal",
+      "ticks_a": 161.53454545454545,
+      "ticks_b": 161.5449090909091
+    },
+    {
+      "a": [
+        0,
+        287
+      ],
+      "b": [
+        0,
+        288
+      ],
+      "case": "bmi1.bextr32.outside",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": -0.061030303030293,
+      "feature": "bmi1",
+      "paired_t": -1.59560849501029,
+      "status": "no-signal",
+      "ticks_a": 161.55316161616162,
+      "ticks_b": 161.6141919191919
+    },
+    {
+      "a": [
+        4294967295,
+        288
+      ],
+      "b": [
+        4294967295,
+        511
+      ],
+      "case": "bmi1.bextr32.start",
+      "code": "VEX_Bextr_r32_rm32_r32",
+      "delta_ticks": -0.054313131313136864,
+      "feature": "bmi1",
+      "paired_t": -1.1646931235737943,
+      "status": "no-signal",
+      "ticks_a": 161.5408787878788,
+      "ticks_b": 161.59519191919193
+    },
+    {
+      "a": [
+        0,
+        16384
+      ],
+      "b": [
+        18446744073709551615,
+        16384
+      ],
+      "case": "bmi1.bextr64.data",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": 0.01343434343434069,
+      "feature": "bmi1",
+      "paired_t": 0.35679568801580996,
+      "status": "no-signal",
+      "ticks_a": 161.48752525252524,
+      "ticks_b": 161.4740909090909
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        256
+      ],
+      "case": "bmi1.bextr64.empty",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": -0.04586868686868684,
+      "feature": "bmi1",
+      "paired_t": -1.1325016553787852,
+      "status": "no-signal",
+      "ticks_a": 161.3430101010101,
+      "ticks_b": 161.38887878787878
+    },
+    {
+      "a": [
+        0,
+        256
+      ],
+      "b": [
+        0,
+        16384
+      ],
+      "case": "bmi1.bextr64.length",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": 0.025717171717190013,
+      "feature": "bmi1",
+      "paired_t": 0.7001677999562538,
+      "status": "no-signal",
+      "ticks_a": 161.68213131313132,
+      "ticks_b": 161.65641414141413
+    },
+    {
+      "a": [
+        18446744073709551615,
+        16384
+      ],
+      "b": [
+        18446744073709551615,
+        65280
+      ],
+      "case": "bmi1.bextr64.long",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": 0.04241414141412747,
+      "feature": "bmi1",
+      "paired_t": 0.9533707861053664,
+      "status": "no-signal",
+      "ticks_a": 161.55239393939394,
+      "ticks_b": 161.5099797979798
+    },
+    {
+      "a": [
+        18446744073709551615,
+        256
+      ],
+      "b": [
+        18446744073709551615,
+        319
+      ],
+      "case": "bmi1.bextr64.position",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": -0.033969696969705865,
+      "feature": "bmi1",
+      "paired_t": -0.8011942478324905,
+      "status": "no-signal",
+      "ticks_a": 161.44837373737374,
+      "ticks_b": 161.48234343434345
+    },
+    {
+      "a": [
+        18446744073709551615,
+        319
+      ],
+      "b": [
+        18446744073709551615,
+        575
+      ],
+      "case": "bmi1.bextr64.cross",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": -0.003454545454530944,
+      "feature": "bmi1",
+      "paired_t": -0.0916019923194185,
+      "status": "no-signal",
+      "ticks_a": 161.70612121212122,
+      "ticks_b": 161.70957575757575
+    },
+    {
+      "a": [
+        0,
+        319
+      ],
+      "b": [
+        0,
+        320
+      ],
+      "case": "bmi1.bextr64.outside",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": -0.014969696969700408,
+      "feature": "bmi1",
+      "paired_t": -0.428496885582151,
+      "status": "no-signal",
+      "ticks_a": 161.42246464646465,
+      "ticks_b": 161.43743434343435
+    },
+    {
+      "a": [
+        18446744073709551615,
+        320
+      ],
+      "b": [
+        18446744073709551615,
+        511
+      ],
+      "case": "bmi1.bextr64.start",
+      "code": "VEX_Bextr_r64_rm64_r64",
+      "delta_ticks": 0.033969696969705865,
+      "feature": "bmi1",
+      "paired_t": 0.8696340012138689,
+      "status": "no-signal",
+      "ticks_a": 161.58559595959596,
+      "ticks_b": 161.55162626262626
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "bmi1.blsi32.zero",
+      "code": "VEX_Blsi_r32_rm32",
+      "delta_ticks": -0.018616161616165527,
+      "feature": "bmi1",
+      "paired_t": -0.8494138776365077,
+      "status": "no-signal",
+      "ticks_a": 112.86326262626262,
+      "ticks_b": 112.88187878787879
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        2147483648,
+        0
+      ],
+      "case": "bmi1.blsi32.position",
+      "code": "VEX_Blsi_r32_rm32",
+      "delta_ticks": 0.03301010101010604,
+      "feature": "bmi1",
+      "paired_t": 1.5098355065005402,
+      "status": "no-signal",
+      "ticks_a": 112.91105050505051,
+      "ticks_b": 112.8780404040404
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        4294967295,
+        0
+      ],
+      "case": "bmi1.blsi32.density",
+      "code": "VEX_Blsi_r32_rm32",
+      "delta_ticks": -0.011323232323235288,
+      "feature": "bmi1",
+      "paired_t": -0.524624100453159,
+      "status": "no-signal",
+      "ticks_a": 112.85405050505051,
+      "ticks_b": 112.86537373737374
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "bmi1.blsi64.zero",
+      "code": "VEX_Blsi_r64_rm64",
+      "delta_ticks": 0.025525252525255837,
+      "feature": "bmi1",
+      "paired_t": 1.1463436213876004,
+      "status": "no-signal",
+      "ticks_a": 112.81432323232323,
+      "ticks_b": 112.78879797979798
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        9223372036854775808,
+        0
+      ],
+      "case": "bmi1.blsi64.position",
+      "code": "VEX_Blsi_r64_rm64",
+      "delta_ticks": -0.0026868686868795066,
+      "feature": "bmi1",
+      "paired_t": -0.1254401222145586,
+      "status": "no-signal",
+      "ticks_a": 112.93657575757575,
+      "ticks_b": 112.93926262626263
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        0
+      ],
+      "case": "bmi1.blsi64.density",
+      "code": "VEX_Blsi_r64_rm64",
+      "delta_ticks": 0.005949494949504697,
+      "feature": "bmi1",
+      "paired_t": 0.21644595611360284,
+      "status": "no-signal",
+      "ticks_a": 112.784,
+      "ticks_b": 112.7780505050505
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "bmi1.blsmsk32.zero",
+      "code": "VEX_Blsmsk_r32_rm32",
+      "delta_ticks": -0.0005757575757456834,
+      "feature": "bmi1",
+      "paired_t": -0.026052873376099676,
+      "status": "no-signal",
+      "ticks_a": 112.84407070707071,
+      "ticks_b": 112.84464646464646
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        2147483648,
+        0
+      ],
+      "case": "bmi1.blsmsk32.position",
+      "code": "VEX_Blsmsk_r32_rm32",
+      "delta_ticks": 0.0236060606060704,
+      "feature": "bmi1",
+      "paired_t": 1.0529271214905103,
+      "status": "no-signal",
+      "ticks_a": 112.85443434343435,
+      "ticks_b": 112.83082828282828
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        4294967295,
+        0
+      ],
+      "case": "bmi1.blsmsk32.density",
+      "code": "VEX_Blsmsk_r32_rm32",
+      "delta_ticks": -0.009979797979795535,
+      "feature": "bmi1",
+      "paired_t": -0.43029685841281423,
+      "status": "no-signal",
+      "ticks_a": 112.75847474747475,
+      "ticks_b": 112.76845454545455
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "bmi1.blsmsk64.zero",
+      "code": "VEX_Blsmsk_r64_rm64",
+      "delta_ticks": 0.040494949494956245,
+      "feature": "bmi1",
+      "paired_t": 1.7598048849415193,
+      "status": "no-signal",
+      "ticks_a": 112.80184848484849,
+      "ticks_b": 112.76135353535354
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        9223372036854775808,
+        0
+      ],
+      "case": "bmi1.blsmsk64.position",
+      "code": "VEX_Blsmsk_r64_rm64",
+      "delta_ticks": -0.02763636363637545,
+      "feature": "bmi1",
+      "paired_t": -1.1862000635498264,
+      "status": "no-signal",
+      "ticks_a": 112.7811212121212,
+      "ticks_b": 112.80875757575758
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        0
+      ],
+      "case": "bmi1.blsmsk64.density",
+      "code": "VEX_Blsmsk_r64_rm64",
+      "delta_ticks": -0.028020202020201168,
+      "feature": "bmi1",
+      "paired_t": -1.2732814032447952,
+      "status": "no-signal",
+      "ticks_a": 112.89224242424243,
+      "ticks_b": 112.92026262626263
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "bmi1.blsr32.zero",
+      "code": "VEX_Blsr_r32_rm32",
+      "delta_ticks": 0.004222222222225014,
+      "feature": "bmi1",
+      "paired_t": 0.19427103151352565,
+      "status": "no-signal",
+      "ticks_a": 112.8490606060606,
+      "ticks_b": 112.84483838383838
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        2147483648,
+        0
+      ],
+      "case": "bmi1.blsr32.position",
+      "code": "VEX_Blsr_r32_rm32",
+      "delta_ticks": 0.006333333333330415,
+      "feature": "bmi1",
+      "paired_t": 0.25547797470787476,
+      "status": "no-signal",
+      "ticks_a": 112.82027272727272,
+      "ticks_b": 112.81393939393939
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        4294967295,
+        0
+      ],
+      "case": "bmi1.blsr32.density",
+      "code": "VEX_Blsr_r32_rm32",
+      "delta_ticks": 0.015161616161620373,
+      "feature": "bmi1",
+      "paired_t": 0.6884819110075062,
+      "status": "no-signal",
+      "ticks_a": 113.13348484848485,
+      "ticks_b": 113.11832323232323
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "case": "bmi1.blsr64.zero",
+      "code": "VEX_Blsr_r64_rm64",
+      "delta_ticks": 0.016121212121205986,
+      "feature": "bmi1",
+      "paired_t": 0.7095880721244365,
+      "status": "no-signal",
+      "ticks_a": 112.8490606060606,
+      "ticks_b": 112.8329393939394
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        9223372036854775808,
+        0
+      ],
+      "case": "bmi1.blsr64.position",
+      "code": "VEX_Blsr_r64_rm64",
+      "delta_ticks": 0.013626262626274865,
+      "feature": "bmi1",
+      "paired_t": 0.6146057020236948,
+      "status": "no-signal",
+      "ticks_a": 112.89358585858587,
+      "ticks_b": 112.87995959595959
+    },
+    {
+      "a": [
+        1,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        0
+      ],
+      "case": "bmi1.blsr64.density",
+      "code": "VEX_Blsr_r64_rm64",
+      "delta_ticks": -0.028979797979800992,
+      "feature": "bmi1",
+      "paired_t": -0.991252440799265,
+      "status": "no-signal",
+      "ticks_a": 112.841,
+      "ticks_b": 112.8699797979798
+    }
+  ],
+  "schema": 1,
+  "seed": 33539,
+  "swapped": false,
+  "threshold": 4.5
+}

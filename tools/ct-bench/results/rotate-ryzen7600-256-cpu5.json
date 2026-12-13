@@ -1,0 +1,655 @@
+{
+  "block_size": 100,
+  "chain_length": 256,
+  "controls_ok": true,
+  "host": {
+    "cpu": 5,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "5,11",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -0.012090909090943569,
+      "feature": "baseline",
+      "paired_t": -0.10711126389650395,
+      "status": "ok",
+      "ticks_a": 740.8378282828282,
+      "ticks_b": 740.8499191919192
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": -0.05834343434344191,
+      "feature": "baseline",
+      "paired_t": -0.7490499305653971,
+      "status": "ok",
+      "ticks_a": 315.88536363636365,
+      "ticks_b": 315.9437070707071
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -775.4725252525252,
+      "feature": "baseline",
+      "paired_t": -331.3349292626087,
+      "status": "ok",
+      "ticks_a": 88.66858585858586,
+      "ticks_b": 864.1411111111111
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.rol32.cl.zero",
+      "code": "Rol_rm32_CL",
+      "delta_ticks": -60.22577777777781,
+      "feature": "baseline",
+      "paired_t": -446.56687208663647,
+      "status": "investigate",
+      "ticks_a": 344.9841515151515,
+      "ticks_b": 405.2099292929293
+    },
+    {
+      "a": [
+        0,
+        31
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.rol32.cl.nonzero",
+      "code": "Rol_rm32_CL",
+      "delta_ticks": 0.12129292929290614,
+      "feature": "baseline",
+      "paired_t": 1.6069639621481695,
+      "status": "no-signal",
+      "ticks_a": 322.6401515151515,
+      "ticks_b": 322.5188585858586
+    },
+    {
+      "a": [
+        0,
+        33
+      ],
+      "b": [
+        0,
+        32
+      ],
+      "case": "rotate.rol32.cl.masked",
+      "code": "Rol_rm32_CL",
+      "delta_ticks": -55.514737373737375,
+      "feature": "baseline",
+      "paired_t": -359.6156659995205,
+      "status": "investigate",
+      "ticks_a": 319.5817272727273,
+      "ticks_b": 375.09646464646465
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.rol32.cl.data",
+      "code": "Rol_rm32_CL",
+      "delta_ticks": -58.594464646464644,
+      "feature": "baseline",
+      "paired_t": -525.8984814146859,
+      "status": "investigate",
+      "ticks_a": 337.10318181818184,
+      "ticks_b": 395.6976464646465
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.rol32.bmi2.zero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r32_rm32_r32 VEX_Shrx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": -0.027828282828295414,
+      "feature": "bmi2",
+      "paired_t": -0.3190415436214816,
+      "status": "no-signal",
+      "ticks_a": 528.4805858585859,
+      "ticks_b": 528.5084141414142
+    },
+    {
+      "a": [
+        0,
+        31
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.rol32.bmi2.nonzero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r32_rm32_r32 VEX_Shrx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": -0.1354949494949551,
+      "feature": "bmi2",
+      "paired_t": -1.5063045288890082,
+      "status": "no-signal",
+      "ticks_a": 528.5982323232323,
+      "ticks_b": 528.7337272727273
+    },
+    {
+      "a": [
+        0,
+        33
+      ],
+      "b": [
+        0,
+        32
+      ],
+      "case": "rotate.rol32.bmi2.masked",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r32_rm32_r32 VEX_Shrx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": 0.012090909090943569,
+      "feature": "bmi2",
+      "paired_t": 0.1375074048107966,
+      "status": "no-signal",
+      "ticks_a": 548.7092525252525,
+      "ticks_b": 548.6971616161616
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.rol32.bmi2.data",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r32_rm32_r32 VEX_Shrx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": -0.24085858585863207,
+      "feature": "bmi2",
+      "paired_t": -2.701196714391527,
+      "status": "no-signal",
+      "ticks_a": 554.7641111111111,
+      "ticks_b": 555.0049696969697
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.ror32.cl.zero",
+      "code": "Ror_rm32_CL",
+      "delta_ticks": -54.2467272727273,
+      "feature": "baseline",
+      "paired_t": -627.9255209191124,
+      "status": "investigate",
+      "ticks_a": 312.7753131313131,
+      "ticks_b": 367.0220404040404
+    },
+    {
+      "a": [
+        0,
+        31
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.ror32.cl.nonzero",
+      "code": "Ror_rm32_CL",
+      "delta_ticks": -0.08194949494946968,
+      "feature": "baseline",
+      "paired_t": -1.1568037359728152,
+      "status": "no-signal",
+      "ticks_a": 307.63552525252527,
+      "ticks_b": 307.71747474747474
+    },
+    {
+      "a": [
+        0,
+        33
+      ],
+      "b": [
+        0,
+        32
+      ],
+      "case": "rotate.ror32.cl.masked",
+      "code": "Ror_rm32_CL",
+      "delta_ticks": -52.96681818181821,
+      "feature": "baseline",
+      "paired_t": -520.575009634865,
+      "status": "investigate",
+      "ticks_a": 305.8731313131313,
+      "ticks_b": 358.8399494949495
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.ror32.cl.data",
+      "code": "Ror_rm32_CL",
+      "delta_ticks": -58.8023131313131,
+      "feature": "baseline",
+      "paired_t": -399.1804675515977,
+      "status": "investigate",
+      "ticks_a": 338.8540606060606,
+      "ticks_b": 397.6563737373737
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.ror32.bmi2.zero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r32_rm32_r32 VEX_Shlx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": 0.002494949495030596,
+      "feature": "bmi2",
+      "paired_t": 0.022834550373808292,
+      "status": "no-signal",
+      "ticks_a": 648.6797676767677,
+      "ticks_b": 648.6772727272727
+    },
+    {
+      "a": [
+        0,
+        31
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.ror32.bmi2.nonzero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r32_rm32_r32 VEX_Shlx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": 0.08252525252521536,
+      "feature": "bmi2",
+      "paired_t": 0.8461572651995455,
+      "status": "no-signal",
+      "ticks_a": 614.1183838383838,
+      "ticks_b": 614.0358585858586
+    },
+    {
+      "a": [
+        0,
+        33
+      ],
+      "b": [
+        0,
+        32
+      ],
+      "case": "rotate.ror32.bmi2.masked",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r32_rm32_r32 VEX_Shlx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": -0.012858585858566585,
+      "feature": "bmi2",
+      "paired_t": -0.12855396601314262,
+      "status": "no-signal",
+      "ticks_a": 627.9505757575757,
+      "ticks_b": 627.9634343434343
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.ror32.bmi2.data",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r32_rm32_r32 VEX_Shlx_r32_rm32_r32 Or_rm32_r32",
+      "delta_ticks": 0.035505050505094005,
+      "feature": "bmi2",
+      "paired_t": 0.32689388744700315,
+      "status": "no-signal",
+      "ticks_a": 688.3836262626263,
+      "ticks_b": 688.3481212121212
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.rol64.cl.zero",
+      "code": "Rol_rm64_CL",
+      "delta_ticks": -61.70432323232325,
+      "feature": "baseline",
+      "paired_t": -418.10672839293414,
+      "status": "investigate",
+      "ticks_a": 354.63730303030303,
+      "ticks_b": 416.3416262626263
+    },
+    {
+      "a": [
+        0,
+        63
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.rol64.cl.nonzero",
+      "code": "Rol_rm64_CL",
+      "delta_ticks": -0.04241414141409905,
+      "feature": "baseline",
+      "paired_t": -0.5548703758558291,
+      "status": "no-signal",
+      "ticks_a": 370.86944444444447,
+      "ticks_b": 370.91185858585857
+    },
+    {
+      "a": [
+        0,
+        65
+      ],
+      "b": [
+        0,
+        64
+      ],
+      "case": "rotate.rol64.cl.masked",
+      "code": "Rol_rm64_CL",
+      "delta_ticks": -59.79127272727271,
+      "feature": "baseline",
+      "paired_t": -333.91788081792623,
+      "status": "investigate",
+      "ticks_a": 343.05747474747477,
+      "ticks_b": 402.8487474747475
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.rol64.cl.data",
+      "code": "Rol_rm64_CL",
+      "delta_ticks": -56.93935353535352,
+      "feature": "baseline",
+      "paired_t": -340.8425609726122,
+      "status": "investigate",
+      "ticks_a": 327.6738080808081,
+      "ticks_b": 384.6131616161616
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.rol64.bmi2.zero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r64_rm64_r64 VEX_Shrx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": -0.15564646464645193,
+      "feature": "bmi2",
+      "paired_t": -1.6575482794551368,
+      "status": "no-signal",
+      "ticks_a": 569.6050303030303,
+      "ticks_b": 569.7606767676767
+    },
+    {
+      "a": [
+        0,
+        63
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.rol64.bmi2.nonzero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r64_rm64_r64 VEX_Shrx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": -0.031090909090949026,
+      "feature": "bmi2",
+      "paired_t": -0.37503801225968275,
+      "status": "no-signal",
+      "ticks_a": 594.8771414141414,
+      "ticks_b": 594.9082323232324
+    },
+    {
+      "a": [
+        0,
+        65
+      ],
+      "b": [
+        0,
+        64
+      ],
+      "case": "rotate.rol64.bmi2.masked",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r64_rm64_r64 VEX_Shrx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": -0.0550808080807883,
+      "feature": "bmi2",
+      "paired_t": -0.5457871135513035,
+      "status": "no-signal",
+      "ticks_a": 587.2293535353535,
+      "ticks_b": 587.2844343434343
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.rol64.bmi2.data",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shlx_r64_rm64_r64 VEX_Shrx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": -0.0575757575758189,
+      "feature": "bmi2",
+      "paired_t": -0.6252604382340503,
+      "status": "no-signal",
+      "ticks_a": 579.2330404040404,
+      "ticks_b": 579.2906161616162
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.ror64.cl.zero",
+      "code": "Ror_rm64_CL",
+      "delta_ticks": -59.41300000000001,
+      "feature": "baseline",
+      "paired_t": -353.1693121896772,
+      "status": "investigate",
+      "ticks_a": 340.38730303030303,
+      "ticks_b": 399.80030303030304
+    },
+    {
+      "a": [
+        0,
+        63
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.ror64.cl.nonzero",
+      "code": "Ror_rm64_CL",
+      "delta_ticks": 0.050282828282831815,
+      "feature": "baseline",
+      "paired_t": 0.6999252050941258,
+      "status": "no-signal",
+      "ticks_a": 336.5809696969697,
+      "ticks_b": 336.53068686868687
+    },
+    {
+      "a": [
+        0,
+        65
+      ],
+      "b": [
+        0,
+        64
+      ],
+      "case": "rotate.ror64.cl.masked",
+      "code": "Ror_rm64_CL",
+      "delta_ticks": -60.13077777777778,
+      "feature": "baseline",
+      "paired_t": -322.8230170119331,
+      "status": "investigate",
+      "ticks_a": 346.6417575757576,
+      "ticks_b": 406.7725353535354
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.ror64.cl.data",
+      "code": "Ror_rm64_CL",
+      "delta_ticks": -56.95585858585861,
+      "feature": "baseline",
+      "paired_t": -402.67369047589,
+      "status": "investigate",
+      "ticks_a": 326.94969696969696,
+      "ticks_b": 383.90555555555557
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "rotate.ror64.bmi2.zero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r64_rm64_r64 VEX_Shlx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": 0.005757575757570521,
+      "feature": "bmi2",
+      "paired_t": 0.06323682978685115,
+      "status": "no-signal",
+      "ticks_a": 506.1087575757576,
+      "ticks_b": 506.103
+    },
+    {
+      "a": [
+        0,
+        63
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "rotate.ror64.bmi2.nonzero",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r64_rm64_r64 VEX_Shlx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": 0.05143434343432318,
+      "feature": "bmi2",
+      "paired_t": 0.638297484306268,
+      "status": "no-signal",
+      "ticks_a": 510.99041414141413,
+      "ticks_b": 510.9389797979798
+    },
+    {
+      "a": [
+        0,
+        65
+      ],
+      "b": [
+        0,
+        64
+      ],
+      "case": "rotate.ror64.bmi2.masked",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r64_rm64_r64 VEX_Shlx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": 0.10114141414146616,
+      "feature": "bmi2",
+      "paired_t": 1.1468350718486964,
+      "status": "no-signal",
+      "ticks_a": 532.8202626262627,
+      "ticks_b": 532.7191212121212
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "rotate.ror64.bmi2.data",
+      "code": "Mov_rm32_r32 Neg_rm32 VEX_Shrx_r64_rm64_r64 VEX_Shlx_r64_rm64_r64 Or_rm64_r64",
+      "delta_ticks": -0.03396969696973429,
+      "feature": "bmi2",
+      "paired_t": -0.35601870861817314,
+      "status": "no-signal",
+      "ticks_a": 565.0709393939394,
+      "ticks_b": 565.1049090909091
+    }
+  ],
+  "schema": 1,
+  "seed": 27397,
+  "swapped": true,
+  "threshold": 4.5
+}

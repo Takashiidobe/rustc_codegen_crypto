@@ -15,6 +15,9 @@ pub type Kernel = unsafe extern "C" fn(u64, u64) -> Measurement;
 
 macro_rules! kernel {
     ($name:ident, $setup:expr, $body:expr) => {
+        kernel!($name, $setup, $body, LENGTH);
+    };
+    ($name:ident, $setup:expr, $body:expr, $length:expr) => {
         global_asm!(
             ".text", ".p2align 6",
             concat!(".globl ", stringify!($name)),
@@ -30,7 +33,7 @@ macro_rules! kernel {
             "rdtscp", "lfence",
             "shl rdx, 32", "or rax, rdx", "sub rax, r8", "mov rdx, rdi", "ret",
             concat!(".size ", stringify!($name), ", .-", stringify!($name)),
-            length = const LENGTH,
+            length = const $length,
         );
         unsafe extern "C" {
             fn $name(lhs: u64, rhs: u64) -> Measurement;
@@ -84,14 +87,24 @@ pub struct Case {
 impl Case {
     pub fn supported(&self) -> bool {
         match self.feature {
+            "popcnt" => is_x86_feature_detected!("popcnt"),
+            "bmi1" => is_x86_feature_detected!("bmi1"),
+            "lzcnt" => is_x86_feature_detected!("lzcnt"),
             "bmi2" => is_x86_feature_detected!("bmi2"),
             "adx" => is_x86_feature_detected!("adx"),
             "baseline" => true,
+            "avx2" => is_x86_feature_detected!("avx2"),
+            "avx512f" => is_x86_feature_detected!("avx512f"),
             "avx-ssse3" => is_x86_feature_detected!("avx") && is_x86_feature_detected!("ssse3"),
             "avx-pclmul" => {
                 is_x86_feature_detected!("avx") && is_x86_feature_detected!("pclmulqdq")
             }
             "avx-aes" => is_x86_feature_detected!("avx") && is_x86_feature_detected!("aes"),
+            "avx2-avx512vl" => {
+                is_x86_feature_detected!("avx2")
+                    && is_x86_feature_detected!("avx512f")
+                    && is_x86_feature_detected!("avx512vl")
+            }
             "avx512vl" => {
                 is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vl")
             }
@@ -106,10 +119,10 @@ const Y: u64 = 0x93c5_68df_e120_7ab3;
 const MAX: u64 = u64::MAX;
 
 macro_rules! case {
-    ($name:expr, $code:ident, $kernel:ident, $a:expr, $b:expr, $feature:literal) => {
+    ($name:expr, $($code:ident)+, $kernel:ident, $a:expr, $b:expr, $feature:literal) => {
         Case {
             name: $name,
-            code: stringify!($code),
+            code: stringify!($($code)+),
             kernel: $kernel,
             #[cfg(test)]
             symbol: stringify!($kernel),
@@ -173,8 +186,14 @@ const CASES: &[Case] = &[
     case!("adox.carry", Adox_r64_rm64, ct_adox, (X, 0), (X, MAX), "adx"),
 ];
 
+mod bmi1;
 mod bmi2;
+mod double;
 mod flags;
+mod lanes;
+mod popcnt;
+mod rotate;
+mod scan;
 mod vector;
 
 pub fn cases() -> impl Iterator<Item = Case> {
@@ -183,8 +202,24 @@ pub fn cases() -> impl Iterator<Item = Case> {
         .chain(flags::CONDITIONS)
         .chain(flags::CARRY)
         .chain(vector::CASES)
+        .chain(bmi1::EXTRACT)
+        .chain(bmi1::LOW_BIT)
         .chain(bmi2::CASES)
+        .chain(rotate::CASES)
+        .chain(scan::CASES)
+        .chain(popcnt::CASES)
+        .chain(double::CASES)
+        .chain(lanes::CASES)
+        .chain(lanes::SCALAR)
         .copied()
+}
+
+#[cfg(test)]
+fn has_rdtscp() -> bool {
+    std::fs::read_to_string("/proc/cpuinfo")
+        .unwrap()
+        .split_whitespace()
+        .any(|f| f == "rdtscp")
 }
 
 #[cfg(test)]
@@ -215,40 +250,77 @@ mod tests {
                 .iter()
                 .rposition(|i| i.code() == Code::Rdtscp)
                 .unwrap();
-            let stride = if flags::CARRY.iter().any(|c| c.symbol == case.symbol) {
-                2
-            } else {
-                1
-            };
-            let body = &insts[end - LENGTH * stride..end];
-            let code = body[stride - 1].code();
-            assert_eq!(format!("{code:?}"), case.code);
-            let bmi2 = bmi2::CASES.iter().any(|c| c.symbol == case.symbol);
-            if matches!(
-                code,
-                Code::Shl_rm32_CL
-                    | Code::Shl_rm64_CL
-                    | Code::Shr_rm32_CL
-                    | Code::Shr_rm64_CL
-                    | Code::Sar_rm32_CL
-                    | Code::Sar_rm64_CL
-                    | Code::VEX_Bzhi_r32_rm32_r32
-                    | Code::VEX_Bzhi_r64_rm64_r64
-                    | Code::VEX_Pdep_r32_r32_rm32
-                    | Code::VEX_Pdep_r64_r64_rm64
-                    | Code::VEX_Pext_r32_r32_rm32
-                    | Code::VEX_Pext_r64_r64_rm64
-            ) {
-                assert!(matches!(form(code), Form::Forbidden));
-            } else {
-                assert!(matches!(form(code), Form::NoMemory | Form::Memory));
+            let mut expected: Vec<_> = case.code.split_whitespace().collect();
+            if flags::CARRY.iter().any(|c| c.symbol == case.symbol) {
+                expected.insert(0, "Mov_rm64_r64");
             }
-            for step in body.chunks_exact(stride) {
-                if stride == 2 {
-                    assert_eq!(step[0].code(), Code::Mov_rm64_r64);
+            let stride = expected.len();
+            let body = &insts[end - LENGTH * stride..end];
+            let bmi2 = bmi2::CASES.iter().any(|c| c.symbol == case.symbol);
+            for (op, expected) in body.iter().zip(expected.iter().cycle()) {
+                let code = op.code();
+                assert_eq!(format!("{code:?}"), *expected, "{}", case.name);
+                if matches!(
+                    code,
+                    Code::VEX_Vmovq_xmm_rm64
+                        | Code::VEX_Vpsllvq_xmm_xmm_xmmm128
+                        | Code::VEX_Vpsllvq_ymm_ymm_ymmm256
+                        | Code::EVEX_Vpsllvq_zmm_k1z_zmm_zmmm512b64
+                        | Code::VEX_Vpsrlvq_xmm_xmm_xmmm128
+                        | Code::VEX_Vpsrlvq_ymm_ymm_ymmm256
+                        | Code::EVEX_Vpsrlvq_zmm_k1z_zmm_zmmm512b64
+                        | Code::VEX_Vpsravd_xmm_xmm_xmmm128
+                        | Code::VEX_Vpsravd_ymm_ymm_ymmm256
+                        | Code::EVEX_Vpsravd_zmm_k1z_zmm_zmmm512b32
+                        | Code::EVEX_Vprolvq_xmm_k1z_xmm_xmmm128b64
+                        | Code::EVEX_Vprolvq_ymm_k1z_ymm_ymmm256b64
+                        | Code::EVEX_Vprolvq_zmm_k1z_zmm_zmmm512b64
+                        | Code::EVEX_Vprorvq_xmm_k1z_xmm_xmmm128b64
+                        | Code::EVEX_Vprorvq_ymm_k1z_ymm_ymmm256b64
+                        | Code::EVEX_Vprorvq_zmm_k1z_zmm_zmmm512b64
+                        | Code::VEX_Bextr_r32_rm32_r32
+                        | Code::VEX_Bextr_r64_rm64_r64
+                        | Code::VEX_Blsi_r32_rm32
+                        | Code::VEX_Blsi_r64_rm64
+                        | Code::VEX_Blsmsk_r32_rm32
+                        | Code::VEX_Blsmsk_r64_rm64
+                        | Code::VEX_Blsr_r32_rm32
+                        | Code::VEX_Blsr_r64_rm64
+                        | Code::Popcnt_r32_rm32
+                        | Code::Popcnt_r64_rm64
+                        | Code::Shld_rm32_r32_CL
+                        | Code::Shld_rm64_r64_CL
+                        | Code::Shrd_rm32_r32_CL
+                        | Code::Shrd_rm64_r64_CL
+                        | Code::Shld_rm32_r32_imm8
+                        | Code::Shld_rm64_r64_imm8
+                        | Code::Shrd_rm32_r32_imm8
+                        | Code::Shrd_rm64_r64_imm8
+                        | Code::Bsf_r32_rm32
+                        | Code::Bsf_r64_rm64
+                        | Code::Bsr_r32_rm32
+                        | Code::Bsr_r64_rm64
+                        | Code::Tzcnt_r32_rm32
+                        | Code::Tzcnt_r64_rm64
+                        | Code::Lzcnt_r32_rm32
+                        | Code::Lzcnt_r64_rm64
+                        | Code::Shl_rm32_CL
+                        | Code::Shl_rm64_CL
+                        | Code::Shr_rm32_CL
+                        | Code::Shr_rm64_CL
+                        | Code::Sar_rm32_CL
+                        | Code::Sar_rm64_CL
+                        | Code::VEX_Bzhi_r32_rm32_r32
+                        | Code::VEX_Bzhi_r64_rm64_r64
+                        | Code::VEX_Pdep_r32_r32_rm32
+                        | Code::VEX_Pdep_r64_r64_rm64
+                        | Code::VEX_Pext_r32_r32_rm32
+                        | Code::VEX_Pext_r64_r64_rm64
+                ) {
+                    assert!(matches!(form(code), Form::Forbidden));
+                } else {
+                    assert!(matches!(form(code), Form::NoMemory | Form::Memory));
                 }
-                let op = step.last().unwrap();
-                assert_eq!(op.code(), code);
                 if bmi2 {
                     let (data, count) = if case.code.contains("32") {
                         (Register::EDI, Register::ESI)
