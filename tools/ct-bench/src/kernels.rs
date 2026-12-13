@@ -87,6 +87,15 @@ impl Case {
             "bmi2" => is_x86_feature_detected!("bmi2"),
             "adx" => is_x86_feature_detected!("adx"),
             "baseline" => true,
+            "avx-ssse3" => is_x86_feature_detected!("avx") && is_x86_feature_detected!("ssse3"),
+            "avx-pclmul" => {
+                is_x86_feature_detected!("avx") && is_x86_feature_detected!("pclmulqdq")
+            }
+            "avx-aes" => is_x86_feature_detected!("avx") && is_x86_feature_detected!("aes"),
+            "avx512vl" => {
+                is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vl")
+            }
+            "sha" => is_x86_feature_detected!("sha"),
             _ => unreachable!(),
         }
     }
@@ -165,12 +174,14 @@ const CASES: &[Case] = &[
 ];
 
 mod flags;
+mod vector;
 
 pub fn cases() -> impl Iterator<Item = Case> {
     CASES
         .iter()
         .chain(flags::CONDITIONS)
         .chain(flags::CARRY)
+        .chain(vector::CASES)
         .copied()
 }
 

@@ -89,3 +89,18 @@ operations. The reported time includes those MOVs.
 
 The [original ADX cases](src/kernels.rs) change both the addend and incoming
 carry. Use `--filter flags.ad` to separate these effects.
+
+## Test vector and cryptographic instructions
+
+Use `--filter vector.` for VPSHUFB and VPTERNLOGD, or `--filter crypto.` for
+PCLMULQDQ, AES rounds, and SHA-256 instructions. Unsupported instruction sets
+are skipped. The shuffle cases compare selecting bytes with zeroing all or some
+bytes. The ternary logic cases use XOR, choose, and majority truth tables.
+The crypto cases compare sparse and dense inputs or round operands.
+
+These are dependent chains: the destination evolves on each instruction, so
+initial input density does not describe every operation in the chain. In
+particular, repeated zeroing shuffles can drive the destination to zero. The
+SHA round instruction uses its implicit XMM0 input. Setup is included in the
+timed interval. Results apply only to the tested CPU and inputs; a missing signal
+is not proof of constant-time execution.
