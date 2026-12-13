@@ -20,6 +20,7 @@ mod audit;
 mod egraph;
 mod emit;
 mod error;
+mod features;
 mod forms;
 mod ir;
 mod lower;
@@ -88,14 +89,16 @@ impl CodegenBackend for CryptoCodegenBackend {
             "avx2", "avx512f", "avx512vl", "avx512bw", "avx512dq", "x87",
         ];
         let cpu = sess.opts.cg.target_cpu.as_deref().unwrap_or(&sess.target.cpu);
+        let features = features::TargetFeatures::for_cpu(cpu);
         TargetConfig {
             internal_target_features: internal_target_features::<0>(
                 sess,
                 |_| Default::default(),
-                |feature| {
-                    default_features.contains(&feature)
-                        || (matches!(feature, "bmi1" | "bmi2" | "adx")
-                            && matches!(cpu, "x86-64-v3" | "x86-64-v4" | "skylake" | "skylake-avx512"))
+                |feature| match feature {
+                    "bmi1" => features.bmi1,
+                    "bmi2" => features.bmi2,
+                    "adx" => features.adx,
+                    _ => default_features.contains(&feature),
                 },
             ),
             has_reliable_f16: false,

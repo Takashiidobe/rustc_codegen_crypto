@@ -146,6 +146,10 @@ mod tests {
     fn forbidden_forms_and_prefixes() {
         for (name, bytes) in [
             ("div", &[0x48, 0xf7, 0xf1][..]),
+            ("shl rax, cl", &[0x48, 0xd3, 0xe0]),
+            ("shr eax, cl", &[0xd3, 0xe8]),
+            ("sar rax, cl", &[0x48, 0xd3, 0xf8]),
+            ("shlx rax, [rdi], rsi", &[0xc4, 0xe2, 0xc9, 0xf7, 0x07]),
             ("idiv", &[0x48, 0xf7, 0xf9]),
             ("mov cr0", &[0x0f, 0x20, 0xc0]),
             ("ret imm16", &[0xc2, 0, 0]),

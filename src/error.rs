@@ -101,6 +101,13 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::lower::division_unsupported))]
     DivisionUnsupported { span: Span },
 
+    #[error("variable shifts require BMI2 for constant-time code generation")]
+    #[diagnostic(
+        code(crypto::codegen::variable_shift_requires_bmi2),
+        help("use a constant shift count or enable `-Ctarget-feature=+bmi2` on a supported CPU")
+    )]
+    VariableShiftRequiresBmi2 { span: Span },
+
     #[error("unsupported binary operator `{op}`")]
     #[diagnostic(code(crypto::lower::unsupported_binop))]
     UnsupportedBinOp { span: Span, op: String },
@@ -180,6 +187,7 @@ impl CodegenError {
             | Self::RuntimeChecksUnsupported { span }
             | Self::UnsupportedRvalue { span }
             | Self::DivisionUnsupported { span }
+            | Self::VariableShiftRequiresBmi2 { span }
             | Self::UnsupportedBinOp { span, .. } => Some(span),
             Self::UnsupportedArch { .. }
             | Self::IncrementalUnsupported

@@ -1,0 +1,169 @@
+{
+  "block_size": 100,
+  "chain_length": 256,
+  "controls_ok": true,
+  "host": {
+    "cpu": 3,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "3,9",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": 0.15315151515153502,
+      "feature": "baseline",
+      "paired_t": 1.2766497416883393,
+      "status": "ok",
+      "ticks_a": 754.6414242424243,
+      "ticks_b": 754.4882727272727
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": 0.07062626262626281,
+      "feature": "baseline",
+      "paired_t": 0.6390949680665065,
+      "status": "ok",
+      "ticks_a": 328.8080505050505,
+      "ticks_b": 328.73742424242425
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -763.5956060606061,
+      "feature": "baseline",
+      "paired_t": -595.6136028282557,
+      "status": "ok",
+      "ticks_a": 87.23130303030302,
+      "ticks_b": 850.8269090909091
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        9259542123273814144
+      ],
+      "case": "vector.pshufb.zero",
+      "code": "VEX_Vpshufb_xmm_xmm_xmmm128",
+      "delta_ticks": -0.27655555555554656,
+      "feature": "avx-ssse3",
+      "paired_t": -2.013121734187836,
+      "status": "no-signal",
+      "ticks_a": 644.3575555555556,
+      "ticks_b": 644.6341111111111
+    },
+    {
+      "a": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "b": [
+        15245013972169219465,
+        9729610299404878080
+      ],
+      "case": "vector.pshufb.mixed",
+      "code": "VEX_Vpshufb_xmm_xmm_xmmm128",
+      "delta_ticks": 0.19940404040403337,
+      "feature": "avx-ssse3",
+      "paired_t": 1.3279874236459104,
+      "status": "no-signal",
+      "ticks_a": 617.5614141414142,
+      "ticks_b": 617.3620101010101
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "vector.ternlog.xor",
+      "code": "EVEX_Vpternlogd_xmm_k1z_xmm_xmmm128b32_imm8",
+      "delta_ticks": 0.0652525252525038,
+      "feature": "avx512vl",
+      "paired_t": 0.809941033967972,
+      "status": "no-signal",
+      "ticks_a": 433.85578787878785,
+      "ticks_b": 433.79053535353535
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "vector.ternlog.choose",
+      "code": "EVEX_Vpternlogd_xmm_k1z_xmm_xmmm128b32_imm8",
+      "delta_ticks": 0.15238383838385516,
+      "feature": "avx512vl",
+      "paired_t": 1.1255567615387605,
+      "status": "no-signal",
+      "ticks_a": 408.39444444444445,
+      "ticks_b": 408.2420606060606
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "vector.ternlog.majority",
+      "code": "EVEX_Vpternlogd_xmm_k1z_xmm_xmmm128b32_imm8",
+      "delta_ticks": 0.13894949494948605,
+      "feature": "avx512vl",
+      "paired_t": 1.4117609914569689,
+      "status": "no-signal",
+      "ticks_a": 389.7692626262626,
+      "ticks_b": 389.63031313131313
+    }
+  ],
+  "schema": 1,
+  "seed": 25859,
+  "swapped": false,
+  "threshold": 4.5
+}

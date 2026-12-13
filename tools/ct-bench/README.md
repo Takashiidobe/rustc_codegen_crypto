@@ -7,7 +7,7 @@ suite uses iced-x86 to decode the assembled chains and check their instruction
 codes against [the backend allowlist](../../src/forms.rs).
 
 Read the [Ryzen 5 7600 findings](FINDINGS.md) for shifts, rotates, conditional
-instructions and carry arithmetic.
+instructions, carry arithmetic, BMI2, vector and crypto cases.
 
 ## Run on your CPU
 
@@ -104,3 +104,22 @@ particular, repeated zeroing shuffles can drive the destination to zero. The
 SHA round instruction uses its implicit XMM0 input. Setup is included in the
 timed interval. Results apply only to the tested CPU and inputs; a missing signal
 is not proof of constant-time execution.
+
+## Test BMI2 instructions
+
+Run `--filter bmi2.` for the [32-bit and 64-bit register cases](src/kernels/bmi2.rs).
+The backend permits register-only SHLX, SHRX and SARX. It rejects BZHI,
+PDEP, PEXT and the legacy CL shifts. The decoder test checks the allowlist
+and verifies that each BMI2 operation feeds its result back into the data
+operand while the count, index or mask stays fixed.
+
+- SHLX, SHRX and SARX shift zero. For width W, compare counts 0 vs 1,
+  1 vs W−1 and W vs W+1. Use `--filter shl64.` to compare with legacy SHL.
+- BZHI also uses zero data. Compare indices 0 vs 1, W−1 vs W and W vs 255.
+- PDEP and PEXT compare empty vs full masks with data 0, one bit vs all bits
+  with data 1, and contiguous vs alternating masks of equal population with
+  data 1. Both layouts include bit zero. A separate case compares zero vs
+  all ones under a full mask.
+
+Each input keeps the data value unchanged across the entire chain. These cases
+do not measure a dependency through the count, index or mask.

@@ -122,13 +122,18 @@ pub(crate) fn form(code: Code) -> Form {
         | Xor_rm64_imm32
         | Xor_rm64_imm8
         | Xor_rm64_r64 => Form::NoMemory,
+        VEX_Shlx_r32_rm32_r32
+        | VEX_Shlx_r64_rm64_r64
+        | VEX_Shrx_r32_rm32_r32
+        | VEX_Shrx_r64_rm64_r64
+        | VEX_Sarx_r32_rm32_r32
+        | VEX_Sarx_r64_rm64_r64 => Form::NoMemory,
         Rol_rm16_1 | Rol_rm16_CL | Rol_rm16_imm8 | Rol_rm32_1 | Rol_rm32_CL | Rol_rm32_imm8
         | Rol_rm64_1 | Rol_rm64_CL | Rol_rm64_imm8 | Rol_rm8_1 | Rol_rm8_CL | Rol_rm8_imm8
         | Ror_rm16_1 | Ror_rm16_CL | Ror_rm16_imm8 | Ror_rm32_1 | Ror_rm32_CL | Ror_rm32_imm8
         | Ror_rm64_1 | Ror_rm64_CL | Ror_rm64_imm8 | Ror_rm8_1 | Ror_rm8_CL | Ror_rm8_imm8
-        | Sar_rm32_1 | Sar_rm32_CL | Sar_rm32_imm8 | Sar_rm64_1 | Sar_rm64_CL | Sar_rm64_imm8
-        | Shl_rm32_1 | Shl_rm32_CL | Shl_rm32_imm8 | Shl_rm64_1 | Shl_rm64_CL | Shl_rm64_imm8
-        | Shr_rm32_1 | Shr_rm32_CL | Shr_rm32_imm8 | Shr_rm64_1 | Shr_rm64_CL | Shr_rm64_imm8 => {
+        | Sar_rm32_1 | Sar_rm32_imm8 | Sar_rm64_1 | Sar_rm64_imm8 | Shl_rm32_1 | Shl_rm32_imm8
+        | Shl_rm64_1 | Shl_rm64_imm8 | Shr_rm32_1 | Shr_rm32_imm8 | Shr_rm64_1 | Shr_rm64_imm8 => {
             Form::NoMemory
         }
         EVEX_Vmovdqa32_xmm_k1z_xmmm128

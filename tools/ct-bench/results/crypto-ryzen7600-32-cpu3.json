@@ -1,0 +1,187 @@
+{
+  "block_size": 100,
+  "chain_length": 32,
+  "controls_ok": true,
+  "host": {
+    "cpu": 3,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "3,9",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": 0.026292929292907274,
+      "feature": "baseline",
+      "paired_t": 0.46658942213228416,
+      "status": "ok",
+      "ticks_a": 176.7771515151515,
+      "ticks_b": 176.7508585858586
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": 0.03243434343434615,
+      "feature": "baseline",
+      "paired_t": 0.8177327032402516,
+      "status": "ok",
+      "ticks_a": 107.41525252525253,
+      "ticks_b": 107.38281818181818
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -92.37857575757575,
+      "feature": "baseline",
+      "paired_t": -553.941657404476,
+      "status": "ok",
+      "ticks_a": 87.39654545454546,
+      "ticks_b": 179.7751212121212
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "case": "crypto.pclmul.density",
+      "code": "VEX_Vpclmulqdq_xmm_xmm_xmmm128_imm8",
+      "delta_ticks": -0.04107070707070193,
+      "feature": "avx-pclmul",
+      "paired_t": -0.5296823365995884,
+      "status": "no-signal",
+      "ticks_a": 215.72273737373737,
+      "ticks_b": 215.76380808080808
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "crypto.aesenc.density",
+      "code": "VEX_Vaesenc_xmm_xmm_xmmm128",
+      "delta_ticks": -0.09231313131311936,
+      "feature": "avx-aes",
+      "paired_t": -1.5378149811062807,
+      "status": "no-signal",
+      "ticks_a": 220.74065656565656,
+      "ticks_b": 220.83296969696968
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "crypto.aesdec.density",
+      "code": "VEX_Vaesdec_xmm_xmm_xmmm128",
+      "delta_ticks": -0.0019191919191712259,
+      "feature": "avx-aes",
+      "paired_t": -0.032572585481249604,
+      "status": "no-signal",
+      "ticks_a": 210.93972727272728,
+      "ticks_b": 210.94164646464645
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "crypto.sha256msg1.density",
+      "code": "Sha256msg1_xmm_xmmm128",
+      "delta_ticks": 0.057191919191922125,
+      "feature": "sha",
+      "paired_t": 0.9819879340155959,
+      "status": "no-signal",
+      "ticks_a": 179.8071717171717,
+      "ticks_b": 179.7499797979798
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "crypto.sha256msg2.density",
+      "code": "Sha256msg2_xmm_xmmm128",
+      "delta_ticks": -0.0028787878787852605,
+      "feature": "sha",
+      "paired_t": -0.045057785232481516,
+      "status": "no-signal",
+      "ticks_a": 224.01518181818182,
+      "ticks_b": 224.0180606060606
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "case": "crypto.sha256rnds2.density",
+      "code": "Sha256rnds2_xmm_xmmm128",
+      "delta_ticks": -0.06026262626261314,
+      "feature": "sha",
+      "paired_t": -0.8636718403196071,
+      "status": "no-signal",
+      "ticks_a": 208.75914141414142,
+      "ticks_b": 208.81940404040404
+    }
+  ],
+  "schema": 1,
+  "seed": 3235,
+  "swapped": false,
+  "threshold": 4.5
+}

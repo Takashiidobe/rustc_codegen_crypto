@@ -173,6 +173,7 @@ const CASES: &[Case] = &[
     case!("adox.carry", Adox_r64_rm64, ct_adox, (X, 0), (X, MAX), "adx"),
 ];
 
+mod bmi2;
 mod flags;
 mod vector;
 
@@ -182,6 +183,7 @@ pub fn cases() -> impl Iterator<Item = Case> {
         .chain(flags::CONDITIONS)
         .chain(flags::CARRY)
         .chain(vector::CASES)
+        .chain(bmi2::CASES)
         .copied()
 }
 
@@ -189,7 +191,7 @@ pub fn cases() -> impl Iterator<Item = Case> {
 mod tests {
     use super::*;
     use crate::forms::{Form, form};
-    use iced_x86::{Code, Decoder, DecoderOptions, OpKind};
+    use iced_x86::{Code, Decoder, DecoderOptions, OpKind, Register};
     use object::{Object, ObjectSection, ObjectSymbol};
 
     #[test]
@@ -221,13 +223,42 @@ mod tests {
             let body = &insts[end - LENGTH * stride..end];
             let code = body[stride - 1].code();
             assert_eq!(format!("{code:?}"), case.code);
-            assert!(matches!(form(code), Form::NoMemory | Form::Memory));
+            let bmi2 = bmi2::CASES.iter().any(|c| c.symbol == case.symbol);
+            if matches!(
+                code,
+                Code::Shl_rm32_CL
+                    | Code::Shl_rm64_CL
+                    | Code::Shr_rm32_CL
+                    | Code::Shr_rm64_CL
+                    | Code::Sar_rm32_CL
+                    | Code::Sar_rm64_CL
+                    | Code::VEX_Bzhi_r32_rm32_r32
+                    | Code::VEX_Bzhi_r64_rm64_r64
+                    | Code::VEX_Pdep_r32_r32_rm32
+                    | Code::VEX_Pdep_r64_r64_rm64
+                    | Code::VEX_Pext_r32_r32_rm32
+                    | Code::VEX_Pext_r64_r64_rm64
+            ) {
+                assert!(matches!(form(code), Form::Forbidden));
+            } else {
+                assert!(matches!(form(code), Form::NoMemory | Form::Memory));
+            }
             for step in body.chunks_exact(stride) {
                 if stride == 2 {
                     assert_eq!(step[0].code(), Code::Mov_rm64_r64);
                 }
                 let op = step.last().unwrap();
                 assert_eq!(op.code(), code);
+                if bmi2 {
+                    let (data, count) = if case.code.contains("32") {
+                        (Register::EDI, Register::ESI)
+                    } else {
+                        (Register::RDI, Register::RSI)
+                    };
+                    assert_eq!(op.op0_register(), data);
+                    assert_eq!(op.op1_register(), data);
+                    assert_eq!(op.op2_register(), count);
+                }
                 assert!(op.op_kinds().all(|kind| matches!(
                     kind,
                     OpKind::Register

@@ -1,0 +1,151 @@
+{
+  "block_size": 100,
+  "chain_length": 32,
+  "controls_ok": true,
+  "host": {
+    "cpu": 3,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "3,9",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": 0.13952525252526016,
+      "feature": "baseline",
+      "paired_t": 2.3744276727312976,
+      "status": "ok",
+      "ticks_a": 221.15961616161616,
+      "ticks_b": 221.0200909090909
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": 0.036464646464651196,
+      "feature": "baseline",
+      "paired_t": 0.6823649412050722,
+      "status": "ok",
+      "ticks_a": 144.52743434343435,
+      "ticks_b": 144.4909696969697
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -113.61769696969698,
+      "feature": "baseline",
+      "paired_t": -288.4102426927789,
+      "status": "ok",
+      "ticks_a": 108.35680808080808,
+      "ticks_b": 221.97450505050506
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "shl64.zero",
+      "code": "Shl_rm64_CL",
+      "delta_ticks": 80.7668888888889,
+      "feature": "baseline",
+      "paired_t": 252.04477005787717,
+      "status": "investigate",
+      "ticks_a": 237.91953535353537,
+      "ticks_b": 157.15264646464647
+    },
+    {
+      "a": [
+        0,
+        1
+      ],
+      "b": [
+        0,
+        63
+      ],
+      "case": "shl64.nonzero",
+      "code": "Shl_rm64_CL",
+      "delta_ticks": -0.05891919191921602,
+      "feature": "baseline",
+      "paired_t": -1.0630312610991421,
+      "status": "no-signal",
+      "ticks_a": 158.20781818181817,
+      "ticks_b": 158.26673737373739
+    },
+    {
+      "a": [
+        0,
+        64
+      ],
+      "b": [
+        0,
+        65
+      ],
+      "case": "shl64.masked",
+      "code": "Shl_rm64_CL",
+      "delta_ticks": 78.0080505050505,
+      "feature": "baseline",
+      "paired_t": 302.8260310281248,
+      "status": "investigate",
+      "ticks_a": 230.22127272727272,
+      "ticks_b": 152.2132222222222
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "shl64.data",
+      "code": "Shl_rm64_CL",
+      "delta_ticks": 77.66566666666665,
+      "feature": "baseline",
+      "paired_t": 305.0281750325105,
+      "status": "investigate",
+      "ticks_a": 229.25841414141414,
+      "ticks_b": 151.59274747474748
+    }
+  ],
+  "schema": 1,
+  "seed": 3235,
+  "swapped": false,
+  "threshold": 4.5
+}

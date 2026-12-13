@@ -59,7 +59,7 @@ impl Fixture {
             "indexed_address" => {
                 cmd.arg("-Ctarget-feature=+avx2");
             }
-            "ct_u128" => {
+            "ct_u128" | "bmi2_shifts" => {
                 cmd.arg("-Ctarget-feature=+bmi2");
             }
             _ => {}

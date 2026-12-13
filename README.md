@@ -31,7 +31,7 @@ inlining and recompiling the kernels with their own backend. Add
 - Straight-line kernels and supported loops with public branch conditions.
 - Selected 128-bit SIMD, AVX2, and AVX-512 integer intrinsics. The backend uses
   a read-only constant pool for vector masks and broadcasts.
-- BMI1 `andn` and BMI2 `rorx` and `mulx` when the corresponding features are
+- BMI1 `andn` and BMI2 `rorx`, `mulx`, `shlx`, `shrx` and `sarx` when the corresponding features are
   enabled. Use `-Ctarget-feature=+bmi1,+bmi2` to enable both explicitly.
 
 The backend lowers MIR into an RVSDG and uses
@@ -41,17 +41,30 @@ analysis, loop-invariant code motion, and dead-code elimination. It uses
 mask-based selects with arithmetic and bitwise instructions, and scrubs
 caller-saved registers and stack slots before `ret`. Before writing the object, the backend decodes
 each function's bytes and checks the instruction forms against the allowlist
-in `src/audit.rs`. It permits register-only conditional moves, checks local
+in `src/forms.rs`. It permits register-only conditional moves, checks local
 branch targets against instruction boundaries, and verifies call and constant
 pool relocation offsets. The audit relies on earlier public-value analysis
 for branch conditions and addresses. Its allowlist assumes data-independent
 operand timing on the target processor.
 
-**Variable shift and rotate counts:** the [instruction benchmarks](tools/ct-bench/README.md)
-found a repeatable timing difference between counts zero and one for register
-shifts and rotates using `CL` on a Ryzen 5 7600. Treat these counts as public
-on that processor. The backend still permits these forms and does not
-enforce this restriction.
+### Variable shifts and target features
+
+Scalar shifts with a runtime count require BMI2, even for public counts. The
+backend emits register-only `shlx`, `shrx` or `sarx` and rejects legacy shifts
+using `CL` in the final audit. Constant shifts still work without BMI2.
+Variable shifts of 128-bit integers remain unsupported.
+
+Enable BMI2 with `-Ctarget-feature=+bmi2` or a CPU such as
+`-Ctarget-cpu=znver4`. For local builds, `-Ctarget-cpu=native` queries the
+build host for BMI1, BMI2 and ADX. Explicit feature overrides take precedence
+over [CPU defaults](src/features.rs). A function can enable BMI2 locally with
+`#[target_feature(enable = "bmi2")]`. Only run that code on supporting CPUs.
+
+The [Ryzen 5 7600 measurements](tools/ct-bench/FINDINGS.md) showed a timing
+difference for zero vs nonzero effective counts on legacy shifts and rotates.
+The BMI2 shifts stayed below the screening threshold on that processor.
+**Keep variable rotate counts public.** The backend still allows `rol` and
+`ror` with a count in `CL`, including recognized shift-and-OR rotate idioms.
 
 Indexed loads and stores require public base
 pointers and indices. Use caller-bounded raw pointer offsets or array access

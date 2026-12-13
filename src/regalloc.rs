@@ -4,8 +4,10 @@ use regalloc2::{
     Allocation, Block, Edit, Function as _, Inst as RInst, InstRange, MachineEnv, Operand, PReg,
     PRegSet, ProgPoint, RegClass, RegallocOptions, SpillSlot, VReg as RVReg,
 };
+use rustc_span::Span;
 
-use crate::error::Result;
+use crate::error::{CodegenError, Result};
+use crate::features::TargetFeatures;
 use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, Terminator, VReg};
 
 const RAX: PReg = PReg::new(0, RegClass::Int);
@@ -353,7 +355,8 @@ enum MOp {
     BinImm { alu: BinAlu, bits: u32, imm: i32 },
     BinMem { alu: BinAlu, bits: u32, offset: i32, scale: Option<u8>, stack_arg: bool },
     VBinMem { op: VBinOp, bits: u32, offset: i32, scale: Option<u8>, stack_arg: bool },
-    Shift { kind: ShiftKind, bits: u32 },
+    ShiftX { kind: ShiftKind, bits: u32 },
+    RotateCl { kind: ShiftKind, bits: u32 },
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool, cmp_bits: u32 },
     CmpImm { cond: CmpCond, signed: bool, imm: i32, cmp_bits: u32 },
@@ -556,12 +559,6 @@ fn rvv(v: VReg) -> RVReg {
     RVReg::new(v.0 as usize, RegClass::Vector)
 }
 
-pub struct BmiFeatures {
-    pub bmi1: bool,
-    pub bmi2: bool,
-    pub adx: bool,
-}
-
 fn is_order_barrier(op: &Op) -> bool {
     matches!(
         op,
@@ -707,7 +704,7 @@ fn schedule_func(func: &FuncIr) -> FuncIr {
     scheduled
 }
 
-fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
+fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc> {
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
     let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
     let mut max_vec_bits: u32 = 0;
@@ -774,6 +771,7 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
         let mut single_use_norm32: Vec<Option<(VReg, bool, usize)>> = vec![None; func.next_vreg as usize];
         let mut folded_select_cmp: Vec<Option<(CmpCond, bool, VReg, VReg)>> = vec![None; bb.insts.len()];
         let mut folded_select_bool8: Vec<Option<VReg>> = vec![None; bb.insts.len()];
+        let mut folded_shift_count = vec![None; bb.insts.len()];
         let mut indexed = vec![None; func.next_vreg as usize];
         let mut address_uses = vec![0; func.next_vreg as usize];
         for inst in &bb.insts {
@@ -893,6 +891,18 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
             let bits = inst.kind.bits;
             if !inst.kind.is_vec && (bits == 32 || bits == 64) {
                 if let Op::And(a, b) = inst.op {
+                    let dst = inst.dst.0 as usize;
+                    if total_uses[dst] == 1
+                        && let Some(user) = last_use[dst]
+                        && let Op::Shl { rhs, bits, .. } | Op::Shr { rhs, bits, .. } = bb.insts[user].op
+                        && rhs == inst.dst
+                        && matches!(bits, 32 | 64)
+                        && imm32_of(b) == Some(bits as i32 - 1)
+                    {
+                        folded_away[idx] = true;
+                        folded_shift_count[user] = Some(a);
+                        continue;
+                    }
                     let pick = |not: VReg, rhs| {
                         single_use_nots[not.0 as usize].map(|(src, idx)| (src, rhs, idx))
                     };
@@ -1527,39 +1537,25 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                 let swap = !is_last_use(a, inst_idx) && is_last_use(b, inst_idx);
                 legal_bin(BinAlu::Xor, bits, d, a, b, &imm32_of, true, swap)
             }
-            Op::Shl { lhs, rhs, bits } => {
-                if let Some(imm) = imm8_of(rhs, bits) {
-                    (
-                        MOp::ShiftImm { kind: ShiftKind::Shl, bits, imm },
-                        vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))],
-                    )
-                } else {
-                    (
-                        MOp::Shift { kind: ShiftKind::Shl, bits },
-                        vec![
-                            Operand::reg_reuse_def(d, 1),
-                            Operand::reg_use(rv(lhs)),
-                            Operand::reg_fixed_use(rv(rhs), RCX),
-                        ],
-                    )
-                }
-            }
-            Op::Shr { lhs, rhs, bits, signed } => {
-                let kind = if signed { ShiftKind::Sar } else { ShiftKind::Shr };
+            Op::Shl { lhs, rhs, bits } | Op::Shr { lhs, rhs, bits, .. } => {
+                let kind = match inst.op {
+                    Op::Shl { .. } => ShiftKind::Shl,
+                    Op::Shr { signed: true, .. } => ShiftKind::Sar,
+                    _ => ShiftKind::Shr,
+                };
                 if let Some(imm) = imm8_of(rhs, bits) {
                     (
                         MOp::ShiftImm { kind, bits, imm },
                         vec![Operand::reg_reuse_def(d, 1), Operand::reg_use(rv(lhs))],
                     )
-                } else {
+                } else if features.bmi2 {
+                    let rhs = folded_shift_count[inst_idx].unwrap_or(rhs);
                     (
-                        MOp::Shift { kind, bits },
-                        vec![
-                            Operand::reg_reuse_def(d, 1),
-                            Operand::reg_use(rv(lhs)),
-                            Operand::reg_fixed_use(rv(rhs), RCX),
-                        ],
+                        MOp::ShiftX { kind, bits },
+                        vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
                     )
+                } else {
+                    return Err(CodegenError::VariableShiftRequiresBmi2 { span });
                 }
             }
             Op::Rol { lhs, rhs, bits } | Op::Ror { lhs, rhs, bits } => {
@@ -1586,7 +1582,7 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
                     )
                 } else {
                     (
-                        MOp::Shift { kind, bits },
+                        MOp::RotateCl { kind, bits },
                         vec![
                             Operand::reg_reuse_def(d, 1),
                             Operand::reg_use(rv(lhs)),
@@ -1766,7 +1762,7 @@ fn legalize(func: &FuncIr, features: BmiFeatures) -> MFunc {
         blocks[bi].preds = std::mem::take(&mut preds[bi]);
     }
 
-    MFunc { insts, blocks, calls, max_call_stack, num_vregs: next_vreg, max_vec_bits }
+    Ok(MFunc { insts, blocks, calls, max_call_stack, num_vregs: next_vreg, max_vec_bits })
 }
 
 fn legal_bin(
@@ -1798,9 +1794,9 @@ fn legal_bin(
     )
 }
 
-pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<EmittedCode> {
+pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<EmittedCode> {
     let scheduled = schedule_func(func);
-    let mfunc = legalize(&scheduled, features);
+    let mfunc = legalize(&scheduled, features, span)?;
     let max_vec_bits = mfunc.max_vec_bits;
     let env = machine_env(max_vec_bits == 512);
     let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
@@ -2472,9 +2468,23 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
                 };
                 emit_vbin_mem(&mut a, op, bits, d, l, mem)?;
             }
-            MOp::Shift { kind, bits } => {
+            MOp::ShiftX { kind, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
-                emit_shift_cl(&mut a, kind, bits, dst)?;
+                let lhs = allocs[1].as_reg().unwrap();
+                let rhs = allocs[2].as_reg().unwrap();
+                match (kind, bits) {
+                    (ShiftKind::Shl, 64) => a.shlx(reg64(dst), reg64(lhs), reg64(rhs))?,
+                    (ShiftKind::Shr, 64) => a.shrx(reg64(dst), reg64(lhs), reg64(rhs))?,
+                    (ShiftKind::Sar, 64) => a.sarx(reg64(dst), reg64(lhs), reg64(rhs))?,
+                    (ShiftKind::Shl, 8 | 16 | 32) => a.shlx(reg32(dst), reg32(lhs), reg32(rhs))?,
+                    (ShiftKind::Shr, 8 | 16 | 32) => a.shrx(reg32(dst), reg32(lhs), reg32(rhs))?,
+                    (ShiftKind::Sar, 8 | 16 | 32) => a.sarx(reg32(dst), reg32(lhs), reg32(rhs))?,
+                    _ => unreachable!("invalid BMI2 shift"),
+                }
+            }
+            MOp::RotateCl { kind, bits } => {
+                let dst = allocs[0].as_reg().unwrap();
+                emit_rotate_cl(&mut a, kind, bits, dst)?;
             }
             MOp::ShiftImm { kind, bits, imm } => {
                 let dst = allocs[0].as_reg().unwrap();
@@ -3046,14 +3056,8 @@ fn emit_bin_imm(a: &mut CodeAssembler, alu: BinAlu, bits: u32, dst: PReg, imm: i
     Ok(())
 }
 
-fn emit_shift_cl(a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg) -> Result<()> {
+fn emit_rotate_cl(a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg) -> Result<()> {
     match (kind, bits) {
-        (ShiftKind::Shl, 32) => a.shl(reg32(dst), cl)?,
-        (ShiftKind::Shr, 32) => a.shr(reg32(dst), cl)?,
-        (ShiftKind::Sar, 32) => a.sar(reg32(dst), cl)?,
-        (ShiftKind::Shl, _) => a.shl(reg64(dst), cl)?,
-        (ShiftKind::Shr, _) => a.shr(reg64(dst), cl)?,
-        (ShiftKind::Sar, _) => a.sar(reg64(dst), cl)?,
         (ShiftKind::Rol, 64) => a.rol(reg64(dst), cl)?,
         (ShiftKind::Rol, 32) => a.rol(reg32(dst), cl)?,
         (ShiftKind::Rol, 16) => a.rol(reg16(dst), cl)?,

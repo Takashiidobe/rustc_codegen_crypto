@@ -1326,6 +1326,11 @@ fn simplify_op(
         Op::Norm { src, kind: target } => {
             if let Some(val) = c(src) {
                 Op::Const(normalize_imm(val, target)?)
+            } else if target.bits < 64 && (target.signed || target.bits < 32)
+                && let Some(Op::Shl { rhs, .. } | Op::Shr { rhs, .. }) = def_op(src)
+                && c(*rhs).is_none()
+            {
+                Op::Norm { src, kind: target }
             } else if kinds[src.0 as usize] == Some(target) {
                 Op::Copy(src)
             } else {
