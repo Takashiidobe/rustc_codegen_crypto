@@ -261,3 +261,38 @@ python3 compare.py results/vshift-*.json
 python3 compare.py results/vrot-*.json
 python3 compare.py results/recheck-rotate-*.json
 ```
+
+## Register permutations, compression, expansion and wide multiplication
+
+None of the 138 [wide register cases](README.md#test-register-permutations-compression-expansion-and-wide-multiplication)
+crossed the screening threshold of |t| ≥ 4.5 on the Ryzen 5 7600. Each case
+ran with 200,000 pairs on CPUs 3 and 5 at chain lengths 32 and 256. CPU 5
+used reversed inputs. All controls passed in all four runs.
+
+| Instruction | Register bits | Cases | Largest absolute t |
+| --- | ---: | ---: | ---: |
+| VPERMB | 512 | 6 | 1.84 |
+| VPERMD | 512 | 6 | 2.15 |
+| VPERMQ | 512 | 6 | 2.42 |
+| VPCOMPRESSB/W/D/Q | 512 | 48 | 2.70 |
+| VPEXPANDB/W/D/Q | 512 | 48 | 3.83 |
+| VPCLMULQDQ | 256, 512 | 12 | 2.74 |
+| VPMADD52LUQ | 512 | 6 | 2.56 |
+| VPMADD52HUQ | 512 | 6 | 1.86 |
+
+The largest statistic came from zero-masked VPEXPANDQ with an empty mask
+versus only bit 0 set. At 256 steps the empty mask was faster by 0.462 TSC
+ticks per chain on CPU 5 and 0.046 on CPU 3. At 32 steps the differences
+had opposite signs across CPUs. We saw no consistent effect of mask
+population or layout across these runs.
+
+The permutation cases varied indices while chaining data. The mask cases
+kept K1 fixed within each chain. These results leave open the cost of
+producing a new index or mask at every step. They also exclude masked
+memory access. The multiplication results cover low-qword selection for
+VPCLMULQDQ and accumulator dependencies for IFMA. This screen cannot
+establish constant-time behavior for other inputs, forms or processors.
+
+```sh
+python3 compare.py results/wide-*.json
+```

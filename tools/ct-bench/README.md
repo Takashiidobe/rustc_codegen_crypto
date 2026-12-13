@@ -202,3 +202,32 @@ The `vrot.*.scalar` cases use the second input directly as a 64-bit count.
 Each repetition moves both inputs from general-purpose registers to XMM,
 rotates, and moves the result back. Compare the same count pairs with the
 64-bit BMI2 expansion under `--filter rotate.`.
+
+## Test register permutations, compression, expansion and wide multiplication
+
+Run the [wide cases](src/kernels/wide.rs) from this directory.
+
+```sh
+cargo +stable run --release --locked -- --filter wide. --samples 200000
+```
+
+Use `--filter wide.vperm`, `wide.vpcompress`, `wide.vpexpand`,
+`wide.vpclmulqdq` or `wide.vpmadd52` to select a family. All use 512-bit
+registers, with an additional 256-bit VPCLMULQDQ chain.
+
+- VPERMB, VPERMD and VPERMQ feed the result back as data while holding the
+  index vector fixed. Each input word supplies eight bytes, repeated as needed
+  and zero-extended to the element width. Cases compare broadcasts from the
+  first and last elements, ascending and descending groups of eight, mixed
+  indices, repeated indices and changes to ignored bits. The `.fixed_data`
+  case keeps every data element zero.
+- VPCOMPRESS and VPEXPAND operate in place on bytes, words, dwords and
+  qwords with a fixed K1 mask per call. Each has merge and zero forms.
+  Cases cover empty, single-bit, half-full, all-but-one and full masks.
+  The `.layout` pair compares contiguous and alternating bits at half
+  population. No load or store uses the mask.
+- VPCLMULQDQ selects the low qword of each input in each 128-bit lane
+  (immediate 0). The product feeds the next step. VPMADD52LUQ and
+  VPMADD52HUQ accumulate the low or high 52 bits of a product starting
+  from zero, with both factors held fixed. Cases vary either or both
+  factors and include zero, sparse, dense and top-bit changes.

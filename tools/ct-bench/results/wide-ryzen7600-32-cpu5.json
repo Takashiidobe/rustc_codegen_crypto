@@ -1,0 +1,2563 @@
+{
+  "block_size": 100,
+  "chain_length": 32,
+  "controls_ok": true,
+  "host": {
+    "cpu": 5,
+    "family": "25",
+    "governor": "powersave",
+    "hypervisor": false,
+    "kernel": "7.3.6-1-cachyos",
+    "microcode": "0xa60120a",
+    "model": "97",
+    "model_name": "AMD Ryzen 5 7600 6-Core Processor",
+    "siblings": "5,11",
+    "stepping": "2",
+    "vendor": "AuthenticAMD"
+  },
+  "pairs": 200000,
+  "results": [
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "control.same",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -0.09288888888889346,
+      "feature": "baseline",
+      "paired_t": -1.214118559467732,
+      "status": "ok",
+      "ticks_a": 135.79568686868686,
+      "ticks_b": 135.88857575757575
+    },
+    {
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        1
+      ],
+      "case": "control.fixed",
+      "code": "Shl_rm64_1",
+      "delta_ticks": 0.024565656565656013,
+      "feature": "baseline",
+      "paired_t": 1.1623943730305106,
+      "status": "ok",
+      "ticks_a": 84.30242424242424,
+      "ticks_b": 84.27785858585858
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "control.skip",
+      "code": "Imul_r64_rm64",
+      "delta_ticks": -68.15415151515151,
+      "feature": "baseline",
+      "paired_t": -909.0947366809426,
+      "status": "ok",
+      "ticks_a": 64.79959595959596,
+      "ticks_b": 132.95374747474747
+    },
+    {
+      "a": [
+        0,
+        4557430888798830399
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "wide.vpermb.fixed_data",
+      "code": "EVEX_Vpermb_zmm_k1z_zmm_zmmm512",
+      "delta_ticks": -0.04586868686868684,
+      "feature": "avx512vbmi",
+      "paired_t": -1.1776824331966398,
+      "status": "no-signal",
+      "ticks_a": 188.32953535353536,
+      "ticks_b": 188.37540404040405
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4557430888798830399
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpermb.broadcast",
+      "code": "EVEX_Vpermb_zmm_k1z_zmm_zmmm512",
+      "delta_ticks": -0.009979797979781324,
+      "feature": "avx512vbmi",
+      "paired_t": -0.40329518119383256,
+      "status": "no-signal",
+      "ticks_a": 188.85961616161617,
+      "ticks_b": 188.86959595959596
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4051333365884599871
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermb.reverse",
+      "code": "EVEX_Vpermb_zmm_k1z_zmm_zmmm512",
+      "delta_ticks": -0.06218181818184121,
+      "feature": "avx512vbmi",
+      "paired_t": -1.8066029950307771,
+      "status": "no-signal",
+      "ticks_a": 188.85424242424241,
+      "ticks_b": 188.91642424242426
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpermb.mixed",
+      "code": "EVEX_Vpermb_zmm_k1z_zmm_zmmm512",
+      "delta_ticks": -0.0021111111111054015,
+      "feature": "avx512vbmi",
+      "paired_t": -0.06893650156206399,
+      "status": "no-signal",
+      "ticks_a": 188.87842424242424,
+      "ticks_b": 188.88053535353535
+    },
+    {
+      "a": [
+        15245013972169219465,
+        14395410707824951744
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermb.ignored",
+      "code": "EVEX_Vpermb_zmm_k1z_zmm_zmmm512",
+      "delta_ticks": 0.0349292929293199,
+      "feature": "avx512vbmi",
+      "paired_t": 1.2399555022242288,
+      "status": "no-signal",
+      "ticks_a": 188.87746464646466,
+      "ticks_b": 188.84253535353534
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermb.repeat",
+      "code": "EVEX_Vpermb_zmm_k1z_zmm_zmmm512",
+      "delta_ticks": 0.0013434343434539642,
+      "feature": "avx512vbmi",
+      "paired_t": 0.03817575612975391,
+      "status": "no-signal",
+      "ticks_a": 188.89013131313132,
+      "ticks_b": 188.88878787878787
+    },
+    {
+      "a": [
+        0,
+        1085102592571150095
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "wide.vpermd.fixed_data",
+      "code": "EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32",
+      "delta_ticks": -0.04433333333332712,
+      "feature": "avx512f",
+      "paired_t": -1.178179846524584,
+      "status": "no-signal",
+      "ticks_a": 192.73830303030303,
+      "ticks_b": 192.78263636363636
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1085102592571150095
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpermd.broadcast",
+      "code": "EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32",
+      "delta_ticks": -0.0487474747474721,
+      "feature": "avx512f",
+      "paired_t": -1.0167408926945976,
+      "status": "no-signal",
+      "ticks_a": 191.80135353535354,
+      "ticks_b": 191.850101010101
+    },
+    {
+      "a": [
+        15245013972169219465,
+        579005069656919567
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermd.reverse",
+      "code": "EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32",
+      "delta_ticks": -0.02974747474746664,
+      "feature": "avx512f",
+      "paired_t": -0.8143571370932847,
+      "status": "no-signal",
+      "ticks_a": 192.86612121212121,
+      "ticks_b": 192.89586868686868
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpermd.mixed",
+      "code": "EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32",
+      "delta_ticks": -0.03627272727271702,
+      "feature": "avx512f",
+      "paired_t": -0.8655804607165983,
+      "status": "no-signal",
+      "ticks_a": 191.89462626262628,
+      "ticks_b": 191.930898989899
+    },
+    {
+      "a": [
+        15245013972169219465,
+        17867739004052632048
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermd.ignored",
+      "code": "EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32",
+      "delta_ticks": 0.01746464646464574,
+      "feature": "avx512f",
+      "paired_t": 0.5013387323271583,
+      "status": "no-signal",
+      "ticks_a": 191.78676767676768,
+      "ticks_b": 191.76930303030304
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermd.repeat",
+      "code": "EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32",
+      "delta_ticks": 0.02648484848484145,
+      "feature": "avx512f",
+      "paired_t": 0.6682060208212838,
+      "status": "no-signal",
+      "ticks_a": 191.81171717171716,
+      "ticks_b": 191.78523232323232
+    },
+    {
+      "a": [
+        0,
+        506381209866536711
+      ],
+      "b": [
+        0,
+        0
+      ],
+      "case": "wide.vpermq.fixed_data",
+      "code": "EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.04183838383838179,
+      "feature": "avx512f",
+      "paired_t": 1.363485167431722,
+      "status": "no-signal",
+      "ticks_a": 191.01755555555556,
+      "ticks_b": 190.97571717171718
+    },
+    {
+      "a": [
+        15245013972169219465,
+        506381209866536711
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpermq.broadcast",
+      "code": "EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.016888888888871634,
+      "feature": "avx512f",
+      "paired_t": 0.5799316474314467,
+      "status": "no-signal",
+      "ticks_a": 191.00277777777777,
+      "ticks_b": 190.9858888888889
+    },
+    {
+      "a": [
+        15245013972169219465,
+        283686952306183
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermq.reverse",
+      "code": "EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.005181818181824838,
+      "feature": "avx512f",
+      "paired_t": 0.1741730663117092,
+      "status": "no-signal",
+      "ticks_a": 191.0089191919192,
+      "ticks_b": 191.00373737373738
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpermq.mixed",
+      "code": "EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.004030303030305049,
+      "feature": "avx512f",
+      "paired_t": -0.1325156251292573,
+      "status": "no-signal",
+      "ticks_a": 191.00354545454545,
+      "ticks_b": 191.00757575757575
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446460386757245432
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermq.ignored",
+      "code": "EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.025141414141415908,
+      "feature": "avx512f",
+      "paired_t": 0.9464468457972394,
+      "status": "no-signal",
+      "ticks_a": 191.00162626262627,
+      "ticks_b": 190.97648484848486
+    },
+    {
+      "a": [
+        15245013972169219465,
+        0
+      ],
+      "b": [
+        15245013972169219465,
+        506097522914230528
+      ],
+      "case": "wide.vpermq.repeat",
+      "code": "EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.020535353535365175,
+      "feature": "avx512f",
+      "paired_t": -0.5878780182790646,
+      "status": "no-signal",
+      "ticks_a": 190.988,
+      "ticks_b": 191.00853535353536
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressb.merge.empty_full",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": -0.060454545454547315,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.6726211541115665,
+      "status": "no-signal",
+      "ticks_a": 193.75374747474748,
+      "ticks_b": 193.81420202020203
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressb.merge.empty_one",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": -0.04126262626260768,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.2361423876559974,
+      "status": "no-signal",
+      "ticks_a": 194.16656565656567,
+      "ticks_b": 194.20782828282827
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressb.merge.one_half",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": 0.022646464646470577,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.5835332034258419,
+      "status": "no-signal",
+      "ticks_a": 193.9429797979798,
+      "ticks_b": 193.92033333333333
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpcompressb.merge.half_full",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": 0.024949494949481732,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.7095214242474206,
+      "status": "no-signal",
+      "ticks_a": 193.87983838383838,
+      "ticks_b": 193.8548888888889
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        18446744073709551614
+      ],
+      "case": "wide.vpcompressb.merge.dense",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": -0.011515151515141042,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.4445626729315105,
+      "status": "no-signal",
+      "ticks_a": 194.4519494949495,
+      "ticks_b": 194.46346464646464
+    },
+    {
+      "a": [
+        15245013972169219465,
+        6148914691236517205
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpcompressb.merge.layout",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": -0.0038383838383708735,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.09840349503916312,
+      "status": "no-signal",
+      "ticks_a": 194.50472727272728,
+      "ticks_b": 194.50856565656565
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressb.zero.empty_full",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": -0.017656565656579915,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.4521527752909982,
+      "status": "no-signal",
+      "ticks_a": 194.3621313131313,
+      "ticks_b": 194.37978787878788
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressb.zero.empty_one",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": 0.046252525252526766,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.33391082027766,
+      "status": "no-signal",
+      "ticks_a": 194.33890909090908,
+      "ticks_b": 194.29265656565656
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressb.zero.one_half",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": 0.025909090909095767,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.0310915131238274,
+      "status": "no-signal",
+      "ticks_a": 194.60145454545454,
+      "ticks_b": 194.57554545454545
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpcompressb.zero.half_full",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": 0.02111111111111086,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.5445387538308404,
+      "status": "no-signal",
+      "ticks_a": 194.60375757575758,
+      "ticks_b": 194.58264646464647
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        18446744073709551614
+      ],
+      "case": "wide.vpcompressb.zero.dense",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": 0.08770707070706862,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.8175293971333244,
+      "status": "no-signal",
+      "ticks_a": 194.50434343434344,
+      "ticks_b": 194.41663636363637
+    },
+    {
+      "a": [
+        15245013972169219465,
+        6148914691236517205
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpcompressb.zero.layout",
+      "code": "EVEX_Vpcompressb_zmmm512_k1z_zmm",
+      "delta_ticks": -0.040111111111116315,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.2946155759723932,
+      "status": "no-signal",
+      "ticks_a": 194.2431414141414,
+      "ticks_b": 194.28325252525252
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressw.merge.empty_full",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.05699999999998795,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.3050086757314132,
+      "status": "no-signal",
+      "ticks_a": 193.67717171717172,
+      "ticks_b": 193.62017171717173
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressw.merge.empty_one",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.0071010101009960636,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.1909320665642098,
+      "status": "no-signal",
+      "ticks_a": 194.29054545454545,
+      "ticks_b": 194.28344444444446
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressw.merge.one_half",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": -0.047787878787886484,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.3392268687810822,
+      "status": "no-signal",
+      "ticks_a": 195.2482222222222,
+      "ticks_b": 195.2960101010101
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpcompressw.merge.half_full",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.01592929292928602,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.550903636578167,
+      "status": "no-signal",
+      "ticks_a": 194.00362626262626,
+      "ticks_b": 193.98769696969697
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        4294967294
+      ],
+      "case": "wide.vpcompressw.merge.dense",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": -0.006141414141410451,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.22106341330854837,
+      "status": "no-signal",
+      "ticks_a": 194.70758585858587,
+      "ticks_b": 194.71372727272728
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1431655765
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpcompressw.merge.layout",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.03243434343434615,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.8612369544855335,
+      "status": "no-signal",
+      "ticks_a": 195.7978787878788,
+      "ticks_b": 195.76544444444446
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressw.zero.empty_full",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.0036464646464651196,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.10292116738959912,
+      "status": "no-signal",
+      "ticks_a": 194.75307070707072,
+      "ticks_b": 194.74942424242425
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressw.zero.empty_one",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.018424242424231352,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.6383466903077823,
+      "status": "no-signal",
+      "ticks_a": 194.70374747474747,
+      "ticks_b": 194.68532323232324
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressw.zero.one_half",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.000767676767679859,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.020654053672772118,
+      "status": "no-signal",
+      "ticks_a": 193.34476767676767,
+      "ticks_b": 193.344
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpcompressw.zero.half_full",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": -0.011131313131329534,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.3126172340037559,
+      "status": "no-signal",
+      "ticks_a": 193.83646464646463,
+      "ticks_b": 193.84759595959596
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        4294967294
+      ],
+      "case": "wide.vpcompressw.zero.dense",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.00940404040403564,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.24594363195406896,
+      "status": "no-signal",
+      "ticks_a": 194.3051313131313,
+      "ticks_b": 194.29572727272728
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1431655765
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpcompressw.zero.layout",
+      "code": "EVEX_Vpcompressw_zmmm512_k1z_zmm",
+      "delta_ticks": 0.012090909090915147,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.31117463210692564,
+      "status": "no-signal",
+      "ticks_a": 194.05870707070707,
+      "ticks_b": 194.04661616161616
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressd.merge.empty_full",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.04126262626260768,
+      "feature": "avx512f",
+      "paired_t": 1.2215243219658396,
+      "status": "no-signal",
+      "ticks_a": 194.57074747474746,
+      "ticks_b": 194.52948484848486
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressd.merge.empty_one",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.01746464646464574,
+      "feature": "avx512f",
+      "paired_t": 0.46344119115782334,
+      "status": "no-signal",
+      "ticks_a": 194.66037373737373,
+      "ticks_b": 194.6429090909091
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressd.merge.one_half",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": -0.007292929292930239,
+      "feature": "avx512f",
+      "paired_t": -0.2105026639014001,
+      "status": "no-signal",
+      "ticks_a": 194.1830707070707,
+      "ticks_b": 194.19036363636363
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpcompressd.merge.half_full",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.011898989898980972,
+      "feature": "avx512f",
+      "paired_t": 0.4254496892871925,
+      "status": "no-signal",
+      "ticks_a": 194.8530606060606,
+      "ticks_b": 194.84116161616163
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        65534
+      ],
+      "case": "wide.vpcompressd.merge.dense",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": -0.00690909090909031,
+      "feature": "avx512f",
+      "paired_t": -0.1853204314198467,
+      "status": "no-signal",
+      "ticks_a": 194.03644444444444,
+      "ticks_b": 194.04335353535353
+    },
+    {
+      "a": [
+        15245013972169219465,
+        21845
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpcompressd.merge.layout",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.024565656565641802,
+      "feature": "avx512f",
+      "paired_t": 0.6077487230707488,
+      "status": "no-signal",
+      "ticks_a": 194.4281515151515,
+      "ticks_b": 194.40358585858587
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressd.zero.empty_full",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.005757575757570521,
+      "feature": "avx512f",
+      "paired_t": 0.13460850185759868,
+      "status": "no-signal",
+      "ticks_a": 193.44648484848486,
+      "ticks_b": 193.4407272727273
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressd.zero.empty_one",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": -0.028787878787881027,
+      "feature": "avx512f",
+      "paired_t": -0.7557999266549374,
+      "status": "no-signal",
+      "ticks_a": 194.18556565656564,
+      "ticks_b": 194.21435353535352
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressd.zero.one_half",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.010363636363649675,
+      "feature": "avx512f",
+      "paired_t": 0.2939064598771217,
+      "status": "no-signal",
+      "ticks_a": 194.37038383838384,
+      "ticks_b": 194.3600202020202
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpcompressd.zero.half_full",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.028595959595975273,
+      "feature": "avx512f",
+      "paired_t": 0.7888597349651377,
+      "status": "no-signal",
+      "ticks_a": 193.88655555555556,
+      "ticks_b": 193.85795959595958
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        65534
+      ],
+      "case": "wide.vpcompressd.zero.dense",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": -0.021303030303016612,
+      "feature": "avx512f",
+      "paired_t": -0.6302918046488947,
+      "status": "no-signal",
+      "ticks_a": 193.5931111111111,
+      "ticks_b": 193.61441414141413
+    },
+    {
+      "a": [
+        15245013972169219465,
+        21845
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpcompressd.zero.layout",
+      "code": "EVEX_Vpcompressd_zmmm512_k1z_zmm",
+      "delta_ticks": 0.03128282828282636,
+      "feature": "avx512f",
+      "paired_t": 1.1184778152916037,
+      "status": "no-signal",
+      "ticks_a": 194.7759090909091,
+      "ticks_b": 194.74462626262627
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressq.merge.empty_full",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": -0.03588888888890551,
+      "feature": "avx512f",
+      "paired_t": -0.9687930057986988,
+      "status": "no-signal",
+      "ticks_a": 194.52238383838383,
+      "ticks_b": 194.55827272727274
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressq.merge.empty_one",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": -0.0589191919191876,
+      "feature": "avx512f",
+      "paired_t": -2.0012152385848334,
+      "status": "no-signal",
+      "ticks_a": 194.41913131313132,
+      "ticks_b": 194.4780505050505
+    },
+    {
+      "a": [
+        15245013972169219465,
+        15
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressq.merge.one_half",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": 0.04433333333335554,
+      "feature": "avx512f",
+      "paired_t": 1.1464815056662214,
+      "status": "no-signal",
+      "ticks_a": 193.78541414141415,
+      "ticks_b": 193.7410808080808
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpcompressq.merge.half_full",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": 0.0038383838383708735,
+      "feature": "avx512f",
+      "paired_t": 0.094284782329174,
+      "status": "no-signal",
+      "ticks_a": 193.49868686868686,
+      "ticks_b": 193.4948484848485
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        254
+      ],
+      "case": "wide.vpcompressq.merge.dense",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": 0.033202020202026006,
+      "feature": "avx512f",
+      "paired_t": 0.9657410668256804,
+      "status": "no-signal",
+      "ticks_a": 194.20245454545454,
+      "ticks_b": 194.16925252525252
+    },
+    {
+      "a": [
+        15245013972169219465,
+        85
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpcompressq.merge.layout",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": -0.07561616161615348,
+      "feature": "avx512f",
+      "paired_t": -1.7929007566106816,
+      "status": "no-signal",
+      "ticks_a": 193.431898989899,
+      "ticks_b": 193.50751515151515
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressq.zero.empty_full",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": 0.012282828282820901,
+      "feature": "avx512f",
+      "paired_t": 0.3825008191639213,
+      "status": "no-signal",
+      "ticks_a": 193.522101010101,
+      "ticks_b": 193.5098181818182
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpcompressq.zero.empty_one",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": 0.07945454545452435,
+      "feature": "avx512f",
+      "paired_t": 2.2384132705776785,
+      "status": "no-signal",
+      "ticks_a": 194.25331313131312,
+      "ticks_b": 194.1738585858586
+    },
+    {
+      "a": [
+        15245013972169219465,
+        15
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpcompressq.zero.one_half",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": -0.05201010101009729,
+      "feature": "avx512f",
+      "paired_t": -1.3707193609129553,
+      "status": "no-signal",
+      "ticks_a": 194.609898989899,
+      "ticks_b": 194.6619090909091
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpcompressq.zero.half_full",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": 0.043757575757581435,
+      "feature": "avx512f",
+      "paired_t": 1.0282316309815387,
+      "status": "no-signal",
+      "ticks_a": 194.10131313131313,
+      "ticks_b": 194.05755555555555
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        254
+      ],
+      "case": "wide.vpcompressq.zero.dense",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": -0.0036464646464651196,
+      "feature": "avx512f",
+      "paired_t": -0.11497960138035236,
+      "status": "no-signal",
+      "ticks_a": 194.50933333333333,
+      "ticks_b": 194.5129797979798
+    },
+    {
+      "a": [
+        15245013972169219465,
+        85
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpcompressq.zero.layout",
+      "code": "EVEX_Vpcompressq_zmmm512_k1z_zmm",
+      "delta_ticks": -0.08713131313132294,
+      "feature": "avx512f",
+      "paired_t": -2.341708161991345,
+      "status": "no-signal",
+      "ticks_a": 194.76554545454545,
+      "ticks_b": 194.85267676767677
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandb.merge.empty_full",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.02072727272727093,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.5601892412315308,
+      "status": "no-signal",
+      "ticks_a": 194.22011111111112,
+      "ticks_b": 194.19938383838385
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandb.merge.empty_one",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": -0.030707070707080675,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.9054616558827294,
+      "status": "no-signal",
+      "ticks_a": 194.1940101010101,
+      "ticks_b": 194.22471717171717
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandb.merge.one_half",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.05450505050504262,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.7302558846546903,
+      "status": "no-signal",
+      "ticks_a": 194.49762626262626,
+      "ticks_b": 194.4431212121212
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpexpandb.merge.half_full",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.061030303030293,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.779693981483852,
+      "status": "no-signal",
+      "ticks_a": 194.5559696969697,
+      "ticks_b": 194.4949393939394
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        18446744073709551614
+      ],
+      "case": "wide.vpexpandb.merge.dense",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": -0.008636363636355782,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.27789905920827396,
+      "status": "no-signal",
+      "ticks_a": 194.2448686868687,
+      "ticks_b": 194.25350505050505
+    },
+    {
+      "a": [
+        15245013972169219465,
+        6148914691236517205
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpexpandb.merge.layout",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": -0.04241414141412747,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.4118932955592274,
+      "status": "no-signal",
+      "ticks_a": 194.59358585858587,
+      "ticks_b": 194.636
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandb.zero.empty_full",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.05162626262625736,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.6543265130843297,
+      "status": "no-signal",
+      "ticks_a": 194.31357575757576,
+      "ticks_b": 194.2619494949495
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandb.zero.empty_one",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.0385757575757566,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.2103473891779093,
+      "status": "no-signal",
+      "ticks_a": 194.15236363636365,
+      "ticks_b": 194.1137878787879
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandb.zero.one_half",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.02322222222221626,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.6577388652899241,
+      "status": "no-signal",
+      "ticks_a": 194.85670707070707,
+      "ticks_b": 194.83348484848486
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpexpandb.zero.half_full",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": -0.03665656565655695,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.1799600477189898,
+      "status": "no-signal",
+      "ticks_a": 194.6008787878788,
+      "ticks_b": 194.63753535353536
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        18446744073709551614
+      ],
+      "case": "wide.vpexpandb.zero.dense",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": 0.03205050505050622,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.9480594951588162,
+      "status": "no-signal",
+      "ticks_a": 194.54656565656566,
+      "ticks_b": 194.51451515151516
+    },
+    {
+      "a": [
+        15245013972169219465,
+        6148914691236517205
+      ],
+      "b": [
+        15245013972169219465,
+        4294967295
+      ],
+      "case": "wide.vpexpandb.zero.layout",
+      "code": "EVEX_Vpexpandb_zmm_k1z_zmmm512",
+      "delta_ticks": -0.01746464646464574,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.5865124332533814,
+      "status": "no-signal",
+      "ticks_a": 194.49167676767678,
+      "ticks_b": 194.50914141414142
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandw.merge.empty_full",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": -0.026676767676775626,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.5587952561138115,
+      "status": "no-signal",
+      "ticks_a": 195.56930303030302,
+      "ticks_b": 195.5959797979798
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandw.merge.empty_one",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": -0.04778787878785806,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.357420495878593,
+      "status": "no-signal",
+      "ticks_a": 200.4590202020202,
+      "ticks_b": 200.50680808080807
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandw.merge.one_half",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": -0.03742424242423681,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.021541734986469,
+      "status": "no-signal",
+      "ticks_a": 196.31529292929292,
+      "ticks_b": 196.35271717171716
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpexpandw.merge.half_full",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": 0.014777777777766232,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.4097734070527624,
+      "status": "no-signal",
+      "ticks_a": 193.7681414141414,
+      "ticks_b": 193.75336363636364
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        4294967294
+      ],
+      "case": "wide.vpexpandw.merge.dense",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": 0.03838383838382242,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.9370917373802784,
+      "status": "no-signal",
+      "ticks_a": 195.0221414141414,
+      "ticks_b": 194.98375757575758
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1431655765
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpexpandw.merge.layout",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": 0.04567676767675266,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 1.5225817007788762,
+      "status": "no-signal",
+      "ticks_a": 194.34140404040403,
+      "ticks_b": 194.29572727272728
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandw.zero.empty_full",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": 0.006333333333344626,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.21785178474195135,
+      "status": "no-signal",
+      "ticks_a": 194.4709494949495,
+      "ticks_b": 194.46461616161616
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandw.zero.empty_one",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": 0.025909090909095767,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.6881387260032348,
+      "status": "no-signal",
+      "ticks_a": 194.43659595959596,
+      "ticks_b": 194.41068686868687
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandw.zero.one_half",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": -0.017272727272739985,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.5276392337011964,
+      "status": "no-signal",
+      "ticks_a": 194.65423232323232,
+      "ticks_b": 194.67150505050506
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpexpandw.zero.half_full",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": -0.01266666666666083,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -0.335422408794525,
+      "status": "no-signal",
+      "ticks_a": 193.43516161616162,
+      "ticks_b": 193.44782828282828
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4294967295
+      ],
+      "b": [
+        15245013972169219465,
+        4294967294
+      ],
+      "case": "wide.vpexpandw.zero.dense",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": 0.020151515151525246,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": 0.5147783143626379,
+      "status": "no-signal",
+      "ticks_a": 193.57775757575757,
+      "ticks_b": 193.55760606060605
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1431655765
+      ],
+      "b": [
+        15245013972169219465,
+        65535
+      ],
+      "case": "wide.vpexpandw.zero.layout",
+      "code": "EVEX_Vpexpandw_zmm_k1z_zmmm512",
+      "delta_ticks": -0.06832323232322324,
+      "feature": "avx512vbmi2-bw",
+      "paired_t": -1.9791584962849917,
+      "status": "no-signal",
+      "ticks_a": 194.68551515151515,
+      "ticks_b": 194.75383838383837
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandd.merge.empty_full",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.028212121212135344,
+      "feature": "avx512f",
+      "paired_t": 0.6953130231740472,
+      "status": "no-signal",
+      "ticks_a": 193.8957676767677,
+      "ticks_b": 193.86755555555555
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandd.merge.empty_one",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.01784848484848567,
+      "feature": "avx512f",
+      "paired_t": 0.5168352643544489,
+      "status": "no-signal",
+      "ticks_a": 194.5348585858586,
+      "ticks_b": 194.5170101010101
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandd.merge.one_half",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.00940404040403564,
+      "feature": "avx512f",
+      "paired_t": 0.3245018873579773,
+      "status": "no-signal",
+      "ticks_a": 194.85056565656566,
+      "ticks_b": 194.84116161616163
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpexpandd.merge.half_full",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": -0.002303030303039577,
+      "feature": "avx512f",
+      "paired_t": -0.05212741070585344,
+      "status": "no-signal",
+      "ticks_a": 194.1441111111111,
+      "ticks_b": 194.14641414141414
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        65534
+      ],
+      "case": "wide.vpexpandd.merge.dense",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.00940404040403564,
+      "feature": "avx512f",
+      "paired_t": 0.3014542230675077,
+      "status": "no-signal",
+      "ticks_a": 194.15178787878787,
+      "ticks_b": 194.14238383838384
+    },
+    {
+      "a": [
+        15245013972169219465,
+        21845
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpexpandd.merge.layout",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": -0.004222222222210803,
+      "feature": "avx512f",
+      "paired_t": -0.09831152027169329,
+      "status": "no-signal",
+      "ticks_a": 193.52843434343436,
+      "ticks_b": 193.53265656565657
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandd.zero.empty_full",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.03665656565655695,
+      "feature": "avx512f",
+      "paired_t": 1.1758366136749985,
+      "status": "no-signal",
+      "ticks_a": 194.30570707070706,
+      "ticks_b": 194.2690505050505
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandd.zero.empty_one",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": -0.026676767676775626,
+      "feature": "avx512f",
+      "paired_t": -0.6500709236944104,
+      "status": "no-signal",
+      "ticks_a": 194.20034343434344,
+      "ticks_b": 194.2270202020202
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandd.zero.one_half",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": -0.004414141414144979,
+      "feature": "avx512f",
+      "paired_t": -0.13030730084135883,
+      "status": "no-signal",
+      "ticks_a": 194.5880202020202,
+      "ticks_b": 194.59243434343435
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpexpandd.zero.half_full",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": -0.038000000000010914,
+      "feature": "avx512f",
+      "paired_t": -1.0365122288263424,
+      "status": "no-signal",
+      "ticks_a": 194.36539393939393,
+      "ticks_b": 194.40339393939394
+    },
+    {
+      "a": [
+        15245013972169219465,
+        65535
+      ],
+      "b": [
+        15245013972169219465,
+        65534
+      ],
+      "case": "wide.vpexpandd.zero.dense",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.021686868686884964,
+      "feature": "avx512f",
+      "paired_t": 0.7146016074772071,
+      "status": "no-signal",
+      "ticks_a": 193.91208080808082,
+      "ticks_b": 193.89039393939393
+    },
+    {
+      "a": [
+        15245013972169219465,
+        21845
+      ],
+      "b": [
+        15245013972169219465,
+        255
+      ],
+      "case": "wide.vpexpandd.zero.layout",
+      "code": "EVEX_Vpexpandd_zmm_k1z_zmmm512",
+      "delta_ticks": 0.020919191919176683,
+      "feature": "avx512f",
+      "paired_t": 0.6889415966231472,
+      "status": "no-signal",
+      "ticks_a": 194.4160606060606,
+      "ticks_b": 194.39514141414142
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandq.merge.empty_full",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.054313131313136864,
+      "feature": "avx512f",
+      "paired_t": 1.4508055768014099,
+      "status": "no-signal",
+      "ticks_a": 194.39475757575758,
+      "ticks_b": 194.34044444444444
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandq.merge.empty_one",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.02610101010100152,
+      "feature": "avx512f",
+      "paired_t": 0.6345467806403654,
+      "status": "no-signal",
+      "ticks_a": 194.4509898989899,
+      "ticks_b": 194.4248888888889
+    },
+    {
+      "a": [
+        15245013972169219465,
+        15
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandq.merge.one_half",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.015737373737380267,
+      "feature": "avx512f",
+      "paired_t": 0.636963104473227,
+      "status": "no-signal",
+      "ticks_a": 194.7369494949495,
+      "ticks_b": 194.72121212121212
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpexpandq.merge.half_full",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.02686868686868138,
+      "feature": "avx512f",
+      "paired_t": 0.6391148993695127,
+      "status": "no-signal",
+      "ticks_a": 194.06734343434343,
+      "ticks_b": 194.04047474747475
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        254
+      ],
+      "case": "wide.vpexpandq.merge.dense",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.04183838383838179,
+      "feature": "avx512f",
+      "paired_t": 1.1986932004868396,
+      "status": "no-signal",
+      "ticks_a": 194.41164646464645,
+      "ticks_b": 194.36980808080807
+    },
+    {
+      "a": [
+        15245013972169219465,
+        85
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpexpandq.merge.layout",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": -0.007676767676770169,
+      "feature": "avx512f",
+      "paired_t": -0.18574661133126988,
+      "status": "no-signal",
+      "ticks_a": 193.97963636363636,
+      "ticks_b": 193.98731313131313
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandq.zero.empty_full",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": -0.02648484848484145,
+      "feature": "avx512f",
+      "paired_t": -0.9814084340051855,
+      "status": "no-signal",
+      "ticks_a": 193.8779191919192,
+      "ticks_b": 193.90440404040405
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpexpandq.zero.empty_one",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": -0.018232323232325598,
+      "feature": "avx512f",
+      "paired_t": -0.49204224811626596,
+      "status": "no-signal",
+      "ticks_a": 193.73436363636364,
+      "ticks_b": 193.75259595959596
+    },
+    {
+      "a": [
+        15245013972169219465,
+        15
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpexpandq.zero.one_half",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.002494949494945331,
+      "feature": "avx512f",
+      "paired_t": 0.06602277404328641,
+      "status": "no-signal",
+      "ticks_a": 193.99940404040404,
+      "ticks_b": 193.9969090909091
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpexpandq.zero.half_full",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": -0.015161616161634583,
+      "feature": "avx512f",
+      "paired_t": -0.5866039562490136,
+      "status": "no-signal",
+      "ticks_a": 194.08039393939393,
+      "ticks_b": 194.09555555555556
+    },
+    {
+      "a": [
+        15245013972169219465,
+        255
+      ],
+      "b": [
+        15245013972169219465,
+        254
+      ],
+      "case": "wide.vpexpandq.zero.dense",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": 0.011898989898980972,
+      "feature": "avx512f",
+      "paired_t": 0.4236571466858398,
+      "status": "no-signal",
+      "ticks_a": 194.5889797979798,
+      "ticks_b": 194.5770808080808
+    },
+    {
+      "a": [
+        15245013972169219465,
+        85
+      ],
+      "b": [
+        15245013972169219465,
+        15
+      ],
+      "case": "wide.vpexpandq.zero.layout",
+      "code": "EVEX_Vpexpandq_zmm_k1z_zmmm512",
+      "delta_ticks": -0.021303030303016612,
+      "feature": "avx512f",
+      "paired_t": -0.5961354719212073,
+      "status": "no-signal",
+      "ticks_a": 194.84576767676768,
+      "ticks_b": 194.8670707070707
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpclmulqdq.256.zero",
+      "code": "VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8",
+      "delta_ticks": 0.03627272727274544,
+      "feature": "avx2-vpclmulqdq",
+      "paired_t": 0.6879923778004625,
+      "status": "no-signal",
+      "ticks_a": 164.1958888888889,
+      "ticks_b": 164.15961616161616
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpclmulqdq.256.density",
+      "code": "VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8",
+      "delta_ticks": -0.0326262626262519,
+      "feature": "avx2-vpclmulqdq",
+      "paired_t": -0.6579421821950046,
+      "status": "no-signal",
+      "ticks_a": 164.1688282828283,
+      "ticks_b": 164.20145454545454
+    },
+    {
+      "a": [
+        15245013972169219465,
+        9223372036854775809
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpclmulqdq.256.sparse",
+      "code": "VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8",
+      "delta_ticks": -0.057191919191922125,
+      "feature": "avx2-vpclmulqdq",
+      "paired_t": -1.0493743612314177,
+      "status": "no-signal",
+      "ticks_a": 164.155202020202,
+      "ticks_b": 164.21239393939393
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        0,
+        10648032204751403699
+      ],
+      "case": "wide.vpclmulqdq.256.lhs",
+      "code": "VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8",
+      "delta_ticks": -0.016505050505060126,
+      "feature": "avx2-vpclmulqdq",
+      "paired_t": -0.33492390645865555,
+      "status": "no-signal",
+      "ticks_a": 163.9680808080808,
+      "ticks_b": 163.98458585858586
+    },
+    {
+      "a": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "b": [
+        1,
+        1
+      ],
+      "case": "wide.vpclmulqdq.256.both",
+      "code": "VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8",
+      "delta_ticks": 0.02111111111111086,
+      "feature": "avx2-vpclmulqdq",
+      "paired_t": 0.3909234171296179,
+      "status": "no-signal",
+      "ticks_a": 164.19243434343434,
+      "ticks_b": 164.17132323232323
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1424660167896627891
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "wide.vpclmulqdq.256.top",
+      "code": "VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8",
+      "delta_ticks": 0.008636363636384203,
+      "feature": "avx2-vpclmulqdq",
+      "paired_t": 0.16793629997425846,
+      "status": "no-signal",
+      "ticks_a": 164.1707474747475,
+      "ticks_b": 164.1621111111111
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpclmulqdq.512.zero",
+      "code": "EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8",
+      "delta_ticks": -0.05853535353534767,
+      "feature": "avx512f-vpclmulqdq",
+      "paired_t": -1.043656800924893,
+      "status": "no-signal",
+      "ticks_a": 165.49575757575758,
+      "ticks_b": 165.55429292929293
+    },
+    {
+      "a": [
+        15245013972169219465,
+        18446744073709551615
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpclmulqdq.512.density",
+      "code": "EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8",
+      "delta_ticks": -0.016505050505060126,
+      "feature": "avx512f-vpclmulqdq",
+      "paired_t": -0.29190015707014266,
+      "status": "no-signal",
+      "ticks_a": 165.725101010101,
+      "ticks_b": 165.74160606060607
+    },
+    {
+      "a": [
+        15245013972169219465,
+        9223372036854775809
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpclmulqdq.512.sparse",
+      "code": "EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8",
+      "delta_ticks": 0.019767676767656894,
+      "feature": "avx512f-vpclmulqdq",
+      "paired_t": 0.3625501019327544,
+      "status": "no-signal",
+      "ticks_a": 165.58365656565655,
+      "ticks_b": 165.5638888888889
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        0,
+        10648032204751403699
+      ],
+      "case": "wide.vpclmulqdq.512.lhs",
+      "code": "EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8",
+      "delta_ticks": -0.032818181818186076,
+      "feature": "avx512f-vpclmulqdq",
+      "paired_t": -0.5440240797197223,
+      "status": "no-signal",
+      "ticks_a": 165.57866666666666,
+      "ticks_b": 165.61148484848485
+    },
+    {
+      "a": [
+        18446744073709551615,
+        18446744073709551615
+      ],
+      "b": [
+        1,
+        1
+      ],
+      "case": "wide.vpclmulqdq.512.both",
+      "code": "EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8",
+      "delta_ticks": -0.020343434343431,
+      "feature": "avx512f-vpclmulqdq",
+      "paired_t": -0.3180646954334145,
+      "status": "no-signal",
+      "ticks_a": 165.53068686868687,
+      "ticks_b": 165.5510303030303
+    },
+    {
+      "a": [
+        15245013972169219465,
+        1424660167896627891
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "wide.vpclmulqdq.512.top",
+      "code": "EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8",
+      "delta_ticks": -0.07868686868687291,
+      "feature": "avx512f-vpclmulqdq",
+      "paired_t": -1.403314620848537,
+      "status": "no-signal",
+      "ticks_a": 165.4619797979798,
+      "ticks_b": 165.54066666666668
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpmadd52luq.zero",
+      "code": "EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.03627272727274544,
+      "feature": "avx512ifma",
+      "paired_t": -0.6997811135856211,
+      "status": "no-signal",
+      "ticks_a": 164.92767676767676,
+      "ticks_b": 164.9639494949495
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4503599627370495
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpmadd52luq.density",
+      "code": "EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.03416161616161162,
+      "feature": "avx512ifma",
+      "paired_t": -0.6094860996417506,
+      "status": "no-signal",
+      "ticks_a": 164.9361212121212,
+      "ticks_b": 164.97028282828282
+    },
+    {
+      "a": [
+        15245013972169219465,
+        2251799813685249
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpmadd52luq.sparse",
+      "code": "EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.05661616161614802,
+      "feature": "avx512ifma",
+      "paired_t": 1.0085587106230565,
+      "status": "no-signal",
+      "ticks_a": 164.97968686868685,
+      "ticks_b": 164.9230707070707
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        0,
+        10648032204751403699
+      ],
+      "case": "wide.vpmadd52luq.lhs",
+      "code": "EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.0652525252525038,
+      "feature": "avx512ifma",
+      "paired_t": -1.1693832453799275,
+      "status": "no-signal",
+      "ticks_a": 164.91846464646466,
+      "ticks_b": 164.98371717171716
+    },
+    {
+      "a": [
+        4503599627370495,
+        4503599627370495
+      ],
+      "b": [
+        1,
+        1
+      ],
+      "case": "wide.vpmadd52luq.both",
+      "code": "EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.08425252525253768,
+      "feature": "avx512ifma",
+      "paired_t": 1.5576549851068346,
+      "status": "no-signal",
+      "ticks_a": 164.9839090909091,
+      "ticks_b": 164.89965656565656
+    },
+    {
+      "a": [
+        15245013972169219465,
+        7799505440439564979
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "wide.vpmadd52luq.top",
+      "code": "EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.08885858585858841,
+      "feature": "avx512ifma",
+      "paired_t": 1.6575208970994888,
+      "status": "no-signal",
+      "ticks_a": 165.0009898989899,
+      "ticks_b": 164.9121313131313
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        15245013972169219465,
+        0
+      ],
+      "case": "wide.vpmadd52huq.zero",
+      "code": "EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.02763636363636124,
+      "feature": "avx512ifma",
+      "paired_t": 0.4950472711918222,
+      "status": "no-signal",
+      "ticks_a": 164.9679797979798,
+      "ticks_b": 164.94034343434345
+    },
+    {
+      "a": [
+        15245013972169219465,
+        4503599627370495
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpmadd52huq.density",
+      "code": "EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.007292929292930239,
+      "feature": "avx512ifma",
+      "paired_t": 0.13353176876602862,
+      "status": "no-signal",
+      "ticks_a": 164.95358585858585,
+      "ticks_b": 164.94629292929292
+    },
+    {
+      "a": [
+        15245013972169219465,
+        2251799813685249
+      ],
+      "b": [
+        15245013972169219465,
+        1
+      ],
+      "case": "wide.vpmadd52huq.sparse",
+      "code": "EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.09576767676767872,
+      "feature": "avx512ifma",
+      "paired_t": -1.8632851218304043,
+      "status": "no-signal",
+      "ticks_a": 164.89562626262625,
+      "ticks_b": 164.99139393939393
+    },
+    {
+      "a": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "b": [
+        0,
+        10648032204751403699
+      ],
+      "case": "wide.vpmadd52huq.lhs",
+      "code": "EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.04164646464644761,
+      "feature": "avx512ifma",
+      "paired_t": 0.745656913107513,
+      "status": "no-signal",
+      "ticks_a": 164.98333333333332,
+      "ticks_b": 164.94168686868687
+    },
+    {
+      "a": [
+        4503599627370495,
+        4503599627370495
+      ],
+      "b": [
+        1,
+        1
+      ],
+      "case": "wide.vpmadd52huq.both",
+      "code": "EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": -0.04529292929294115,
+      "feature": "avx512ifma",
+      "paired_t": -0.7320579740246493,
+      "status": "no-signal",
+      "ticks_a": 164.94840404040403,
+      "ticks_b": 164.99369696969697
+    },
+    {
+      "a": [
+        15245013972169219465,
+        7799505440439564979
+      ],
+      "b": [
+        15245013972169219465,
+        10648032204751403699
+      ],
+      "case": "wide.vpmadd52huq.top",
+      "code": "EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64",
+      "delta_ticks": 0.04606060606062101,
+      "feature": "avx512ifma",
+      "paired_t": 0.794480638066499,
+      "status": "no-signal",
+      "ticks_a": 164.9748888888889,
+      "ticks_b": 164.92882828282828
+    }
+  ],
+  "schema": 1,
+  "seed": 41037,
+  "swapped": true,
+  "threshold": 4.5
+}

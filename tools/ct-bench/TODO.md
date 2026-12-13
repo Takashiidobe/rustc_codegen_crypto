@@ -7,6 +7,6 @@
 | Yes   | BEXTR, BLSI, BLSMSK, BLSR   | Zero inputs, extraction boundaries and lengths                                      |
 | Yes   | VPSLLVQ, VPSRLVQ, VPSRAVD   | Per-lane zero and out-of-range shift counts                                         |
 | Yes   | VPROLVQ, VPRORVQ            | AVX-512 variable rotations as an alternative lowering                               |
-| No    | VPERMB, VPERMD, VPERMQ      | Secret-dependent register permutation indices                                       |
-| No    | VPCOMPRESS, VPEXPAND        | Register-only forms with varying mask populations                                   |
-| No    | VPCLMULQDQ, VPMADD52LUQ/HUQ | Wider polynomial and multi-precision multiplication                                 |
+| Yes   | VPERMB, VPERMD, VPERMQ      | Secret-dependent register permutation indices                                       |
+| Yes   | VPCOMPRESS, VPEXPAND        | Register-only forms with varying mask populations                                   |
+| Yes   | VPCLMULQDQ, VPMADD52LUQ/HUQ | Wider polynomial and multi-precision multiplication                                 |

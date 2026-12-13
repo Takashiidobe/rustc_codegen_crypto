@@ -108,6 +108,23 @@ impl Case {
             "avx512vl" => {
                 is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vl")
             }
+            "avx512vbmi" => {
+                is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vbmi")
+            }
+            "avx512vbmi2-bw" => {
+                is_x86_feature_detected!("avx512f")
+                    && is_x86_feature_detected!("avx512vbmi2")
+                    && is_x86_feature_detected!("avx512bw")
+            }
+            "avx512ifma" => {
+                is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512ifma")
+            }
+            "avx2-vpclmulqdq" => {
+                is_x86_feature_detected!("avx2") && is_x86_feature_detected!("vpclmulqdq")
+            }
+            "avx512f-vpclmulqdq" => {
+                is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("vpclmulqdq")
+            }
             "sha" => is_x86_feature_detected!("sha"),
             _ => unreachable!(),
         }
@@ -195,6 +212,7 @@ mod popcnt;
 mod rotate;
 mod scan;
 mod vector;
+mod wide;
 
 pub fn cases() -> impl Iterator<Item = Case> {
     CASES
@@ -211,6 +229,7 @@ pub fn cases() -> impl Iterator<Item = Case> {
         .chain(double::CASES)
         .chain(lanes::CASES)
         .chain(lanes::SCALAR)
+        .chain(wide::CASES)
         .copied()
 }
 
@@ -263,6 +282,21 @@ mod tests {
                 if matches!(
                     code,
                     Code::VEX_Vmovq_xmm_rm64
+                        | Code::EVEX_Vpermb_zmm_k1z_zmm_zmmm512
+                        | Code::EVEX_Vpermd_zmm_k1z_zmm_zmmm512b32
+                        | Code::EVEX_Vpermq_zmm_k1z_zmm_zmmm512b64
+                        | Code::EVEX_Vpcompressb_zmmm512_k1z_zmm
+                        | Code::EVEX_Vpcompressw_zmmm512_k1z_zmm
+                        | Code::EVEX_Vpcompressd_zmmm512_k1z_zmm
+                        | Code::EVEX_Vpcompressq_zmmm512_k1z_zmm
+                        | Code::EVEX_Vpexpandb_zmm_k1z_zmmm512
+                        | Code::EVEX_Vpexpandw_zmm_k1z_zmmm512
+                        | Code::EVEX_Vpexpandd_zmm_k1z_zmmm512
+                        | Code::EVEX_Vpexpandq_zmm_k1z_zmmm512
+                        | Code::VEX_Vpclmulqdq_ymm_ymm_ymmm256_imm8
+                        | Code::EVEX_Vpclmulqdq_zmm_zmm_zmmm512_imm8
+                        | Code::EVEX_Vpmadd52luq_zmm_k1z_zmm_zmmm512b64
+                        | Code::EVEX_Vpmadd52huq_zmm_k1z_zmm_zmmm512b64
                         | Code::Shld_rm32_r32_CL
                         | Code::Shld_rm64_r64_CL
                         | Code::Shrd_rm32_r32_CL
@@ -299,6 +333,14 @@ mod tests {
                     assert!(matches!(form(code), Form::Forbidden));
                 } else {
                     assert!(matches!(form(code), Form::NoMemory | Form::Memory));
+                }
+                if case.name.starts_with("wide.") {
+                    let masked = case.name.contains(".merge.") || case.name.contains(".zero.");
+                    assert_eq!(
+                        op.op_mask(),
+                        if masked { Register::K1 } else { Register::None }
+                    );
+                    assert_eq!(op.zeroing_masking(), case.name.contains(".zero."));
                 }
                 if bmi2 {
                     let (data, count) = if case.code.contains("32") {
