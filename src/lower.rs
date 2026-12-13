@@ -1188,6 +1188,15 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             return Ok(None);
         }
         match self.tcx.item_name(def_id).as_str() {
+            "black_box" if args.len() == 1 => {
+                let dest = self.place_local(destination, span)?;
+                if !self.body.local_decls[dest].ty.is_integral() {
+                    return Ok(None);
+                }
+                // constant-time enforcement is independent of optimizer barriers.
+                self.locals[dest.as_usize()] = Some(self.load_val(&args[0].node, span)?);
+                Ok(Some(true))
+            }
             "bswap" if args.len() == 1 => {
                 let dest = self.place_local(destination, span)?;
                 let kind = self.local_kind(dest, span)?;

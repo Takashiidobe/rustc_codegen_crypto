@@ -24,9 +24,36 @@ pub struct Fixture {
     pub path: PathBuf,
 }
 
+fn corpus_paths() -> &'static [PathBuf] {
+    static PATHS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    PATHS.get_or_init(|| {
+        let output = run(Command::new("cargo")
+            .current_dir(MANIFEST_DIR)
+            .args(["build", "--release", "--locked", "--message-format=json"])
+            .args(["--manifest-path", "tests/corpus/Cargo.toml", "--target-dir"])
+            .arg(cache_root().join("corpus")))
+            .expect("build corpus dependencies");
+        let mut paths = Vec::new();
+        for line in std::str::from_utf8(&output.stdout).unwrap().lines() {
+            let message: serde_json::Value = serde_json::from_str(line).unwrap();
+            if message["reason"] == "compiler-artifact" {
+                let file = Path::new(message["filenames"][0].as_str().unwrap());
+                paths.push(file.parent().unwrap().to_owned());
+            }
+        }
+        paths.sort();
+        paths.dedup();
+        paths
+    })
+}
+
 impl Fixture {
     pub fn source(&self) -> String {
         std::fs::read_to_string(&self.path).expect("read fixture")
+    }
+
+    pub fn uses_corpus(&self) -> bool {
+        self.name.starts_with("crate_")
     }
 
     pub fn has_driver(&self) -> bool {
@@ -45,6 +72,12 @@ impl Fixture {
             .arg("--out-dir")
             .arg(out)
             .arg(&self.path);
+        if self.uses_corpus() {
+            cmd.args(["--extern", "corpus"]);
+            for path in corpus_paths() {
+                cmd.arg("-L").arg(path);
+            }
+        }
         cmd
     }
 

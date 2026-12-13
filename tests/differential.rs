@@ -26,6 +26,11 @@ fn build_and_run(fixture: &Fixture, backend: Option<&Path>) -> Result<Run, Strin
 
     let mut hasher = std::hash::DefaultHasher::new();
     fixture.source().hash(&mut hasher);
+    if fixture.uses_corpus() {
+        include_str!("corpus/Cargo.toml").hash(&mut hasher);
+        include_str!("corpus/Cargo.lock").hash(&mut hasher);
+        include_str!("corpus/lib.rs").hash(&mut hasher);
+    }
     let key = format!(
         "v{CACHE_VERSION} toolchain={:016x} source={:016x} backend={}",
         support::toolchain_key(),

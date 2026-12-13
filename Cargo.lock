@@ -1245,6 +1245,7 @@ dependencies = [
  "miette",
  "object 0.41.0",
  "regalloc2",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]

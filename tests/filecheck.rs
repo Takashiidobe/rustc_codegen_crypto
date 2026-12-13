@@ -26,7 +26,14 @@ fn check(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
 
     filecheck(&fixture.path, "MIR", &mir)?;
     filecheck(&fixture.path, "ASM", &asm)?;
-    if fixture.source().lines().any(|l| l.trim_start().starts_with("// CT")) {
+    let source = fixture.source();
+    if source.lines().any(|l| l.trim_start().starts_with("// BOTH:")) {
+        let llvm = out.join("llvm");
+        fixture.compile_lib(&llvm, None, "asm")?;
+        filecheck(&fixture.path, "BOTH", &asm)?;
+        filecheck(&fixture.path, "BOTH", &llvm.join(format!("{CRATE_NAME}.s")))?;
+    }
+    if source.lines().any(|l| l.trim_start().starts_with("// CT")) {
         filecheck(&fixture.path, "CT", &asm)?;
     }
     run(Command::new("as").arg(&asm).arg("-o").arg(out.join("reassembled.o")))?;
@@ -60,6 +67,7 @@ fn main() {
         ("secret_base_after_index", "indexed address or pointer argument depends on secret data"),
         ("non_ct_callee", "without `#[crypto::constant_time]`"),
         ("no_branches", "branches are forbidden"),
+        ("black_box_branch", "secret-dependent branch violates constant-time execution"),
         ("secret_branch_attr", "secret-dependent branch violates constant-time execution"),
         ("runtime_div", "division is not lowered"),
     ] {

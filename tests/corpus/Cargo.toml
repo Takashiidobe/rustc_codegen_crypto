@@ -1,0 +1,12 @@
+[package]
+name = "corpus"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+ctutils = "=0.4.9"
+subtle = { version = "=2.6.1", default-features = false, features = ["core_hint_black_box"] }

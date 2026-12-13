@@ -123,6 +123,28 @@ cargo test -- ct_select
 - The AVX-512 fixture runs through FileCheck and the native differential test.
   Memcheck on AMD64 supports instructions through AVX2.
 
+## Test upstream kernels
+
+`tests/fixtures/crate_kernels.rs` exercises `subtle` and `ctutils` through their
+public APIs. Cargo builds the pinned dependencies in `tests/corpus` with stock
+rustc. Each backend then compiles the inlined kernels. Check the MIR snapshots
+for the inlined implementations. The shared `BOTH` checks reject calls, jumps,
+integer division, shifts and rotates by CL, and memory-source conditional moves
+in both assembly outputs.
+
+The fixture enables `subtle`'s `core_hint_black_box` feature. This backend treats
+integer `black_box` as an identity and retains the input's secrecy. The advisory
+Skylake MCA estimates exclude register scrubbing and returns.
+
+```sh
+cargo test -- crate_kernels
+tools/update_filecheck.py tests/fixtures/crate_kernels.rs
+```
+
+To add a dependency, pin it in `tests/corpus/Cargo.toml`, re-export it from
+`tests/corpus/lib.rs`, and update the nested lockfile. Fixtures named
+`crate_*.rs` can import these dependencies through `corpus`.
+
 ## Add or update a fixture
 
 Add the Rust functions to `tests/fixtures/`. Put an optional differential driver
