@@ -47,6 +47,12 @@ pool relocation offsets. The audit relies on earlier public-value analysis
 for branch conditions and addresses. Its allowlist assumes data-independent
 operand timing on the target processor.
 
+**Variable shift and rotate counts:** the [instruction benchmarks](tools/ct-bench/README.md)
+found a repeatable timing difference between counts zero and one for register
+shifts and rotates using `CL` on a Ryzen 5 7600. Treat these counts as public
+on that processor. The backend still permits these forms and does not
+enforce this restriction.
+
 Indexed loads and stores require public base
 pointers and indices. Use caller-bounded raw pointer offsets or array access
 whose bounds check rustc has already removed. Unsupported MIR, including

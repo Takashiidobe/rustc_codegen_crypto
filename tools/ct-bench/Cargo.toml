@@ -1,0 +1,16 @@
+[package]
+name = "ct-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+short-chain = []
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+
+[dev-dependencies]
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder"] }
+object = { version = "0.41.0", default-features = false, features = ["read", "std"] }

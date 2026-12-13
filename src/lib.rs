@@ -20,6 +20,7 @@ mod audit;
 mod egraph;
 mod emit;
 mod error;
+mod forms;
 mod ir;
 mod lower;
 mod regalloc;
