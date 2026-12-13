@@ -13,3 +13,7 @@
 | Yes   | MUL                         | Low and high result dependencies and fixed zero, sparse, dense and mixed inputs |
 | Yes   | MULX + ADC                  | Propagation through successive low and high additions and across iterations |
 | Yes   | MULX + ADCX + ADOX          | Independent CF and OF propagation with fixed products and varying data |
+| Yes   | BT + CMOVB barrel shifts    | Zero, all-set, masked and alternating counts in scalar shift and rotate fallbacks |
+| Yes   | CarryingMul64               | Shared low-word destinations and merging both carries on baseline and ADX paths |
+| Yes   | MUL, IMUL, MULX (32-bit)    | Fixed operands and low- and high-word dependency chains |
+| Yes   | ANDN, RORX                  | Both ANDN source dependencies and selected immediate rotates at both widths |

@@ -259,3 +259,38 @@ One final move or `LEA` inside the timed region returns a product half or
 a checksum of the two accumulators for the Rust reference tests. The two
 accumulation kernels have different carry semantics. Their absolute times
 cannot rank implementations of a complete multiplication.
+
+## Test scalar backend sequences
+
+Use `--filter lower.` for all 140 comparisons, or select a group below.
+The assembly is hand-written to match register operations in
+[the backend](../../src/regalloc.rs). The measurements include setup and
+any final result move or checksum. They exclude spills and function cleanup.
+
+| Filter | Cases | What changes |
+| --- | ---: | --- |
+| `lower.barrel.` | 70 | Count zero vs one on zero data, zero vs all ones, zero vs the width, alternating count bits, and varying data at width minus one |
+| `lower.carry.` | 10 | Carry from the first addition, second addition, either one with equal totals, both additions, and the boundary between one and two carries |
+| `lower.mul32.` | 24 | Zero, sparse, dense and mixed 32-bit operands and a multiplier of one vs all ones |
+| `lower.andn.` | 12 | Zero, sparse and dense data and masks with feedback through either source |
+| `lower.rorx.` | 24 | Zero, sparse, dense and mixed data at fixed counts of 0, 1, 13 and width minus one |
+
+[Barrel shifts](src/kernels/barrel.rs) copy the original input into the
+destination on each repetition. Each stage shifts or rotates a temporary
+by a power of two, tests one count bit with `BT`, then selects with `CMOVB`.
+The stages depend on one another within each operation. Shifts cover
+32 and 64 bits, and rotates also cover 8 and 16 bits.
+
+The [carry kernels](src/kernels/lowering.rs) model both `CarryingMul64`
+expansions. The baseline uses `MUL` and two `ADD` / `ADC` pairs. The ADX
+version uses `MULX`, clears CF and OF, updates the same low word with
+`ADCX` and `ADOX`, then adds both carries to the high word. Each repetition
+starts a fresh product. The `.swap` case exchanges the two addends so the
+same result takes different carry paths. A final `LEA` combines both words
+for comparison with Rust widening arithmetic.
+
+The 32-bit `MUL` and `MULX` cases separately feed back the low and high
+halves. `MUL` also has a fixed-input variant because repeated high halves can
+converge to zero. Two-operand `IMUL` feeds back the low word. `ANDN` and
+`RORX` use 32- and 64-bit registers. Each `RORX` comparison keeps the
+immediate constant across input classes.

@@ -327,3 +327,43 @@ or for other CPUs.
 ```sh
 python3 compare.py results/product-*.json results/recheck-product-*.json
 ```
+
+## Scalar backend sequences
+
+None of the 140 [scalar comparisons](README.md#test-scalar-backend-sequences)
+crossed the screening threshold of |t| ≥ 4.5 on the Ryzen 5 7600. All six
+runs passed their controls. CPUs 3 and 5 each ran 32 and 256 repetitions
+with 200,000 pairs per case. CPU 5 reversed the input classes. Both CPUs
+repeated the 256-step runs with fresh seeds.
+
+| Sequence | Cases | Largest absolute t across all six runs |
+| --- | ---: | ---: |
+| BT + CMOVB shift and rotate fallbacks | 70 | 3.46 |
+| CarryingMul64 with MUL + ADD/ADC | 5 | 2.19 |
+| CarryingMul64 with MULX + ADCX/ADOX | 5 | 2.26 |
+| 32-bit MUL | 12 | 2.28 |
+| 32-bit IMUL | 4 | 2.28 |
+| 32-bit MULX | 8 | 1.88 |
+| ANDN | 12 | 2.05 |
+| RORX | 24 | 3.05 |
+
+The largest absolute t occurred when varying the data for a 16-bit rotate
+left by 15 using the fallback. For the ADX carry merge, swapping the two
+addends kept the final product sum identical while switching which flag
+carried into the high word. The initial 256-step difference on CPU 5 was
++31.97 TSC ticks per chain (|t| = 1.02). It changed to −0.36 ticks on the
+repeat. CPU 3 measured −0.19 and +0.07 ticks for the same comparison.
+
+Background builds made some long runs noisy. The CPU 5 repeat still had
+a 26.75-tick difference for alternating counts in the 32-bit left rotate,
+which measured −0.75 ticks in its first long run. The large differences
+did not persist across runs. Noise limits sensitivity to small effects.
+
+These results support retaining the tested register sequences on this
+processor. They cover hand-written kernels with fixed register assignments.
+Spills, surrounding instructions, and end-to-end timing of backend-generated
+functions still need separate measurements.
+
+```sh
+python3 compare.py results/lower-*.json results/recheck-lower-*.json
+```

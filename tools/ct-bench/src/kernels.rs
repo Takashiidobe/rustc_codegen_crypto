@@ -139,9 +139,12 @@ const MAX: u64 = u64::MAX;
 
 macro_rules! case {
     ($name:expr, $($code:ident)+, $kernel:ident, $a:expr, $b:expr, $feature:literal) => {
+        case!(@code $name, stringify!($($code)+), $kernel, $a, $b, $feature)
+    };
+    (@code $name:expr, $code:expr, $kernel:ident, $a:expr, $b:expr, $feature:literal) => {
         Case {
             name: $name,
-            code: stringify!($($code)+),
+            code: $code,
             kernel: $kernel,
             #[cfg(test)]
             symbol: stringify!($kernel),
@@ -205,15 +208,21 @@ const CASES: &[Case] = &[
     case!("adox.carry", Adox_r64_rm64, ct_adox, (X, 0), (X, MAX), "adx"),
 ];
 
+mod aes;
+mod barrel;
 mod bmi1;
 mod bmi2;
 mod double;
 mod flags;
 mod lanes;
+mod limbs;
+mod lowering;
 mod popcnt;
 mod product;
 mod rotate;
 mod scan;
+mod sse2;
+mod ternary;
 mod vector;
 mod wide;
 
@@ -234,6 +243,15 @@ pub fn cases() -> impl Iterator<Item = Case> {
         .chain(lanes::CASES)
         .chain(lanes::SCALAR)
         .chain(wide::CASES)
+        .chain(barrel::CASES)
+        .chain(lowering::CARRY)
+        .chain(lowering::MUL32)
+        .chain(lowering::BITS)
+        .chain(sse2::CASES)
+        .chain(limbs::CASES)
+        .chain(ternary::cases())
+        .chain(aes::CASES)
+        .chain(aes::KEYS)
         .copied()
 }
 
@@ -277,7 +295,12 @@ mod tests {
             if flags::CARRY.iter().any(|c| c.symbol == case.symbol) {
                 expected.insert(0, "Mov_rm64_r64");
             }
-            let end = if case.name.starts_with("product.") {
+            let end = if case.name.starts_with("lower.mul32.mul") {
+                let last = &insts[end - 1];
+                assert_eq!(last.code(), Code::Mov_rm32_r32);
+                assert_eq!(last.op0_register(), Register::EDI);
+                end - 1
+            } else if case.name.starts_with("product.") || case.name.starts_with("lower.carry.") {
                 let last = &insts[end - 1];
                 assert_eq!(last.op0_register(), Register::RDI);
                 assert!(matches!(last.code(), Code::Mov_rm64_r64 | Code::Lea_r64_m));
@@ -343,8 +366,20 @@ mod tests {
                         | Code::VEX_Pext_r64_r64_rm64
                 ) {
                     assert!(matches!(form(code), Form::Forbidden));
+                } else if code == Code::Movdqa_xmm_xmmm128 {
+                    assert!(matches!(form(code), Form::PoolLoad));
+                    assert_eq!(op.op1_kind(), OpKind::Register);
                 } else {
                     assert!(matches!(form(code), Form::NoMemory | Form::Memory));
+                }
+                if case.name.starts_with("lower.rorx.") {
+                    let count = case.name.split('.').nth(3).unwrap().parse::<u8>().unwrap();
+                    assert_eq!(op.immediate8(), count);
+                    assert_eq!(op.op0_register(), op.op1_register());
+                }
+                if case.name.starts_with("lower.andn.") {
+                    let feedback = if case.name.contains(".left.") { 1 } else { 2 };
+                    assert_eq!(op.op0_register(), op.op_register(feedback));
                 }
                 if case.name.starts_with("wide.") {
                     let masked = case.name.contains(".merge.") || case.name.contains(".zero.");
