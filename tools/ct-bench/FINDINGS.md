@@ -296,3 +296,34 @@ establish constant-time behavior for other inputs, forms or processors.
 ```sh
 python3 compare.py results/wide-*.json
 ```
+
+## Multiplication and carry propagation
+
+All 28 [product cases](README.md#test-multiplication-and-carry-propagation)
+stayed below the screening threshold of 4.5 on the Ryzen 5 7600. Each run
+used 200,000 pairs per case. CPUs 3 and 5 ran chains of 32 and 256 steps,
+with input classes reversed on CPU 5. Both CPUs repeated the 256-step
+runs with fresh seeds. All controls passed in all six reports.
+
+| Register sequence | Cases | Largest absolute t across all runs | Largest absolute t in the repeats |
+| --- | ---: | ---: | ---: |
+| MUL | 12 | 2.76 | 2.76 |
+| MULX + ADC + ADC | 8 | 2.42 | 1.92 |
+| MULX + ADCX + ADOX | 8 | 2.76 | 2.10 |
+
+Background builds overlapped the initial long runs. The largest absolute
+difference was 32.22 TSC ticks per 256 steps for `product.mul.high.bits`
+on CPU 5. After CPU activity subsided, the difference for that case on
+CPU 5 was 0.21 ticks. Every product case in the two repeats differed by
+less than 0.29 ticks per chain.
+
+These results support testing both carry strategies in a complete
+multi-limb multiplication. The ADX kernel maintains independent sums for
+the two product halves. It omits the final carry merge, register spills,
+and memory accesses that a generated implementation may need. This screen
+does not establish constant-time behavior for a complete implementation
+or for other CPUs.
+
+```sh
+python3 compare.py results/product-*.json results/recheck-product-*.json
+```

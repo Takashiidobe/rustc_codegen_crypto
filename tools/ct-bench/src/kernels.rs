@@ -17,7 +17,7 @@ macro_rules! kernel {
     ($name:ident, $setup:expr, $body:expr) => {
         kernel!($name, $setup, $body, LENGTH);
     };
-    ($name:ident, $setup:expr, $body:expr, $length:expr) => {
+    ($name:ident, $setup:expr, $body:expr, $length:expr $(, $finish:expr)?) => {
         global_asm!(
             ".text", ".p2align 6",
             concat!(".globl ", stringify!($name)),
@@ -29,6 +29,7 @@ macro_rules! kernel {
             "shl rdx, 32", "or rax, rdx", "mov r8, rax",
             $setup,
             ".rept {length}", $body, ".endr",
+            $($finish,)?
             "2:",
             "rdtscp", "lfence",
             "shl rdx, 32", "or rax, rdx", "sub rax, r8", "mov rdx, rdi", "ret",
@@ -91,6 +92,7 @@ impl Case {
             "bmi1" => is_x86_feature_detected!("bmi1"),
             "lzcnt" => is_x86_feature_detected!("lzcnt"),
             "bmi2" => is_x86_feature_detected!("bmi2"),
+            "bmi2-adx" => is_x86_feature_detected!("bmi2") && is_x86_feature_detected!("adx"),
             "adx" => is_x86_feature_detected!("adx"),
             "baseline" => true,
             "avx2" => is_x86_feature_detected!("avx2"),
@@ -209,6 +211,7 @@ mod double;
 mod flags;
 mod lanes;
 mod popcnt;
+mod product;
 mod rotate;
 mod scan;
 mod vector;
@@ -226,6 +229,7 @@ pub fn cases() -> impl Iterator<Item = Case> {
         .chain(rotate::CASES)
         .chain(scan::CASES)
         .chain(popcnt::CASES)
+        .chain(product::CASES)
         .chain(double::CASES)
         .chain(lanes::CASES)
         .chain(lanes::SCALAR)
@@ -273,6 +277,14 @@ mod tests {
             if flags::CARRY.iter().any(|c| c.symbol == case.symbol) {
                 expected.insert(0, "Mov_rm64_r64");
             }
+            let end = if case.name.starts_with("product.") {
+                let last = &insts[end - 1];
+                assert_eq!(last.op0_register(), Register::RDI);
+                assert!(matches!(last.code(), Code::Mov_rm64_r64 | Code::Lea_r64_m));
+                end - 1
+            } else {
+                end
+            };
             let stride = expected.len();
             let body = &insts[end - LENGTH * stride..end];
             let bmi2 = bmi2::CASES.iter().any(|c| c.symbol == case.symbol);

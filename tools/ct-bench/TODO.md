@@ -10,3 +10,6 @@
 | Yes   | VPERMB, VPERMD, VPERMQ      | Secret-dependent register permutation indices                                       |
 | Yes   | VPCOMPRESS, VPEXPAND        | Register-only forms with varying mask populations                                   |
 | Yes   | VPCLMULQDQ, VPMADD52LUQ/HUQ | Wider polynomial and multi-precision multiplication                                 |
+| Yes   | MUL                         | Low and high result dependencies and fixed zero, sparse, dense and mixed inputs |
+| Yes   | MULX + ADC                  | Propagation through successive low and high additions and across iterations |
+| Yes   | MULX + ADCX + ADOX          | Independent CF and OF propagation with fixed products and varying data |

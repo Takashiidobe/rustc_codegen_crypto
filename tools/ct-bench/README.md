@@ -231,3 +231,31 @@ registers, with an additional 256-bit VPCLMULQDQ chain.
   VPMADD52HUQ accumulate the low or high 52 bits of a product starting
   from zero, with both factors held fixed. Cases vary either or both
   factors and include zero, sparse, dense and top-bit changes.
+
+## Test multiplication and carry propagation
+
+Use `--filter product.` for the [64-bit register kernels](src/kernels/product.rs).
+The 28 comparisons cover three instruction sequences.
+
+| Filter | Repeated work |
+| --- | --- |
+| `product.mul.` | Feed the low or high half of `MUL` into the next multiply, or reload the original multiplicand at every step. |
+| `product.adc.` | Multiply with `MULX`, then add the low and high halves to two accumulators using two successive `ADC` instructions. CF carries from high to low across iterations. |
+| `product.adx.` | Multiply with `MULX`, then accumulate the low half with `ADCX` and the high half with `ADOX`. CF and OF propagate independently. |
+
+The data cases compare zero against a mixed value, one set bit against all
+ones, a multiplier of one against all ones, and mixed inputs against all
+ones. In a high-half chain some inputs converge to zero. The fixed-input
+cases reload the operands so the chosen values persist.
+
+The carry cases set CF and OF once with an addition, then use the same
+product in both classes. Two moves restore the complements of its halves
+at each step. Adding a word to its complement propagates the incoming
+carry. The `.cf`, `.of` and `.both` cases compare clear flags against the
+named flags set. The `.opposite` case compares CF alone against OF alone.
+The OF-only change serves as a control for `ADC`, which reads CF.
+
+One final move or `LEA` inside the timed region returns a product half or
+a checksum of the two accumulators for the Rust reference tests. The two
+accumulation kernels have different carry semantics. Their absolute times
+cannot rank implementations of a complete multiplication.
