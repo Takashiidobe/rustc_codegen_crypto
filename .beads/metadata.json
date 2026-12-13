@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "rustc_codegen_crypto",
+  "project_id": "457cb766-e5f8-469f-a6a4-10695f8fc34f"
+}
