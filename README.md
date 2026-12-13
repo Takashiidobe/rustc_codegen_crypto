@@ -24,6 +24,7 @@ inlining and recompiling the kernels with their own backend. Add
 ## Supported code
 
 - Integer and boolean arithmetic, shifts, rotates, comparisons, and casts.
+- Integer division and remainder by nonzero constants for widths up to 64 bits.
 - `u128` operations lowered to pairs of 64-bit registers, including addition,
   subtraction, and widening multiplication.
 - Fixed-offset loads and stores, constant array indices, aggregate returns
@@ -47,6 +48,18 @@ pool relocation offsets. The audit relies on earlier public-value analysis
 for branch conditions and addresses. Its allowlist assumes data-independent
 operand timing on the target processor.
 
+### Integer division and remainder
+
+The dividend may be secret in expressions such as `x / 3` and `x % 251`.
+When the backend recognizes a nonzero constant divisor, it uses shifts for
+powers of two and Granlund–Montgomery multiplication, shifts, and corrections
+for other divisors. Neither path emits `div` or `idiv`.
+
+Runtime divisors are unsupported even when both operands are public. The
+backend also rejects any panic checks that remain in optimized MIR. For
+example, signed `x / -1` and `x % -1` can require an overflow check when
+`x` could be the minimum value of its type.
+
 ### Variable shifts and target features
 
 Scalar shifts with a runtime count require BMI2, even for public counts. The
@@ -68,9 +81,8 @@ The BMI2 shifts stayed below the screening threshold on that processor.
 
 Indexed loads and stores require public base
 pointers and indices. Use caller-bounded raw pointer offsets or array access
-whose bounds check rustc has already removed. Unsupported MIR, including
-secret-dependent addresses, secret-dependent branches, and division, produces
-a compiler error.
+whose bounds check rustc has already removed. The backend rejects
+secret-dependent addresses and branches.
 Statically allocated Rust items, executable crate types, and incremental builds
 are outside the supported scope.
 
