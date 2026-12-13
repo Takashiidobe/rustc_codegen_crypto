@@ -128,15 +128,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         },
     )?;
     let symbol = tcx.symbol_name(instance).name.to_string();
-    let allowed_call_indices: Vec<usize> = emitted.relocs.iter().map(|r| r.insn_idx).collect();
-    audit::verify_ct(
-        &symbol,
-        &emitted.insts,
-        !l.ir.is_single_block(),
-        &allowed_call_indices,
-        &emitted.constants,
-        &emitted.indexed_accesses,
-    )?;
+    audit::verify_ct(&symbol, &emitted, !l.ir.is_single_block())?;
 
     Ok(LoweredFn {
         symbol,

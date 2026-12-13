@@ -417,6 +417,7 @@ pub struct ConstantReloc {
 
 pub struct EmittedCode {
     pub code: Vec<u8>,
+    pub offsets: Vec<u32>,
     pub insts: Vec<Instruction>,
     pub relocs: Vec<CallReloc>,
     pub constants: Vec<ConstantReloc>,
@@ -2739,6 +2740,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: BmiFeatures) -> Result<Emitted
         .collect();
     Ok(EmittedCode {
         code: res.inner.code_buffer,
+        offsets: res.inner.new_instruction_offsets,
         insts,
         relocs,
         constants,

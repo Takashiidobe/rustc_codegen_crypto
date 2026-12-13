@@ -39,8 +39,15 @@ The backend lowers MIR into an RVSDG and uses
 analysis, loop-invariant code motion, and dead-code elimination. It uses
 [regalloc2](https://docs.rs/regalloc2) for register allocation, lowers
 mask-based selects with arithmetic and bitwise instructions, and scrubs
-caller-saved registers and stack slots before `ret`. The machine-code audit
-rejects conditional moves. Indexed loads and stores require public base
+caller-saved registers and stack slots before `ret`. Before writing the object, the backend decodes
+each function's bytes and checks the instruction forms against the allowlist
+in `src/audit.rs`. It permits register-only conditional moves, checks local
+branch targets against instruction boundaries, and verifies call and constant
+pool relocation offsets. The audit relies on earlier public-value analysis
+for branch conditions and addresses. Its allowlist assumes data-independent
+operand timing on the target processor.
+
+Indexed loads and stores require public base
 pointers and indices. Use caller-bounded raw pointer offsets or array access
 whose bounds check rustc has already removed. Unsupported MIR, including
 secret-dependent addresses, secret-dependent branches, and division, produces
@@ -60,10 +67,11 @@ cargo test
 cargo test -- ct_select
 ```
 
+- `cargo test --lib` exercises the verifier directly with valid and invalid machine code.
 - `filecheck` checks the emitted MIR and assembly and reassembles the output
   with GNU `as`.
 - `differential` compares the backend's linked fixture output with stock rustc.
-  It also runs fixture leakage checks under Valgrind Memcheck. Those checks mark
+  Set `TIMECOP=1` to run leakage checks under Valgrind Memcheck. These checks mark
   inputs as secret and detect secret-dependent branches or memory addresses on
   executed paths. A deliberately secret-indexed control checks that Memcheck
   reports the leak.
