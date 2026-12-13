@@ -61,10 +61,15 @@ fn main() {
             Trial::test(fixture.name.clone(), move || check(&fixture, &backend))
         })
         .collect();
+    let secret_address = "memory address or pointer argument depends on secret data";
     for (name, expected_err) in [
-        ("secret_index", "indexed address or pointer argument depends on secret data"),
-        ("secret_base", "indexed address or pointer argument depends on secret data"),
-        ("secret_base_after_index", "indexed address or pointer argument depends on secret data"),
+        ("secret_index", secret_address),
+        ("secret_base", secret_address),
+        ("secret_base_after_index", secret_address),
+        ("secret_indirect_load", secret_address),
+        ("secret_indirect_store", secret_address),
+        ("secret_indirect_vector_load", secret_address),
+        ("secret_indirect_vector_store", secret_address),
         ("non_ct_callee", "without `#[crypto::constant_time]`"),
         ("no_branches", "branches are forbidden"),
         ("black_box_branch", "secret-dependent branch violates constant-time execution"),

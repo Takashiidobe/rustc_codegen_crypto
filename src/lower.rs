@@ -90,6 +90,17 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         addresses_to_check: Vec::new(),
     };
     l.lower()?;
+    for block in &l.ir.blocks {
+        for inst in &block.insts {
+            if let Op::Load { base, .. }
+            | Op::Store { base, .. }
+            | Op::VLoad { base, .. }
+            | Op::VStore { base, .. } = inst.op
+            {
+                l.addresses_to_check.push((base, body.span));
+            }
+        }
+    }
     if !l.addresses_to_check.is_empty() {
         let mut addr_public_seeds = l.pointer_args.clone();
         addr_public_seeds.extend_from_slice(&l.public_args);
@@ -97,19 +108,6 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         for &(address, span) in &l.addresses_to_check {
             if !public[address.0 as usize] {
                 return Err(CodegenError::SecretDependentAddress { span });
-            }
-        }
-        for block in &l.ir.blocks {
-            for inst in &block.insts {
-                match inst.op {
-                    Op::Load { base, .. } | Op::Store { base, .. }
-                    | Op::VLoad { base, .. } | Op::VStore { base, .. }
-                        if !public[base.0 as usize] =>
-                    {
-                        return Err(CodegenError::SecretDependentAddress { span: body.span });
-                    }
-                    _ => {}
-                }
             }
         }
     }

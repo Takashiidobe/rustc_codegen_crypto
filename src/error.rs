@@ -62,7 +62,7 @@ pub enum CodegenError {
     )]
     SecretDependentBranch { span: Span },
 
-    #[error("indexed address or pointer argument depends on secret data")]
+    #[error("memory address or pointer argument depends on secret data")]
     #[diagnostic(code(crypto::ct::secret_dependent_address))]
     SecretDependentAddress { span: Span },
 
