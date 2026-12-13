@@ -9,7 +9,7 @@ doctest = false
 
 [dependencies]
 egglog = "3.0.0"
-iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "encoder", "block_encoder", "code_asm", "intel"] }
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "encoder", "block_encoder", "code_asm", "intel", "instr_info"] }
 miette = "7.6.0"
 object = { version = "0.41.0", default-features = false, features = ["std", "write"] }
 regalloc2 = "0.15.4"

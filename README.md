@@ -32,8 +32,9 @@ inlining and recompiling the kernels with their own backend. Add
 - Straight-line kernels and supported loops with public branch conditions.
 - Selected 128-bit SIMD, AVX2, and AVX-512 integer intrinsics. The backend uses
   a read-only constant pool for vector masks and broadcasts.
-- BMI1 `andn` and BMI2 `rorx`, `mulx`, `shlx`, `shrx` and `sarx` when the corresponding features are
-  enabled. Use `-Ctarget-feature=+bmi1,+bmi2` to enable both explicitly.
+- Bit extraction, low-bit idioms, population counts, and leading and trailing
+  zero counts. The backend selects register instructions when enabled and
+  fixed sequences of integer operations otherwise.
 
 The backend lowers MIR into an RVSDG and uses
 [egglog](https://docs.rs/egglog) for equality saturation, public-value
@@ -60,24 +61,37 @@ backend also rejects any panic checks that remain in optimized MIR. For
 example, signed `x / -1` and `x % -1` can require an overflow check when
 `x` could be the minimum value of its type.
 
-### Variable shifts and target features
+### Target features and variable counts
 
-Scalar shifts with a runtime count require BMI2, even for public counts. The
-backend emits register-only `shlx`, `shrx` or `sarx` and rejects legacy shifts
-using `CL` in the final audit. Constant shifts still work without BMI2.
-Variable shifts of 128-bit integers remain unsupported.
+The default x86-64 target needs only baseline instructions, including SSE2.
+The backend uses rustc's LLVM target configuration for CPU defaults and
+feature overrides. Select a CPU with `-Ctarget-cpu=znver4`, query the build
+host with `-Ctarget-cpu=native`, or set features explicitly with a flag like
+`-Ctarget-feature=+bmi1,-bmi2`. A function can enable additional features
+with `#[target_feature(enable = "bmi2")]`. The final audit checks each
+encoded instruction against the function's features. Selection happens at
+compile time. Callers must ensure the CPU supports the features they enable.
 
-Enable BMI2 with `-Ctarget-feature=+bmi2` or a CPU such as
-`-Ctarget-cpu=znver4`. For local builds, `-Ctarget-cpu=native` queries the
-build host for BMI1, BMI2 and ADX. Explicit feature overrides take precedence
-over [CPU defaults](src/features.rs). A function can enable BMI2 locally with
-`#[target_feature(enable = "bmi2")]`. Only run that code on supporting CPUs.
+| Operation | Enabled instructions | Fallback |
+| --- | --- | --- |
+| Variable scalar shift | BMI2 `shlx`, `shrx`, `sarx` | Immediate shifts selected by `bt` and `cmovb` |
+| Variable scalar rotate | BMI2 shifts and OR for 32/64 bits | Immediate rotates selected by `bt` and `cmovb` |
+| Extraction and low-bit operations | BMI1 `bextr`, `blsi`, `blsmsk`, `blsr` | Integer shifts, masks and arithmetic |
+| Bit counts | `popcnt`, BMI1 `tzcnt`, `lzcnt` gated separately | Fixed bitwise reductions |
+| Packed variable shifts | AVX2 `vpsllvq`, `vpsrlvq`, `vpsravd` or AVX-512F for 512 bits | SSE2 shifts and masks |
+| Packed variable rotates | AVX-512F `vprolvq`, `vprorvq` with VL required below 512 bits | AVX2 shifts and OR or SSE2 shifts and masks |
+
+The backend splits supported lane-wise operations on wide loads and stores
+into smaller vectors when necessary. Unsupported wide register ABIs and
+operations that cannot be split produce a diagnostic. Packed logical shifts
+zero out-of-range lanes and arithmetic right shifts sign-fill them. Wrapping
+shifts mask the count first. Variable shifts of 128-bit integers remain
+unsupported.
 
 The [Ryzen 5 7600 measurements](tools/ct-bench/FINDINGS.md) showed a timing
 difference for zero vs nonzero effective counts on legacy shifts and rotates.
-The BMI2 shifts stayed below the screening threshold on that processor.
-**Keep variable rotate counts public.** The backend still allows `rol` and
-`ror` with a count in `CL`, including recognized shift-and-OR rotate idioms.
+The audit rejects these forms with counts in `CL`. Timing measurements on
+one CPU do not establish constant-time behavior on other processors.
 
 Indexed loads and stores require public base
 pointers and indices. Use caller-bounded raw pointer offsets or array access

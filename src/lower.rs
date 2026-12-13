@@ -10,6 +10,8 @@ use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
 use rustc_span::{Span, sym};
 use rustc_target::callconv::PassMode;
 
+mod bits;
+
 use crate::attrs::{self, FnCryptoAttrs};
 use crate::audit;
 use crate::egraph;
@@ -44,6 +46,7 @@ enum LocalVal {
 }
 
 struct Lowerer<'a, 'tcx> {
+    features: TargetFeatures,
     tcx: TyCtxt<'tcx>,
     instance: Instance<'tcx>,
     body: &'a Body<'tcx>,
@@ -69,7 +72,9 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     let mut mir = Vec::new();
     with_no_trimmed_paths!(MirWriter::new(tcx).write_mir_fn(&body, &mut mir))?;
 
+    let features = TargetFeatures::for_instance(tcx, instance);
     let mut l = Lowerer {
+        features,
         tcx,
         instance,
         body: &body,
@@ -109,16 +114,19 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
         }
     }
     ir::optimize(&mut l.ir)?;
-    ir::vectorize_byte_xor_or_loops(&mut l.ir);
-    ir::vectorize_ct_lookup_loops(&mut l.ir);
-    egraph::optimize_with_egg(&mut l.ir, if l.attrs.unroll { 32 } else { 8 })?;
+    if features.avx && features.sse4_1 {
+        ir::vectorize_byte_xor_or_loops(&mut l.ir);
+        if features.avx2 {
+            ir::vectorize_ct_lookup_loops(&mut l.ir);
+        }
+    }
+    egraph::optimize_with_egg(&mut l.ir, if l.attrs.unroll { 32 } else { 8 }, features)?;
     if l.attrs.no_branches && !l.ir.is_single_block() {
         return Err(CodegenError::BranchesForbidden { span: body.span });
     }
-    let features = TargetFeatures::for_instance(tcx, instance);
-    let emitted = regalloc::allocate_and_emit(&l.ir, features, body.span)?;
+    let emitted = regalloc::allocate_and_emit(&l.ir, features)?;
     let symbol = tcx.symbol_name(instance).name.to_string();
-    audit::verify_ct(&symbol, &emitted, !l.ir.is_single_block())?;
+    audit::verify_ct(&symbol, &emitted, !l.ir.is_single_block(), features)?;
 
     Ok(LoweredFn {
         symbol,
@@ -857,6 +865,9 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             self.locals[dest.as_usize()] = Some(LocalVal::Scalar(addr));
             return Ok(true);
         }
+        if self.lower_bit_operation(func, args, destination, span)? {
+            return Ok(true);
+        }
         if let Some(res) = self.try_lower_crypto_scalar_intrinsic(func, args, destination, span)? {
             return Ok(res);
         }
@@ -1253,6 +1264,25 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         };
         let name = self.tcx.item_name(def_id);
         let op = match name.as_str() {
+            "_mm_sllv_epi64" | "_mm256_sllv_epi64" | "_mm512_sllv_epi64"
+            | "_mm_srlv_epi64" | "_mm256_srlv_epi64" | "_mm512_srlv_epi64"
+            | "_mm_srav_epi32" | "_mm256_srav_epi32" | "_mm512_srav_epi32"
+            | "_mm_rolv_epi64" | "_mm256_rolv_epi64" | "_mm512_rolv_epi64"
+            | "_mm_rorv_epi64" | "_mm256_rorv_epi64" | "_mm512_rorv_epi64"
+            | "psllvq" | "psllvq256" | "vpsllvq" | "psrlvq" | "psrlvq256" | "vpsrlvq"
+            | "psravd" | "psravd256" | "vpsravd" if args.len() == 2 && self.tcx.crate_name(def_id.krate) == sym::core => {
+                use ir::LaneShift::*;
+                let op = match name.as_str() {
+                    s if s.contains("sllv") => Left64,
+                    s if s.contains("srlv") => Right64,
+                    s if s.contains("srav") => Signed32,
+                    s if s.contains("rolv") => Rol64,
+                    _ => Ror64,
+                };
+                let src = self.load_scalar(&args[0].node, span)?;
+                let count = self.load_scalar(&args[1].node, span)?;
+                Op::LaneShift { op, src, count }
+            }
             "_mm_add_epi32" | "_mm256_add_epi32" | "_mm512_add_epi32" | "simd_add"
                 if args.len() == 2 =>
             {
@@ -1420,16 +1450,33 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             "simd_shl" | "simd_shr" if args.len() == 2 => {
                 let a = self.load_scalar(&args[0].node, span)?;
                 let rhs = self.load_scalar(&args[1].node, span)?;
-                let k = self
-                    .splats
-                    .get(&rhs)
-                    .copied()
-                    .ok_or(CodegenError::ConstEval { span })?;
-                let imm = (k & 31) as u8;
-                if name.as_str() == "simd_shl" {
-                    Op::VShl32 { lhs: a, imm }
+                let ty = args[0].node.ty(&self.body.local_decls, self.tcx);
+                let (_, lane) = ty.simd_size_and_type(self.tcx);
+                let lane = self.int_kind(lane, span)?;
+                let left = name.as_str() == "simd_shl";
+                if (lane.bits == 64 && (left || !lane.signed)) || (lane.bits == 32 && !left && lane.signed) {
+                    let op = if left { ir::LaneShift::Left64 } else if lane.signed {
+                        ir::LaneShift::Signed32
+                    } else { ir::LaneShift::Right64 };
+                    let mask = if lane.bits == 64 { 63 } else { 0x1f_0000001f };
+                    let kind = self.operand_kind(&args[0].node, span)?;
+                    let mask = self.push(kind, Op::VConst([mask; 2]));
+                    let count = self.push(kind, Op::VAnd(rhs, mask));
+                    Op::LaneShift { op, src: a, count }
+                } else if lane.bits == 32 {
+                    let k = self
+                        .splats
+                        .get(&rhs)
+                        .copied()
+                        .ok_or(CodegenError::ConstEval { span })?;
+                    let imm = (k & 31) as u8;
+                    if name.as_str() == "simd_shl" {
+                        Op::VShl32 { lhs: a, imm }
+                    } else {
+                        Op::VShr32 { lhs: a, imm }
+                    }
                 } else {
-                    Op::VShr32 { lhs: a, imm }
+                    return Err(CodegenError::UnsupportedRvalue { span });
                 }
             }
             "splat" | "_mm_set1_epi32" | "_mm256_set1_epi32" | "_mm512_set1_epi32"
@@ -1442,7 +1489,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                 let dest = self.place_local(destination, span)?;
                 let dst_kind = self.local_kind(dest, span)?;
                 let c32 = c as u32 as u64;
-                let pair = (c32) | (c32 << 32);
+                let pair = if self.operand_kind(&args[0].node, span)?.bits == 64 { c } else { c32 | (c32 << 32) };
                 let v = self.push(dst_kind, Op::VConst([pair, pair]));
                 self.splats.insert(v, c);
                 self.locals[dest.as_usize()] = Some(LocalVal::Scalar(v));

@@ -741,6 +741,7 @@ fn clone_region_nodes(
                 match &mut cloned.op {
                     Op::Arg { .. } | Op::StackArg { .. } | Op::Const(_) | Op::VArg { .. } | Op::VConst(_) => {}
                     Op::Copy(v)
+                    | Op::Count { src: v, .. }
                     | Op::Norm { src: v, .. }
                     | Op::Neg(v)
                     | Op::Not { src: v, .. }
@@ -756,6 +757,8 @@ fn clone_region_nodes(
                     | Op::VBroadcast32(v)
                     | Op::VExtract64 { src: v, .. } => r_fn(v),
                     Op::Store { base: a, val: b, .. }
+                    | Op::Bextr { src: a, control: b }
+                    | Op::LaneShift { src: a, count: b, .. }
                     | Op::MulWide64(a, b)
                     | Op::VStore { base: a, val: b, .. }
                     | Op::IndexedAddr { base: a, index: b, .. }

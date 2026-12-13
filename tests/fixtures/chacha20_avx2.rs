@@ -718,6 +718,7 @@ fn main() {
 // ASM-NEXT:      vpxor xmm9, xmm9, xmm9
 // ASM-NEXT:      vpxor xmm11, xmm11, xmm11
 // ASM-NEXT:      vpxor xmm13, xmm13, xmm13
+// ASM-NEXT:      vpxor xmm15, xmm15, xmm15
 // ASM-NEXT:      vzeroupper
 // ASM-NEXT:      xor edi, edi
 // ASM-NEXT:      ret

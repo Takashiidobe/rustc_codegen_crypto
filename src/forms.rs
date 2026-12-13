@@ -122,16 +122,53 @@ pub(crate) fn form(code: Code) -> Form {
         | Xor_rm64_imm32
         | Xor_rm64_imm8
         | Xor_rm64_r64 => Form::NoMemory,
+        VEX_Vpsllvq_xmm_xmm_xmmm128
+        | VEX_Vpsllvq_ymm_ymm_ymmm256
+        | EVEX_Vpsllvq_zmm_k1z_zmm_zmmm512b64
+        | VEX_Vpsrlvq_xmm_xmm_xmmm128
+        | VEX_Vpsrlvq_ymm_ymm_ymmm256
+        | EVEX_Vpsrlvq_zmm_k1z_zmm_zmmm512b64
+        | VEX_Vpsravd_xmm_xmm_xmmm128
+        | VEX_Vpsravd_ymm_ymm_ymmm256
+        | EVEX_Vpsravd_zmm_k1z_zmm_zmmm512b32
+        | EVEX_Vprolvq_xmm_k1z_xmm_xmmm128b64
+        | EVEX_Vprolvq_ymm_k1z_ymm_ymmm256b64
+        | EVEX_Vprolvq_zmm_k1z_zmm_zmmm512b64
+        | EVEX_Vprorvq_xmm_k1z_xmm_xmmm128b64
+        | EVEX_Vprorvq_ymm_k1z_ymm_ymmm256b64
+        | EVEX_Vprorvq_zmm_k1z_zmm_zmmm512b64
+        | VEX_Bextr_r32_rm32_r32
+        | VEX_Bextr_r64_rm64_r64
+        | VEX_Blsi_r32_rm32
+        | VEX_Blsi_r64_rm64
+        | VEX_Blsmsk_r32_rm32
+        | VEX_Blsmsk_r64_rm64
+        | VEX_Blsr_r32_rm32
+        | VEX_Blsr_r64_rm64
+        | Popcnt_r32_rm32
+        | Popcnt_r64_rm64
+        | Tzcnt_r32_rm32
+        | Tzcnt_r64_rm64
+        | Lzcnt_r32_rm32
+        | Lzcnt_r64_rm64 => Form::NoMemory,
+        Movdqa_xmm_xmmm128 => Form::PoolLoad,
+        Movdqu_xmm_xmmm128 | Movdqu_xmmm128_xmm => Form::Memory,
+        Paddd_xmm_xmmm128 | Psubd_xmm_xmmm128 | Pxor_xmm_xmmm128 | Pand_xmm_xmmm128
+        | Pandn_xmm_xmmm128 | Por_xmm_xmmm128 | Pcmpeqd_xmm_xmmm128 | Pshufd_xmm_xmmm128_imm8
+        | Pslld_xmm_imm8 | Psrld_xmm_imm8 | Psrad_xmm_imm8 | Psllq_xmm_imm8 | Psrlq_xmm_imm8
+        | VEX_Vpsubq_xmm_xmm_xmmm128 | VEX_Vpsubq_ymm_ymm_ymmm256
+        | VEX_Vpsllq_xmm_xmm_imm8 | VEX_Vpsllq_ymm_ymm_imm8
+        | VEX_Vpsrlq_xmm_xmm_imm8 | VEX_Vpsrlq_ymm_ymm_imm8 => Form::NoMemory,
         VEX_Shlx_r32_rm32_r32
         | VEX_Shlx_r64_rm64_r64
         | VEX_Shrx_r32_rm32_r32
         | VEX_Shrx_r64_rm64_r64
         | VEX_Sarx_r32_rm32_r32
         | VEX_Sarx_r64_rm64_r64 => Form::NoMemory,
-        Rol_rm16_1 | Rol_rm16_CL | Rol_rm16_imm8 | Rol_rm32_1 | Rol_rm32_CL | Rol_rm32_imm8
-        | Rol_rm64_1 | Rol_rm64_CL | Rol_rm64_imm8 | Rol_rm8_1 | Rol_rm8_CL | Rol_rm8_imm8
-        | Ror_rm16_1 | Ror_rm16_CL | Ror_rm16_imm8 | Ror_rm32_1 | Ror_rm32_CL | Ror_rm32_imm8
-        | Ror_rm64_1 | Ror_rm64_CL | Ror_rm64_imm8 | Ror_rm8_1 | Ror_rm8_CL | Ror_rm8_imm8
+        Rol_rm16_1 | Rol_rm16_imm8 | Rol_rm32_1 | Rol_rm32_imm8
+        | Rol_rm64_1 | Rol_rm64_imm8 | Rol_rm8_1 | Rol_rm8_imm8
+        | Ror_rm16_1 | Ror_rm16_imm8 | Ror_rm32_1 | Ror_rm32_imm8
+        | Ror_rm64_1 | Ror_rm64_imm8 | Ror_rm8_1 | Ror_rm8_imm8
         | Sar_rm32_1 | Sar_rm32_imm8 | Sar_rm64_1 | Sar_rm64_imm8 | Shl_rm32_1 | Shl_rm32_imm8
         | Shl_rm64_1 | Shl_rm64_imm8 | Shr_rm32_1 | Shr_rm32_imm8 | Shr_rm64_1 | Shr_rm64_imm8 => {
             Form::NoMemory

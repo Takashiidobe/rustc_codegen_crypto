@@ -56,7 +56,7 @@ impl Fixture {
             "ascon_sbox" | "ascon_perm_round" | "sha256_round" => {
                 cmd.arg("-Ctarget-feature=+bmi1,+bmi2");
             }
-            "indexed_address" => {
+            "indexed_address" | "ct_vec_loop" | "ct_endian_lookup" => {
                 cmd.arg("-Ctarget-feature=+avx2");
             }
             "ct_u128" | "bmi2_shifts" => {

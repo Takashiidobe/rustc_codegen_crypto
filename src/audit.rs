@@ -3,6 +3,7 @@ use iced_x86::{
 };
 
 use crate::error::{CodegenError, Result};
+use crate::features::TargetFeatures;
 use crate::forms::{Form, form};
 use crate::regalloc::EmittedCode;
 
@@ -12,7 +13,7 @@ fn format_inst(inst: &Instruction) -> String {
     format!("{:#x}: {s} ({:?})", inst.ip(), inst.code())
 }
 
-pub fn verify_ct(symbol: &str, emitted: &EmittedCode, allow_branches: bool) -> Result<()> {
+pub fn verify_ct(symbol: &str, emitted: &EmittedCode, allow_branches: bool, features: TargetFeatures) -> Result<()> {
     let reject = |inst: String| CodegenError::NonConstantTimeInstruction {
         symbol: symbol.to_owned(),
         inst,
@@ -44,6 +45,13 @@ pub fn verify_ct(symbol: &str, emitted: &EmittedCode, allow_branches: bool) -> R
             || inst.is_broadcast()
         {
             return Err(reject(format_inst(&inst)));
+        }
+        if let Some(feature) = inst.cpuid_features().iter().find(|&&f| !features.supports(f)) {
+            return Err(CodegenError::MissingFeature {
+                feature: format!("{feature:?}"),
+                inst: format_inst(&inst),
+                symbol: symbol.into(),
+            });
         }
         let memory = inst.op_kinds().any(|kind| kind == OpKind::Memory);
         let safe = match form(inst.code()) {
@@ -108,6 +116,11 @@ pub fn verify_ct(symbol: &str, emitted: &EmittedCode, allow_branches: bool) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn verify_ct(symbol: &str, emitted: &EmittedCode, branches: bool) -> Result<()> {
+        let features = TargetFeatures { avx: true, avx512f: true, avx512vl: true, ..Default::default() };
+        super::verify_ct(symbol, emitted, branches, features)
+    }
     use crate::regalloc::{CallReloc, ConstantReloc, VectorConstant};
 
     fn emitted(code: &[u8]) -> EmittedCode {
@@ -143,9 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn count_instructions_require_the_feature_and_register_operands() {
+        let features = TargetFeatures { popcnt: true, ..Default::default() };
+        let popcnt = emitted(&[0xf3, 0x48, 0x0f, 0xb8, 0xc7]);
+        assert!(matches!(
+            super::verify_ct("test", &popcnt, false, TargetFeatures::default()),
+            Err(CodegenError::MissingFeature { .. })
+        ));
+        super::verify_ct("test", &popcnt, false, features).unwrap();
+        let memory = emitted(&[0xf3, 0x48, 0x0f, 0xb8, 0x07]);
+        assert!(matches!(
+            super::verify_ct("test", &memory, false, features),
+            Err(CodegenError::UnsafeMemoryOperand { .. })
+        ));
+    }
+
+    #[test]
     fn forbidden_forms_and_prefixes() {
         for (name, bytes) in [
             ("div", &[0x48, 0xf7, 0xf1][..]),
+            ("rol rax, cl", &[0x48, 0xd3, 0xc0]),
+            ("ror eax, cl", &[0xd3, 0xc8]),
             ("shl rax, cl", &[0x48, 0xd3, 0xe0]),
             ("shr eax, cl", &[0xd3, 0xe8]),
             ("sar rax, cl", &[0x48, 0xd3, 0xf8]),

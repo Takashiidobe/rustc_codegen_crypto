@@ -33,8 +33,17 @@ pub struct CallArg {
     pub stack_off: Option<i32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaneShift { Left64, Right64, Signed32, Rol64, Ror64 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count { Ones, Leading, Trailing }
+
 #[derive(Clone, Debug)]
 pub enum Op {
+    Count { op: Count, bits: u32, src: VReg },
+    Bextr { src: VReg, control: VReg },
+    LaneShift { op: LaneShift, src: VReg, count: VReg },
     Arg { reg_idx: usize },
     StackArg { offset: i32, kind: IntKind },
     Call { sym_idx: usize, args: Vec<CallArg>, has_ret: bool, has_ret2: bool },
@@ -277,6 +286,7 @@ impl Op {
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
             | Op::Not { src: v, .. }
+            | Op::Count { src: v, .. }
             | Op::Bswap { src: v, .. }
             | Op::LeaScale { base: v, .. }
             | Op::Load { base: v, .. }
@@ -323,6 +333,8 @@ impl Op {
             | Op::And(a, b)
             | Op::Or(a, b)
             | Op::Xor(a, b)
+            | Op::Bextr { src: a, control: b }
+            | Op::LaneShift { src: a, count: b, .. }
             | Op::Shl { lhs: a, rhs: b, .. }
             | Op::Shr { lhs: a, rhs: b, .. }
             | Op::Rol { lhs: a, rhs: b, .. }
@@ -356,6 +368,7 @@ impl Op {
             | Op::Norm { src: v, .. }
             | Op::Neg(v)
             | Op::Not { src: v, .. }
+            | Op::Count { src: v, .. }
             | Op::Bswap { src: v, .. }
             | Op::LeaScale { base: v, .. }
             | Op::Load { base: v, .. }
@@ -402,6 +415,8 @@ impl Op {
             | Op::And(a, b)
             | Op::Or(a, b)
             | Op::Xor(a, b)
+            | Op::Bextr { src: a, control: b }
+            | Op::LaneShift { src: a, count: b, .. }
             | Op::Shl { lhs: a, rhs: b, .. }
             | Op::Shr { lhs: a, rhs: b, .. }
             | Op::Rol { lhs: a, rhs: b, .. }

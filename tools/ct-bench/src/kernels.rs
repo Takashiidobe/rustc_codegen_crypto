@@ -263,31 +263,6 @@ mod tests {
                 if matches!(
                     code,
                     Code::VEX_Vmovq_xmm_rm64
-                        | Code::VEX_Vpsllvq_xmm_xmm_xmmm128
-                        | Code::VEX_Vpsllvq_ymm_ymm_ymmm256
-                        | Code::EVEX_Vpsllvq_zmm_k1z_zmm_zmmm512b64
-                        | Code::VEX_Vpsrlvq_xmm_xmm_xmmm128
-                        | Code::VEX_Vpsrlvq_ymm_ymm_ymmm256
-                        | Code::EVEX_Vpsrlvq_zmm_k1z_zmm_zmmm512b64
-                        | Code::VEX_Vpsravd_xmm_xmm_xmmm128
-                        | Code::VEX_Vpsravd_ymm_ymm_ymmm256
-                        | Code::EVEX_Vpsravd_zmm_k1z_zmm_zmmm512b32
-                        | Code::EVEX_Vprolvq_xmm_k1z_xmm_xmmm128b64
-                        | Code::EVEX_Vprolvq_ymm_k1z_ymm_ymmm256b64
-                        | Code::EVEX_Vprolvq_zmm_k1z_zmm_zmmm512b64
-                        | Code::EVEX_Vprorvq_xmm_k1z_xmm_xmmm128b64
-                        | Code::EVEX_Vprorvq_ymm_k1z_ymm_ymmm256b64
-                        | Code::EVEX_Vprorvq_zmm_k1z_zmm_zmmm512b64
-                        | Code::VEX_Bextr_r32_rm32_r32
-                        | Code::VEX_Bextr_r64_rm64_r64
-                        | Code::VEX_Blsi_r32_rm32
-                        | Code::VEX_Blsi_r64_rm64
-                        | Code::VEX_Blsmsk_r32_rm32
-                        | Code::VEX_Blsmsk_r64_rm64
-                        | Code::VEX_Blsr_r32_rm32
-                        | Code::VEX_Blsr_r64_rm64
-                        | Code::Popcnt_r32_rm32
-                        | Code::Popcnt_r64_rm64
                         | Code::Shld_rm32_r32_CL
                         | Code::Shld_rm64_r64_CL
                         | Code::Shrd_rm32_r32_CL
@@ -300,10 +275,14 @@ mod tests {
                         | Code::Bsf_r64_rm64
                         | Code::Bsr_r32_rm32
                         | Code::Bsr_r64_rm64
-                        | Code::Tzcnt_r32_rm32
-                        | Code::Tzcnt_r64_rm64
-                        | Code::Lzcnt_r32_rm32
-                        | Code::Lzcnt_r64_rm64
+                        | Code::Rol_rm8_CL
+                        | Code::Rol_rm16_CL
+                        | Code::Rol_rm32_CL
+                        | Code::Rol_rm64_CL
+                        | Code::Ror_rm8_CL
+                        | Code::Ror_rm16_CL
+                        | Code::Ror_rm32_CL
+                        | Code::Ror_rm64_CL
                         | Code::Shl_rm32_CL
                         | Code::Shl_rm64_CL
                         | Code::Shr_rm32_CL

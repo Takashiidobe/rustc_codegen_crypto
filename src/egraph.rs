@@ -6,6 +6,7 @@ use egglog::extract::{CostModel, Extractor};
 use egglog::{EGraph, Enode, Function, Term, TermDag, TermId, Value, add_primitive};
 
 use crate::error::{CodegenError, Result};
+use crate::features::TargetFeatures;
 use crate::ir::{self, CmpCond, FuncIr, Inst, IntKind, Op, Terminator, VReg};
 use crate::rvsdg::{self, Region, RegionTerm, RvsdgFunc, RvsdgNode};
 
@@ -64,10 +65,10 @@ fn kind_of_head(head: &str) -> IntKind {
             IntKind { bits: 32, signed: false, is_bool: false, is_vec: false }
         }
         "NormI32" => IntKind { bits: 32, signed: true, is_bool: false, is_vec: false },
-        "Shl16" | "Shr16" | "Sar16" => {
+        "Rol16" | "Ror16" | "Shl16" | "Shr16" | "Sar16" => {
             IntKind { bits: 16, signed: false, is_bool: false, is_vec: false }
         }
-        "Shl8" | "Shr8" | "Sar8" => {
+        "Rol8" | "Ror8" | "Shl8" | "Shr8" | "Sar8" => {
             IntKind { bits: 8, signed: false, is_bool: false, is_vec: false }
         }
         _ => RAW_U64,
@@ -101,6 +102,23 @@ impl CostModel<usize> for CryptoCostModel {
     }
 }
 
+const AVX_RULES: &str = r#"
+(rewrite (VRol32 x 16) (VPshufb x (VRolMask128 16)))
+(rewrite (VRol32 x 8) (VPshufb x (VRolMask128 8)))
+(rewrite (VRol32 x 24) (VPshufb x (VRolMask128 24)))
+"#;
+
+const AVX2_RULES: &str = r#"
+(rewrite (V256Rol32 x 16) (V256Pshufb x (VRolMask256 16)))
+(rewrite (V256Rol32 x 8) (V256Pshufb x (VRolMask256 8)))
+(rewrite (V256Rol32 x 24) (V256Pshufb x (VRolMask256 24)))
+"#;
+
+const AVX512_RULES: &str = r#"
+(rewrite (V512Xor (V512And e f) (V512AndNot e g)) (V512Ternlog32 e f g 202))
+(rewrite (V512Xor (V512Xor (V512And a b) (V512And a c)) (V512And b c)) (V512Ternlog32 a b c 232))
+"#;
+
 static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
     let mut s = String::from(
         r#"
@@ -113,6 +131,9 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
   (VRolMask128 i64)
   (VRolMask256 i64)
   (Mem0)
+  (Count i64 i64 CryptoExpr)
+  (Bextr i64 CryptoExpr CryptoExpr)
+  (LaneShift i64 i64 CryptoExpr CryptoExpr)
   (Bswap16 CryptoExpr)
   (Bswap32 CryptoExpr)
   (Bswap64 CryptoExpr)
@@ -161,8 +182,12 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
   (Sar16 CryptoExpr CryptoExpr)
   (Sar8 CryptoExpr CryptoExpr)
   (Rol64 CryptoExpr CryptoExpr)
+  (Rol8 CryptoExpr CryptoExpr)
+  (Rol16 CryptoExpr CryptoExpr)
   (Rol32 CryptoExpr CryptoExpr)
   (Ror64 CryptoExpr CryptoExpr)
+  (Ror8 CryptoExpr CryptoExpr)
+  (Ror16 CryptoExpr CryptoExpr)
   (Ror32 CryptoExpr CryptoExpr)
   (NormBool CryptoExpr)
   (NormU8 CryptoExpr)
@@ -487,9 +512,6 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
 (rewrite (VOr a b) (VOr b a))
 (rewrite (VXor (VXor a b) b) a)
 (rule ((= e (VOr (VShl32 x k1) (VShr32 x k2))) (rot-pair k1 k2 32)) ((union e (VRol32 x k1))))
-(rewrite (VRol32 x 16) (VPshufb x (VRolMask128 16)))
-(rewrite (VRol32 x 8) (VPshufb x (VRolMask128 8)))
-(rewrite (VRol32 x 24) (VPshufb x (VRolMask128 24)))
 
 (rewrite (V256Add32 a b) (V256Add32 b a))
 (rewrite (V256Xor a b) (V256Xor b a))
@@ -497,9 +519,6 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
 (rewrite (V256Or a b) (V256Or b a))
 (rewrite (V256Xor (V256Xor a b) b) a)
 (rule ((= e (V256Or (V256Shl32 x k1) (V256Shr32 x k2))) (rot-pair k1 k2 32)) ((union e (V256Rol32 x k1))))
-(rewrite (V256Rol32 x 16) (V256Pshufb x (VRolMask256 16)))
-(rewrite (V256Rol32 x 8) (V256Pshufb x (VRolMask256 8)))
-(rewrite (V256Rol32 x 24) (V256Pshufb x (VRolMask256 24)))
 
 (rewrite (V512Add32 a b) (V512Add32 b a))
 (rewrite (V512Xor a b) (V512Xor b a))
@@ -507,8 +526,6 @@ static EGGLOG_PRELUDE: LazyLock<String> = LazyLock::new(|| {
 (rewrite (V512Or a b) (V512Or b a))
 (rewrite (V512Xor (V512Xor a b) b) a)
 (rule ((= e (V512Or (V512Shl32 x k1) (V512Shr32 x k2))) (rot-pair k1 k2 32)) ((union e (V512Rol32 x k1))))
-(rewrite (V512Xor (V512And e f) (V512AndNot e g)) (V512Ternlog32 e f g 202))
-(rewrite (V512Xor (V512Xor (V512And a b) (V512And a c)) (V512And b c)) (V512Ternlog32 a b c 232))
 
 ; 128-bit identities
 (rewrite (PairLo (Add128 lo1 hi1 (Num 0) (Num 0))) lo1)
@@ -718,10 +735,10 @@ pub fn public_values_with_egglog(ir: &FuncIr, public_args: &[VReg]) -> Result<Ve
     Ok(public)
 }
 
-pub fn optimize_with_egg(func: &mut FuncIr, max_unroll_trips: usize) -> Result<()> {
+pub fn optimize_with_egg(func: &mut FuncIr, max_unroll_trips: usize, features: TargetFeatures) -> Result<()> {
     let mut rvsdg = rvsdg::func_ir_to_rvsdg(func);
     rvsdg::unroll_constant_loops(&mut rvsdg, max_unroll_trips);
-    optimize_rvsdg(&mut rvsdg)?;
+    optimize_rvsdg(&mut rvsdg, features)?;
     licm_rvsdg_with_egglog(&mut rvsdg)?;
     *func = rvsdg::rvsdg_to_func_ir(&rvsdg);
     ir::cancel_xor_trees(func);
@@ -731,17 +748,17 @@ pub fn optimize_with_egg(func: &mut FuncIr, max_unroll_trips: usize) -> Result<(
     Ok(())
 }
 
-fn optimize_rvsdg(rvsdg: &mut RvsdgFunc) -> Result<()> {
+fn optimize_rvsdg(rvsdg: &mut RvsdgFunc, features: TargetFeatures) -> Result<()> {
     let mut cross_uses = vec![false; rvsdg.next_vreg as usize];
     collect_region_cross_uses(&rvsdg.root, &mut cross_uses);
     let is_single = matches!(rvsdg.root.term, RegionTerm::Return { .. })
         && rvsdg.root.nodes.iter().all(|n| matches!(n, RvsdgNode::Simple(_)));
     if is_single {
-        optimize_single_region(rvsdg)?;
+        optimize_single_region(rvsdg, features)?;
         return Ok(());
     }
     let mut remap: Vec<VReg> = (0..rvsdg.next_vreg).map(VReg).collect();
-    optimize_region_nested(&mut rvsdg.root, &mut rvsdg.next_vreg, &cross_uses, &mut remap)?;
+    optimize_region_nested(&mut rvsdg.root, &mut rvsdg.next_vreg, &cross_uses, &mut remap, features)?;
     Ok(())
 }
 
@@ -938,7 +955,7 @@ fn collect_region_cross_uses(root: &Region, cross_uses: &mut [bool]) {
     check_uses(root, root_rid, &mut check_rid, &def_region, cross_uses);
 }
 
-fn optimize_single_region(rvsdg: &mut RvsdgFunc) -> Result<()> {
+fn optimize_single_region(rvsdg: &mut RvsdgFunc, features: TargetFeatures) -> Result<()> {
     let (ret, ret2) = match rvsdg.root.term {
         RegionTerm::Return { ret, ret2 } => (ret, ret2),
         _ => return Ok(()),
@@ -997,7 +1014,7 @@ fn optimize_single_region(rvsdg: &mut RvsdgFunc) -> Result<()> {
     }
     prog.push_str(&format!("(let root {root_expr})\n(run 5)\n"));
 
-    let (termdag, root_term) = run_egglog_and_extract(&prog)?;
+    let (termdag, root_term) = run_egglog_and_extract(&prog, features)?;
     let mut new_insts = Vec::new();
     let mut next_vreg = 0u32;
     let outs = rebuild_from_termdag(
@@ -1124,6 +1141,7 @@ fn optimize_simple_slice(
     next_vreg: &mut u32,
     cross_uses: &[bool],
     remap: &mut Vec<VReg>,
+    features: TargetFeatures,
 ) -> Result<Option<Vec<Inst>>> {
     if insts.is_empty() || insts.iter().any(|i| matches!(i.op, Op::Call { .. })) {
         return Ok(None);
@@ -1211,7 +1229,7 @@ fn optimize_simple_slice(
     }
     prog.push_str(&format!("(let root {acc})\n(run 5)\n"));
 
-    let (termdag, root_term) = run_egglog_and_extract(&prog)?;
+    let (termdag, root_term) = run_egglog_and_extract(&prog, features)?;
     let mut new_insts = Vec::new();
     let outs = rebuild_from_termdag(
         &termdag,
@@ -1243,6 +1261,7 @@ fn optimize_region_nested(
     next_vreg: &mut u32,
     cross_uses: &[bool],
     remap: &mut Vec<VReg>,
+    features: TargetFeatures,
 ) -> Result<()> {
     let old_nodes = std::mem::take(&mut region.nodes);
     let mut new_nodes: Vec<RvsdgNode> = Vec::with_capacity(old_nodes.len());
@@ -1277,7 +1296,7 @@ fn optimize_region_nested(
             }
 
             if let Some(opt_insts) =
-                optimize_simple_slice(&slice_insts, &tail_uses, next_vreg, cross_uses, remap)?
+                optimize_simple_slice(&slice_insts, &tail_uses, next_vreg, cross_uses, remap, features)?
             {
                 slice_insts = opt_insts;
             }
@@ -1303,7 +1322,7 @@ fn optimize_region_nested(
                 *cond = remap[cond.0 as usize];
                 if let Some(&c) = const_vals.get(cond) {
                     let chosen = if c != 0 { then_region } else { else_region };
-                    optimize_region_nested(chosen, next_vreg, cross_uses, remap)?;
+                    optimize_region_nested(chosen, next_vreg, cross_uses, remap, features)?;
                     for n in std::mem::take(&mut chosen.nodes) {
                         if let RvsdgNode::Simple(ref inst) = n
                             && let Op::Const(cv) = inst.op
@@ -1324,8 +1343,8 @@ fn optimize_region_nested(
                     }
                     continue;
                 }
-                optimize_region_nested(then_region, next_vreg, cross_uses, remap)?;
-                optimize_region_nested(else_region, next_vreg, cross_uses, remap)?;
+                optimize_region_nested(then_region, next_vreg, cross_uses, remap, features)?;
+                optimize_region_nested(else_region, next_vreg, cross_uses, remap, features)?;
             }
             RvsdgNode::Loop {
                 init_args,
@@ -1336,8 +1355,8 @@ fn optimize_region_nested(
                 for v in init_args {
                     *v = remap[v.0 as usize];
                 }
-                optimize_region_nested(cond_region, next_vreg, cross_uses, remap)?;
-                optimize_region_nested(body_region, next_vreg, cross_uses, remap)?;
+                optimize_region_nested(cond_region, next_vreg, cross_uses, remap, features)?;
+                optimize_region_nested(body_region, next_vreg, cross_uses, remap, features)?;
             }
             RvsdgNode::Theta {
                 init_args,
@@ -1347,7 +1366,7 @@ fn optimize_region_nested(
                 for v in init_args {
                     *v = remap[v.0 as usize];
                 }
-                optimize_region_nested(body_region, next_vreg, cross_uses, remap)?;
+                optimize_region_nested(body_region, next_vreg, cross_uses, remap, features)?;
             }
         }
         new_nodes.push(node);
@@ -1386,10 +1405,20 @@ fn optimize_region_nested(
     Ok(())
 }
 
-fn run_egglog_and_extract(prog: &str) -> Result<(TermDag, TermId)> {
+fn run_egglog_and_extract(prog: &str, features: TargetFeatures) -> Result<(TermDag, TermId)> {
     let mut eg = EGraph::default();
     register_primitives(&mut eg);
-    let full = format!("{}\n{}", &*EGGLOG_PRELUDE, prog);
+    let mut full = EGGLOG_PRELUDE.clone();
+    if features.avx {
+        full.push_str(AVX_RULES);
+    }
+    if features.avx2 {
+        full.push_str(AVX2_RULES);
+    }
+    if features.avx512f {
+        full.push_str(AVX512_RULES);
+    }
+    full.push_str(prog);
     eg.parse_and_run_program(None, &full)
         .map_err(|e| CodegenError::Egglog(format!("{e}")))?;
     let (sort, val) = eg
@@ -1464,6 +1493,9 @@ fn emit_insts_to_egglog(
                 };
                 bind(prog, format!("({op} {s})"))
             }
+            Op::Count { op, bits, src } => bind(prog, format!("(Count {} {bits} {})", op as u8, g(src))),
+            Op::Bextr { src, control } => bind(prog, format!("(Bextr {} {} {})", inst.kind.bits, g(src), g(control))),
+            Op::LaneShift { op, src, count } => bind(prog, format!("(LaneShift {} {} {} {})", op as u8, inst.kind.bits, g(src), g(count))),
             Op::Bswap { src, bits } => {
                 let s = g(src);
                 let op = match bits {
@@ -1738,11 +1770,11 @@ fn emit_insts_to_egglog(
                 bind(prog, format!("({op} {} {})", g(lhs), g(rhs)))
             }
             Op::Rol { lhs, rhs, bits } => {
-                let op = if bits == 32 { "Rol32" } else { "Rol64" };
+                let op = match bits { 8 => "Rol8", 16 => "Rol16", 32 => "Rol32", _ => "Rol64" };
                 bind(prog, format!("({op} {} {})", g(lhs), g(rhs)))
             }
             Op::Ror { lhs, rhs, bits } => {
-                let op = if bits == 32 { "Ror32" } else { "Ror64" };
+                let op = match bits { 8 => "Ror8", 16 => "Ror16", 32 => "Ror32", _ => "Ror64" };
                 bind(prog, format!("({op} {} {})", g(lhs), g(rhs)))
             }
             Op::Cmp { cond, signed, lhs, rhs } => {
@@ -2078,6 +2110,23 @@ fn rebuild_from_termdag(
                         "Neg" | "Neg32" => Op::Neg(g(0)),
                         "Not" | "Not32" => Op::Not { src: g(0), is_bool: false },
                         "BoolNot" => Op::Not { src: g(0), is_bool: true },
+                        "Count" => {
+                            use crate::ir::Count::*;
+                            let op = [Ones, Leading, Trailing][term_i64(termdag, children[0]) as usize];
+                            kind.bits = 32;
+                            Op::Count { op, bits: term_i64(termdag, children[1]) as u32, src: g(2) }
+                        }
+                        "Bextr" => {
+                            kind.bits = term_i64(termdag, children[0]) as u32;
+                            Op::Bextr { src: g(1), control: g(2) }
+                        }
+                        "LaneShift" => {
+                            use crate::ir::LaneShift::*;
+                            let op = [Left64, Right64, Signed32, Rol64, Ror64][term_i64(termdag, children[0]) as usize];
+                            kind.is_vec = true;
+                            kind.bits = term_i64(termdag, children[1]) as u32;
+                            Op::LaneShift { op, src: g(2), count: g(3) }
+                        }
                         "Bswap16" => Op::Bswap { src: g(0), bits: 16 },
                         "Bswap32" => Op::Bswap { src: g(0), bits: 32 },
                         "Bswap64" => Op::Bswap { src: g(0), bits: 64 },
@@ -2103,8 +2152,12 @@ fn rebuild_from_termdag(
                         "Sar16" => Op::Shr { lhs: g(0), rhs: g(1), bits: 16, signed: true },
                         "Sar8" => Op::Shr { lhs: g(0), rhs: g(1), bits: 8, signed: true },
                         "Rol64" => Op::Rol { lhs: g(0), rhs: g(1), bits: 64 },
+                        "Rol8" => Op::Rol { lhs: g(0), rhs: g(1), bits: 8 },
+                        "Rol16" => Op::Rol { lhs: g(0), rhs: g(1), bits: 16 },
                         "Rol32" => Op::Rol { lhs: g(0), rhs: g(1), bits: 32 },
                         "Ror64" => Op::Ror { lhs: g(0), rhs: g(1), bits: 64 },
+                        "Ror8" => Op::Ror { lhs: g(0), rhs: g(1), bits: 8 },
+                        "Ror16" => Op::Ror { lhs: g(0), rhs: g(1), bits: 16 },
                         "Ror32" => Op::Ror { lhs: g(0), rhs: g(1), bits: 32 },
                         "NormBool" | "NormU8" | "NormI8" | "NormU16" | "NormI16"
                         | "NormU32" | "NormI32" => Op::Norm { src: g(0), kind },

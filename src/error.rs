@@ -101,13 +101,6 @@ pub enum CodegenError {
     #[diagnostic(code(crypto::lower::division_unsupported))]
     DivisionUnsupported { span: Span },
 
-    #[error("variable shifts require BMI2 for constant-time code generation")]
-    #[diagnostic(
-        code(crypto::codegen::variable_shift_requires_bmi2),
-        help("use a constant shift count or enable `-Ctarget-feature=+bmi2` on a supported CPU")
-    )]
-    VariableShiftRequiresBmi2 { span: Span },
-
     #[error("unsupported binary operator `{op}`")]
     #[diagnostic(code(crypto::lower::unsupported_binop))]
     UnsupportedBinOp { span: Span, op: String },
@@ -123,6 +116,14 @@ pub enum CodegenError {
     #[error("register allocation failed: {0}")]
     #[diagnostic(code(crypto::lower::regalloc))]
     RegAlloc(#[from] regalloc2::RegAllocError),
+
+    #[error("cannot split this vector operation or ABI into {width}-bit parts on the selected target")]
+    #[diagnostic(code(crypto::lower::unsupported_wide_vector))]
+    UnsupportedWideVector { width: u32 },
+
+    #[error("instruction `{inst}` in `{symbol}` requires target feature {feature}")]
+    #[diagnostic(code(crypto::codegen::missing_feature))]
+    MissingFeature { symbol: String, inst: String, feature: String },
 
     #[error("non-constant-time instruction in `{symbol}`: `{inst}`")]
     #[diagnostic(
@@ -187,7 +188,6 @@ impl CodegenError {
             | Self::RuntimeChecksUnsupported { span }
             | Self::UnsupportedRvalue { span }
             | Self::DivisionUnsupported { span }
-            | Self::VariableShiftRequiresBmi2 { span }
             | Self::UnsupportedBinOp { span, .. } => Some(span),
             Self::UnsupportedArch { .. }
             | Self::IncrementalUnsupported
@@ -196,6 +196,8 @@ impl CodegenError {
             | Self::UnsupportedBitWidth { .. }
             | Self::Assembler(_)
             | Self::RegAlloc(_)
+            | Self::UnsupportedWideVector { .. }
+            | Self::MissingFeature { .. }
             | Self::NonConstantTimeInstruction { .. }
             | Self::UnsafeMemoryOperand { .. }
             | Self::MirWrite(_)

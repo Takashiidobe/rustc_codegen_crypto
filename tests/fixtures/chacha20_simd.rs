@@ -309,6 +309,7 @@ fn main() {
 // ASM-NEXT:      vpxor xmm10, xmm10, xmm10
 // ASM-NEXT:      vpxor xmm12, xmm12, xmm12
 // ASM-NEXT:      vpxor xmm14, xmm14, xmm14
+// ASM-NEXT:      vpxor xmm15, xmm15, xmm15
 // ASM-NEXT:      xor ecx, ecx
 // ASM-NEXT:      ret
 // FILECHECK-END ASM

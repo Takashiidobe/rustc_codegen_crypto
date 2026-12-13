@@ -45,11 +45,10 @@ on this chip.
 - `ROL` and `ROR` with 8-bit, 16-bit, 32-bit or 64-bit operands and a count in
   `CL`.
 
-The [backend allowlist](../../src/forms.rs) now rejects the CL shifts and
-still permits the CL rotates. If the
-algorithm uses a fixed count, check that the generated code uses an immediate.
-If the count varies, verify that it is public. A branchless instruction alone
-gives you no guarantee that its timing is independent of the count.
+The [backend allowlist](../../src/forms.rs) rejects shifts and rotates
+with counts in CL. The backend uses BMI2 shifts when available for variable
+32-bit and 64-bit counts. The baseline uses immediate operations and
+register-only conditional moves.
 
 ## Check conditional instructions and carry arithmetic
 
@@ -122,7 +121,7 @@ for group in shl64 bmi2 vector crypto; do
 done
 ```
 
-The backend uses SHLX, SHRX and SARX for variable shifts. The next
+With BMI2 the backend uses SHLX, SHRX and SARX for variable shifts. The next
 experiment would feed the result back as the count, since the current
 chains exercise only the data dependency. These measurements do not
 establish constant-time behavior on this or other processors.

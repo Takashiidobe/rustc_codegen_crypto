@@ -2,6 +2,7 @@
 
 extern crate rustc_ast;
 extern crate rustc_attr_ir;
+extern crate rustc_codegen_llvm;
 extern crate rustc_codegen_ssa;
 extern crate rustc_data_structures;
 extern crate rustc_errors;
@@ -33,7 +34,7 @@ use std::path::{Path, PathBuf};
 use rustc_codegen_ssa::back::write::produce_final_output_artifacts;
 use rustc_codegen_ssa::traits::CodegenBackend;
 use rustc_codegen_ssa::{CompiledModule, CompiledModules, CrateInfo, ModuleKind, TargetConfig};
-use rustc_codegen_ssa::target_features::internal_target_features;
+use rustc_codegen_llvm::LlvmCodegenBackend;
 use rustc_middle::dep_graph::WorkProductMap;
 use rustc_middle::mono::MonoItem;
 use rustc_middle::ty::TyCtxt;
@@ -80,33 +81,22 @@ impl CodegenBackend for CryptoCodegenBackend {
         if let Err(err) = self.try_init(sess) {
             report_early_error(sess, &err);
         }
-        CodegenBackendInit::default()
+        if self.mir_dump.is_none() {
+            return LlvmCodegenBackend::new().init(sess);
+        }
+        // dump-mir belongs to this backend and LLVM rejects it.
+        let mut opts = sess.opts.clone();
+        opts.cg.llvm_args.clear();
+        LlvmCodegenBackend::new().init(&EarlySession {
+            target: sess.target.clone(),
+            host: sess.host.clone(),
+            opts,
+            psess: rustc_session::parse::ParseSess::new(),
+        })
     }
 
     fn target_config(&self, sess: &EarlySession) -> TargetConfig {
-        let default_features = [
-            "fxsr", "sse", "sse2", "sse3", "ssse3", "sse4.1", "sse4.2", "avx",
-            "avx2", "avx512f", "avx512vl", "avx512bw", "avx512dq", "x87",
-        ];
-        let cpu = sess.opts.cg.target_cpu.as_deref().unwrap_or(&sess.target.cpu);
-        let features = features::TargetFeatures::for_cpu(cpu);
-        TargetConfig {
-            internal_target_features: internal_target_features::<0>(
-                sess,
-                |_| Default::default(),
-                |feature| match feature {
-                    "bmi1" => features.bmi1,
-                    "bmi2" => features.bmi2,
-                    "adx" => features.adx,
-                    _ => default_features.contains(&feature),
-                },
-            ),
-            has_reliable_f16: false,
-            has_reliable_f16_math: false,
-            has_reliable_f16b: false,
-            has_reliable_f128: false,
-            has_reliable_f128_math: false,
-        }
+        LlvmCodegenBackend::new().target_config(sess)
     }
 
     fn supported_crate_types(&self, _sess: &Session) -> Vec<CrateType> {

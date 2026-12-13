@@ -134,22 +134,22 @@ fn main() {
 // ASM-NEXT:      mov rdi, rax
 // ASM-NEXT:      jmp short 2
 // ASM-NEXT:      mov rax, rdi
-// ASM-NEXT:      vpxor xmm0, xmm0, xmm0
-// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
-// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
-// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
-// ASM-NEXT:      vpxor xmm4, xmm4, xmm4
-// ASM-NEXT:      vpxor xmm5, xmm5, xmm5
-// ASM-NEXT:      vpxor xmm6, xmm6, xmm6
-// ASM-NEXT:      vpxor xmm7, xmm7, xmm7
-// ASM-NEXT:      vpxor xmm8, xmm8, xmm8
-// ASM-NEXT:      vpxor xmm9, xmm9, xmm9
-// ASM-NEXT:      vpxor xmm10, xmm10, xmm10
-// ASM-NEXT:      vpxor xmm11, xmm11, xmm11
-// ASM-NEXT:      vpxor xmm12, xmm12, xmm12
-// ASM-NEXT:      vpxor xmm13, xmm13, xmm13
-// ASM-NEXT:      vpxor xmm14, xmm14, xmm14
-// ASM-NEXT:      vpxor xmm15, xmm15, xmm15
+// ASM-NEXT:      pxor xmm0, xmm0
+// ASM-NEXT:      pxor xmm1, xmm1
+// ASM-NEXT:      pxor xmm2, xmm2
+// ASM-NEXT:      pxor xmm3, xmm3
+// ASM-NEXT:      pxor xmm4, xmm4
+// ASM-NEXT:      pxor xmm5, xmm5
+// ASM-NEXT:      pxor xmm6, xmm6
+// ASM-NEXT:      pxor xmm7, xmm7
+// ASM-NEXT:      pxor xmm8, xmm8
+// ASM-NEXT:      pxor xmm9, xmm9
+// ASM-NEXT:      pxor xmm10, xmm10
+// ASM-NEXT:      pxor xmm11, xmm11
+// ASM-NEXT:      pxor xmm12, xmm12
+// ASM-NEXT:      pxor xmm13, xmm13
+// ASM-NEXT:      pxor xmm14, xmm14
+// ASM-NEXT:      pxor xmm15, xmm15
 // ASM-NEXT:      pop r12
 // ASM-NEXT:      pop rbp
 // ASM-NEXT:      pop rbx

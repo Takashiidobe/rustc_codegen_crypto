@@ -1,12 +1,12 @@
+mod lanes;
 use iced_x86::code_asm::*;
 use iced_x86::{BlockEncoderOptions, Instruction, Register};
 use regalloc2::{
     Allocation, Block, Edit, Function as _, Inst as RInst, InstRange, MachineEnv, Operand, PReg,
     PRegSet, ProgPoint, RegClass, RegallocOptions, SpillSlot, VReg as RVReg,
 };
-use rustc_span::Span;
 
-use crate::error::{CodegenError, Result};
+use crate::error::Result;
 use crate::features::TargetFeatures;
 use crate::ir::{self, CmpCond, FuncIr, IntKind, Op, Terminator, VReg};
 
@@ -324,6 +324,9 @@ enum ShiftKind {
     Ror,
 }
 
+#[derive(Clone, Copy)]
+enum LowBit { Isolate, Mask, Reset }
+
 enum MOp {
     Arg,
     StackArg { offset: i32, kind: IntKind },
@@ -346,6 +349,10 @@ enum MOp {
     Adc64 { carry_vreg: Option<VReg>, dst2_vreg: VReg },
     Sbb64 { borrow_vreg: Option<VReg>, dst2_vreg: VReg },
     CarryingMul64 { adx: bool },
+    Count { op: ir::Count, bits: u32 },
+    Bextr { bits: u32 },
+    LaneShift { op: ir::LaneShift, bits: u32 },
+    LowBit { op: LowBit, bits: u32 },
     Andn { bits: u32 },
     AndnMem { bits: u32, offset: i32 },
     UnsignedLtMask { imm: Option<i32> },
@@ -356,7 +363,7 @@ enum MOp {
     BinMem { alu: BinAlu, bits: u32, offset: i32, scale: Option<u8>, stack_arg: bool },
     VBinMem { op: VBinOp, bits: u32, offset: i32, scale: Option<u8>, stack_arg: bool },
     ShiftX { kind: ShiftKind, bits: u32 },
-    RotateCl { kind: ShiftKind, bits: u32 },
+    VariableShift { kind: ShiftKind, bits: u32 },
     ShiftImm { kind: ShiftKind, bits: u32, imm: u8 },
     Cmp { cond: CmpCond, signed: bool, cmp_bits: u32 },
     CmpImm { cond: CmpCond, signed: bool, imm: i32, cmp_bits: u32 },
@@ -689,8 +696,9 @@ fn schedule_block(bb: &mut ir::BasicBlock, total_uses: &[usize], num_vregs: usiz
     }
 }
 
-fn schedule_func(func: &FuncIr) -> FuncIr {
+fn schedule_func(func: &FuncIr, features: TargetFeatures) -> Result<FuncIr> {
     let mut scheduled = func.clone();
+    lanes::split_wide(&mut scheduled, features)?;
     let mut total_uses = vec![0usize; scheduled.next_vreg as usize];
     for bb in &scheduled.blocks {
         for inst in &bb.insts {
@@ -701,10 +709,17 @@ fn schedule_func(func: &FuncIr) -> FuncIr {
     for bb in &mut scheduled.blocks {
         schedule_block(bb, &total_uses, scheduled.next_vreg as usize);
     }
-    scheduled
+    Ok(scheduled)
 }
 
-fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc> {
+fn legalize(func: &FuncIr, features: TargetFeatures) -> MFunc {
+    let vector_bin_def = |dst| {
+        if features.avx {
+            Operand::reg_def(rvv(dst))
+        } else {
+            Operand::reg_reuse_def(rvv(dst), 1)
+        }
+    };
     let mut consts: Vec<Option<u64>> = vec![None; func.next_vreg as usize];
     let mut is_vec: Vec<bool> = vec![false; func.next_vreg as usize];
     let mut max_vec_bits: u32 = 0;
@@ -759,6 +774,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
         let mut folded_away = vec![false; bb.insts.len()];
         let mut folded_scalar: Vec<Option<(BinAlu, VReg, Option<VReg>, i32)>> = vec![None; bb.insts.len()];
         let mut folded_vec: Vec<Option<(VBinOp, VReg, Option<VReg>, i32)>> = vec![None; bb.insts.len()];
+        let mut low_bits = vec![None; bb.insts.len()];
         let mut folded_not = vec![None; bb.insts.len()];
         let mut folded_not_mem: Vec<Option<(VReg, VReg, i32)>> = vec![None; bb.insts.len()];
         let mut folded_rorx_mem: Vec<Option<(VReg, i32, u8)>> = vec![None; bb.insts.len()];
@@ -816,9 +832,37 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
                 None
             }
         };
+        if features.bmi1 {
+            for (idx, inst) in bb.insts.iter().enumerate() {
+                let d = inst.dst.0 as usize;
+                let Some(user) = last_use[d] else { continue };
+                let bits = inst.kind.bits;
+                if total_uses[d] != 1 || !matches!(bits, 32 | 64) || bb.insts[user].kind.bits != bits {
+                    continue;
+                }
+                let (x, neg) = match inst.op {
+                    Op::Neg(x) => (x, true),
+                    Op::Sub(x, one) if imm32_of(one) == Some(1) => (x, false),
+                    Op::Add(x, minus_one) if imm32_of(minus_one) == Some(-1) => (x, false),
+                    _ => continue,
+                };
+                let pair = |a, b| (a == x && b == inst.dst) || (a == inst.dst && b == x);
+                let op = match bb.insts[user].op {
+                    Op::And(a, b) if pair(a, b) && neg => LowBit::Isolate,
+                    Op::And(a, b) if pair(a, b) => LowBit::Reset,
+                    Op::Xor(a, b) if pair(a, b) && !neg => LowBit::Mask,
+                    _ => continue,
+                };
+                folded_away[idx] = true;
+                low_bits[user] = Some((op, x));
+            }
+        }
         let mut epoch = 0usize;
 
         for (idx, inst) in bb.insts.iter().enumerate() {
+            if folded_away[idx] || low_bits[idx].is_some() {
+                continue;
+            }
             match inst.op {
                 Op::Norm { src, kind } if total_uses[inst.dst.0 as usize] == 1 => {
                     if kind.is_bool {
@@ -966,7 +1010,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
                         folded_scalar[idx] = Some((alu, lhs, base, off));
                     }
                 }
-            } else if inst.kind.is_vec {
+            } else if inst.kind.is_vec && features.avx {
                 let try_vec = match inst.op {
                     Op::VAdd32(a, b) => Some((VBinOp::Add32, a, b, true)),
                     Op::VSub32(a, b) => Some((VBinOp::Sub32, a, b, false)),
@@ -1061,7 +1105,9 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             }
             let d = rv(inst.dst);
             let bits = inst.kind.bits;
-            let (op, operands) = if let Some((lhs, base, offset)) = folded_not_mem[inst_idx] {
+            let (op, operands) = if let Some((op, src)) = low_bits[inst_idx] {
+                (MOp::LowBit { op, bits }, vec![Operand::reg_def(d), Operand::reg_use(rv(src))])
+            } else if let Some((lhs, base, offset)) = folded_not_mem[inst_idx] {
                 (
                     MOp::AndnMem { bits, offset },
                     vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(base))],
@@ -1332,7 +1378,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             Op::VAdd32(a, b) => (
                 MOp::VAdd32 { bits },
                 vec![
-                    Operand::reg_def(rvv(inst.dst)),
+                    vector_bin_def(inst.dst),
                     Operand::reg_use(rvv(a)),
                     Operand::reg_use(rvv(b)),
                 ],
@@ -1340,7 +1386,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             Op::VSub32(a, b) => (
                 MOp::VSub32 { bits },
                 vec![
-                    Operand::reg_def(rvv(inst.dst)),
+                    vector_bin_def(inst.dst),
                     Operand::reg_use(rvv(a)),
                     Operand::reg_use(rvv(b)),
                 ],
@@ -1348,7 +1394,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             Op::VXor(a, b) => (
                 MOp::VXor { bits },
                 vec![
-                    Operand::reg_def(rvv(inst.dst)),
+                    vector_bin_def(inst.dst),
                     Operand::reg_use(rvv(a)),
                     Operand::reg_use(rvv(b)),
                 ],
@@ -1356,7 +1402,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             Op::VAnd(a, b) => (
                 MOp::VAnd { bits },
                 vec![
-                    Operand::reg_def(rvv(inst.dst)),
+                    vector_bin_def(inst.dst),
                     Operand::reg_use(rvv(a)),
                     Operand::reg_use(rvv(b)),
                 ],
@@ -1364,7 +1410,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             Op::VAndNot(a, b) => (
                 MOp::VAndNot { bits },
                 vec![
-                    Operand::reg_def(rvv(inst.dst)),
+                    vector_bin_def(inst.dst),
                     Operand::reg_use(rvv(a)),
                     Operand::reg_use(rvv(b)),
                 ],
@@ -1372,11 +1418,30 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
             Op::VOr(a, b) => (
                 MOp::VOr { bits },
                 vec![
-                    Operand::reg_def(rvv(inst.dst)),
+                    vector_bin_def(inst.dst),
                     Operand::reg_use(rvv(a)),
                     Operand::reg_use(rvv(b)),
                 ],
             ),
+            Op::Count { op, bits, src } => (
+                MOp::Count { op, bits }, vec![Operand::reg_def(d), Operand::reg_use(rv(src))],
+            ),
+            Op::Bextr { src, control } => (
+                MOp::Bextr { bits }, vec![Operand::reg_def(d), Operand::reg_use(rv(src)), Operand::reg_use(rv(control))],
+            ),
+            Op::LaneShift { op, src, count } => {
+                let temps = lanes::temporaries(op, bits, features);
+                let dst = rvv(inst.dst);
+                let mut operands = vec![
+                    if temps == 0 { Operand::reg_def(dst) } else { Operand::reg_def_at_start(dst) },
+                    Operand::reg_use(rvv(src)), Operand::reg_use(rvv(count)),
+                ];
+                for _ in 0..temps {
+                    operands.push(Operand::reg_def_at_start(RVReg::new(next_vreg, RegClass::Vector)));
+                    next_vreg += 1;
+                }
+                (MOp::LaneShift { op, bits }, operands)
+            }
             Op::VShl32 { lhs, imm } => (
                 MOp::VShl32 { bits, imm },
                 vec![Operand::reg_def(rvv(inst.dst)), Operand::reg_use(rvv(lhs))],
@@ -1555,7 +1620,11 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
                         vec![Operand::reg_def(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
                     )
                 } else {
-                    return Err(CodegenError::VariableShiftRequiresBmi2 { span });
+                    let rhs = folded_shift_count[inst_idx].unwrap_or(rhs);
+                    (
+                        MOp::VariableShift { kind, bits },
+                        vec![Operand::reg_def_at_start(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
+                    )
                 }
             }
             Op::Rol { lhs, rhs, bits } | Op::Ror { lhs, rhs, bits } => {
@@ -1582,12 +1651,8 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
                     )
                 } else {
                     (
-                        MOp::RotateCl { kind, bits },
-                        vec![
-                            Operand::reg_reuse_def(d, 1),
-                            Operand::reg_use(rv(lhs)),
-                            Operand::reg_fixed_use(rv(rhs), RCX),
-                        ],
+                        MOp::VariableShift { kind, bits },
+                        vec![Operand::reg_def_at_start(d), Operand::reg_use(rv(lhs)), Operand::reg_use(rv(rhs))],
                     )
                 }
             }
@@ -1762,7 +1827,7 @@ fn legalize(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<MFunc
         blocks[bi].preds = std::mem::take(&mut preds[bi]);
     }
 
-    Ok(MFunc { insts, blocks, calls, max_call_stack, num_vregs: next_vreg, max_vec_bits })
+    MFunc { insts, blocks, calls, max_call_stack, num_vregs: next_vreg, max_vec_bits }
 }
 
 fn legal_bin(
@@ -1794,11 +1859,15 @@ fn legal_bin(
     )
 }
 
-pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) -> Result<EmittedCode> {
-    let scheduled = schedule_func(func);
-    let mfunc = legalize(&scheduled, features, span)?;
+pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures) -> Result<EmittedCode> {
+    let scheduled = schedule_func(func, features)?;
+    let mfunc = legalize(&scheduled, features);
     let max_vec_bits = mfunc.max_vec_bits;
-    let env = machine_env(max_vec_bits == 512);
+    let narrow = |k: IntKind| k.is_vec && k.bits < 512;
+    let all_zmm = || scheduled.blocks.iter().all(|bb| {
+        !bb.params.iter().any(|p| narrow(p.1)) && !bb.insts.iter().any(|i| narrow(i.kind))
+    });
+    let env = machine_env(max_vec_bits == 512 && (features.avx512vl || all_zmm()));
     let out = regalloc2::run(&mfunc, &env, &RegallocOptions::default())?;
 
     let mut used_callee_saved = Vec::new();
@@ -1832,9 +1901,12 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
         .collect();
     let mut used_vec_regs: Vec<PReg> = Vec::new();
     let vec_limit = if max_vec_bits == 512 { 32 } else { 16 };
+    let vector_scratch = mfunc.insts.iter().any(|inst| {
+        matches!(inst.op, MOp::VRol32 { bits: 128 | 256, .. })
+    });
     for idx in 0..vec_limit {
         let p = PReg::new(14 + idx, RegClass::Vector);
-        if has_calls || is_preg_used(p) {
+        if has_calls || is_preg_used(p) || (p == XMM15 && vector_scratch) {
             used_vec_regs.push(p);
         }
     }
@@ -1850,7 +1922,8 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
     } else {
         (0, raw_alloc)
     };
-    if (spill_bytes > 0 || mfunc.max_call_stack > 0) && !used_caller_gp.contains(&R11) {
+    let scratch = mfunc.insts.iter().any(|inst| matches!(inst.op, MOp::VariableShift { .. }));
+    if (scratch || spill_bytes > 0 || mfunc.max_call_stack > 0) && !used_caller_gp.contains(&R11) {
         used_caller_gp.push(R11);
     }
 
@@ -1871,7 +1944,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
     let emit_edits_at = |a: &mut CodeAssembler, edit_idx: &mut usize, pos: ProgPoint| -> Result<()> {
         while *edit_idx < edits.len() && edits[*edit_idx].0 == pos {
             let (_, Edit::Move { from, to }) = edits[*edit_idx];
-            emit_move(a, from, to, spill_base, max_vec_bits)?;
+            emit_move(a, from, to, spill_base, max_vec_bits, features.avx)?;
             *edit_idx += 1;
         }
         Ok(())
@@ -1914,7 +1987,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     {
                         while edit_idx < end - 1 {
                             let (_, Edit::Move { from, to }) = edits[edit_idx];
-                            emit_move(&mut a, from, to, spill_base, max_vec_bits)?;
+                            emit_move(&mut a, from, to, spill_base, max_vec_bits, features.avx)?;
                             edit_idx += 1;
                         }
                         edit_idx += 1; // skip the fused move
@@ -1956,6 +2029,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                         256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(rsp + disp))?,
                         256 => a.vmovdqu(ymm(d), ymmword_ptr(rsp + disp))?,
                         _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(rsp + disp))?,
+                        _ if !features.avx => a.movdqu(xmm(d), xmmword_ptr(rsp + disp))?,
                         _ => a.vmovdqu(xmm(d), xmmword_ptr(rsp + disp))?,
                     }
                 } else {
@@ -1982,6 +2056,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                             256 if evex => a.vmovdqa32(ymm(dst), ymm(src))?,
                             256 => a.vmovdqa(ymm(dst), ymm(src))?,
                             _ if evex => a.vmovdqa32(xmm(dst), xmm(src))?,
+                            _ if !features.avx => a.movdqa(xmm(dst), xmm(src))?,
                             _ => a.vmovdqa(xmm(dst), xmm(src))?,
                         }
                     } else {
@@ -2170,6 +2245,42 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                 a.add(lo, add)?;
                 a.adc(hi, 0)?;
             }
+            MOp::LaneShift { op, bits } => lanes::emit(&mut a, allocs, op, bits, features)?,
+            MOp::Count { op, bits } => {
+                use ir::Count::*;
+                let d = allocs[0].as_reg().unwrap();
+                let src = allocs[1].as_reg().unwrap();
+                match (op, bits) {
+                    (Ones, 32) => a.popcnt(reg32(d), reg32(src))?,
+                    (Ones, _) => a.popcnt(reg64(d), reg64(src))?,
+                    (Leading, 32) => a.lzcnt(reg32(d), reg32(src))?,
+                    (Leading, _) => a.lzcnt(reg64(d), reg64(src))?,
+                    (Trailing, 32) => a.tzcnt(reg32(d), reg32(src))?,
+                    (Trailing, _) => a.tzcnt(reg64(d), reg64(src))?,
+                }
+            }
+            MOp::Bextr { bits } => {
+                let d = allocs[0].as_reg().unwrap();
+                let src = allocs[1].as_reg().unwrap();
+                let control = allocs[2].as_reg().unwrap();
+                if bits == 32 {
+                    a.bextr(reg32(d), reg32(src), reg32(control))?;
+                } else {
+                    a.bextr(reg64(d), reg64(src), reg64(control))?;
+                }
+            }
+            MOp::LowBit { op, bits } => {
+                let d = allocs[0].as_reg().unwrap();
+                let src = allocs[1].as_reg().unwrap();
+                match (op, bits) {
+                    (LowBit::Isolate, 32) => a.blsi(reg32(d), reg32(src))?,
+                    (LowBit::Isolate, _) => a.blsi(reg64(d), reg64(src))?,
+                    (LowBit::Mask, 32) => a.blsmsk(reg32(d), reg32(src))?,
+                    (LowBit::Mask, _) => a.blsmsk(reg64(d), reg64(src))?,
+                    (LowBit::Reset, 32) => a.blsr(reg32(d), reg32(src))?,
+                    (LowBit::Reset, _) => a.blsr(reg64(d), reg64(src))?,
+                }
+            }
             MOp::Andn { bits } => {
                 let d = allocs[0].as_reg().unwrap();
                 let lhs = allocs[1].as_reg().unwrap();
@@ -2223,7 +2334,13 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                 let dst = allocs[0].as_reg().unwrap();
                 if val == [0, 0] {
                     if is_evex(dst) {
-                        a.vpxord(xmm(dst), xmm(dst), xmm(dst))?;
+                        if features.avx512vl {
+                            a.vpxord(xmm(dst), xmm(dst), xmm(dst))?;
+                        } else {
+                            a.vpxord(zmm(dst), zmm(dst), zmm(dst))?;
+                        }
+                    } else if !features.avx {
+                        a.pxor(xmm(dst), xmm(dst))?;
                     } else {
                         a.vpxor(xmm(dst), xmm(dst), xmm(dst))?;
                     }
@@ -2236,6 +2353,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                         256 if is_evex(dst) => a.vmovdqa32(ymm(dst), ymmword_ptr(Register::RIP))?,
                         256 => a.vmovdqa(ymm(dst), ymmword_ptr(Register::RIP))?,
                         _ if is_evex(dst) => a.vmovdqa32(xmm(dst), xmmword_ptr(Register::RIP))?,
+                        _ if !features.avx => a.movdqa(xmm(dst), xmmword_ptr(Register::RIP))?,
                         _ => a.vmovdqa(xmm(dst), xmmword_ptr(Register::RIP))?,
                     }
                     let pool_bits = if broadcast { 32 } else { bits };
@@ -2250,6 +2368,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                 match bits {
                     512 => a.vpaddd(zmm(d), zmm(l), zmm(r))?,
                     256 => a.vpaddd(ymm(d), ymm(l), ymm(r))?,
+                    _ if !features.avx => a.paddd(xmm(d), xmm(r))?,
                     _ => a.vpaddd(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -2258,6 +2377,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                 match bits {
                     512 => a.vpsubd(zmm(d), zmm(l), zmm(r))?,
                     256 => a.vpsubd(ymm(d), ymm(l), ymm(r))?,
+                    _ if !features.avx => a.psubd(xmm(d), xmm(r))?,
                     _ => a.vpsubd(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -2269,6 +2389,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     256 if evex => a.vpxord(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpxor(ymm(d), ymm(l), ymm(r))?,
                     _ if evex => a.vpxord(xmm(d), xmm(l), xmm(r))?,
+                    _ if !features.avx => a.pxor(xmm(d), xmm(r))?,
                     _ => a.vpxor(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -2280,6 +2401,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     256 if evex => a.vpandd(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpand(ymm(d), ymm(l), ymm(r))?,
                     _ if evex => a.vpandd(xmm(d), xmm(l), xmm(r))?,
+                    _ if !features.avx => a.pand(xmm(d), xmm(r))?,
                     _ => a.vpand(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -2291,6 +2413,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     256 if evex => a.vpandnd(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpandn(ymm(d), ymm(l), ymm(r))?,
                     _ if evex => a.vpandnd(xmm(d), xmm(l), xmm(r))?,
+                    _ if !features.avx => a.pandn(xmm(d), xmm(r))?,
                     _ => a.vpandn(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -2302,6 +2425,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     256 if evex => a.vpord(ymm(d), ymm(l), ymm(r))?,
                     256 => a.vpor(ymm(d), ymm(l), ymm(r))?,
                     _ if evex => a.vpord(xmm(d), xmm(l), xmm(r))?,
+                    _ if !features.avx => a.por(xmm(d), xmm(r))?,
                     _ => a.vpor(xmm(d), xmm(l), xmm(r))?,
                 }
             }
@@ -2310,6 +2434,10 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                 match bits {
                     512 => a.vpslld(zmm(d), zmm(l), imm as i32)?,
                     256 => a.vpslld(ymm(d), ymm(l), imm as i32)?,
+                    _ if !features.avx => {
+                        a.movdqa(xmm(d), xmm(l))?;
+                        a.pslld(xmm(d), imm as i32)?;
+                    }
                     _ => a.vpslld(xmm(d), xmm(l), imm as i32)?,
                 }
             }
@@ -2330,6 +2458,10 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                 match bits {
                     512 => a.vpsrld(zmm(d), zmm(l), imm as i32)?,
                     256 => a.vpsrld(ymm(d), ymm(l), imm as i32)?,
+                    _ if !features.avx => {
+                        a.movdqa(xmm(d), xmm(l))?;
+                        a.psrld(xmm(d), imm as i32)?;
+                    }
                     _ => a.vpsrld(xmm(d), xmm(l), imm as i32)?,
                 }
             }
@@ -2348,6 +2480,13 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     a.vpslld(s, ymm(l), imm as i32)?;
                     a.vpsrld(ymm(d), ymm(l), (32 - imm) as i32)?;
                     a.vpor(ymm(d), ymm(d), s)?;
+                } else if !features.avx {
+                    let s = xmm(XMM15);
+                    a.movdqa(s, xmm(l))?;
+                    a.movdqa(xmm(d), xmm(l))?;
+                    a.pslld(s, imm as i32)?;
+                    a.psrld(xmm(d), (32 - imm) as i32)?;
+                    a.por(xmm(d), s)?;
                 } else {
                     let s = xmm(XMM15);
                     a.vpslld(s, xmm(l), imm as i32)?;
@@ -2425,6 +2564,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     256 if evex => a.vmovdqu32(ymm(d), ymmword_ptr(mem))?,
                     256 => a.vmovdqu(ymm(d), ymmword_ptr(mem))?,
                     _ if evex => a.vmovdqu32(xmm(d), xmmword_ptr(mem))?,
+                    _ if !features.avx => a.movdqu(xmm(d), xmmword_ptr(mem))?,
                     _ => a.vmovdqu(xmm(d), xmmword_ptr(mem))?,
                 }
             }
@@ -2437,6 +2577,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     256 if evex => a.vmovdqu32(ymmword_ptr(mem), ymm(val))?,
                     256 => a.vmovdqu(ymmword_ptr(mem), ymm(val))?,
                     _ if evex => a.vmovdqu32(xmmword_ptr(mem), xmm(val))?,
+                    _ if !features.avx => a.movdqu(xmmword_ptr(mem), xmm(val))?,
                     _ => a.vmovdqu(xmmword_ptr(mem), xmm(val))?,
                 }
             }
@@ -2482,9 +2623,15 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                     _ => unreachable!("invalid BMI2 shift"),
                 }
             }
-            MOp::RotateCl { kind, bits } => {
+            MOp::VariableShift { kind, bits } => {
                 let dst = allocs[0].as_reg().unwrap();
-                emit_rotate_cl(&mut a, kind, bits, dst)?;
+                let src = allocs[1].as_reg().unwrap();
+                let count = allocs[2].as_reg().unwrap();
+                if features.bmi2 && matches!(bits, 32 | 64) {
+                    emit_bmi2_rotate(&mut a, kind, bits, dst, src, count)?;
+                } else {
+                    emit_barrel_shift(&mut a, kind, bits, dst, src, count)?;
+                }
             }
             MOp::ShiftImm { kind, bits, imm } => {
                 let dst = allocs[0].as_reg().unwrap();
@@ -2576,6 +2723,7 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                         256 if evex => a.vmovdqu32(ymmword_ptr(rsp + offset), ymm(reg))?,
                         256 => a.vmovdqu(ymmword_ptr(rsp + offset), ymm(reg))?,
                         _ if evex => a.vmovdqu32(xmmword_ptr(rsp + offset), xmm(reg))?,
+                        _ if !features.avx => a.movdqu(xmmword_ptr(rsp + offset), xmm(reg))?,
                         _ => a.vmovdqu(xmmword_ptr(rsp + offset), xmm(reg))?,
                     }
                 } else {
@@ -2685,7 +2833,13 @@ pub fn allocate_and_emit(func: &FuncIr, features: TargetFeatures, span: Span) ->
                         continue;
                     }
                     if max_vec_bits == 512 || is_evex(p) {
-                        a.vpxord(xmm(p), xmm(p), xmm(p))?;
+                        if features.avx512vl {
+                            a.vpxord(xmm(p), xmm(p), xmm(p))?;
+                        } else {
+                            a.vpxord(zmm(p), zmm(p), zmm(p))?;
+                        }
+                    } else if !features.avx {
+                        a.pxor(xmm(p), xmm(p))?;
                     } else {
                         a.vpxor(xmm(p), xmm(p), xmm(p))?;
                     }
@@ -2778,6 +2932,7 @@ fn emit_move(
     to: Allocation,
     spill_base: i32,
     max_vec_bits: u32,
+    avx: bool,
 ) -> Result<()> {
     if from == to {
         return Ok(());
@@ -2792,6 +2947,7 @@ fn emit_move(
                 256 if evex => a.vmovdqa32(ymm(d), ymm(s))?,
                 256 => a.vmovdqa(ymm(d), ymm(s))?,
                 _ if evex => a.vmovdqa32(xmm(d), xmm(s))?,
+                _ if !avx => a.movdqa(xmm(d), xmm(s))?,
                 _ => a.vmovdqa(xmm(d), xmm(s))?,
             }
         }
@@ -2803,6 +2959,7 @@ fn emit_move(
                 256 if evex => a.vmovdqu32(mem, ymm(s))?,
                 256 => a.vmovdqu(mem, ymm(s))?,
                 _ if evex => a.vmovdqu32(mem, xmm(s))?,
+                _ if !avx => a.movdqu(mem, xmm(s))?,
                 _ => a.vmovdqu(mem, xmm(s))?,
             }
         }
@@ -2814,6 +2971,7 @@ fn emit_move(
                 256 if evex => a.vmovdqu32(ymm(d), mem)?,
                 256 => a.vmovdqu(ymm(d), mem)?,
                 _ if evex => a.vmovdqu32(xmm(d), mem)?,
+                _ if !avx => a.movdqu(xmm(d), mem)?,
                 _ => a.vmovdqu(xmm(d), mem)?,
             }
         }
@@ -2828,6 +2986,10 @@ fn emit_move(
                 256 => {
                     a.vmovdqu(ymm(XMM15), ms)?;
                     a.vmovdqu(md, ymm(XMM15))?;
+                }
+                _ if !avx => {
+                    a.movdqu(xmm(XMM15), ms)?;
+                    a.movdqu(md, xmm(XMM15))?;
                 }
                 _ => {
                     a.vmovdqu(xmm(XMM15), ms)?;
@@ -3056,17 +3218,37 @@ fn emit_bin_imm(a: &mut CodeAssembler, alu: BinAlu, bits: u32, dst: PReg, imm: i
     Ok(())
 }
 
-fn emit_rotate_cl(a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg) -> Result<()> {
-    match (kind, bits) {
-        (ShiftKind::Rol, 64) => a.rol(reg64(dst), cl)?,
-        (ShiftKind::Rol, 32) => a.rol(reg32(dst), cl)?,
-        (ShiftKind::Rol, 16) => a.rol(reg16(dst), cl)?,
-        (ShiftKind::Rol, 8) => a.rol(reg8(dst), cl)?,
-        (ShiftKind::Ror, 64) => a.ror(reg64(dst), cl)?,
-        (ShiftKind::Ror, 32) => a.ror(reg32(dst), cl)?,
-        (ShiftKind::Ror, 16) => a.ror(reg16(dst), cl)?,
-        (ShiftKind::Ror, 8) => a.ror(reg8(dst), cl)?,
-        _ => unreachable!("unsupported rotate bit width"),
+fn emit_barrel_shift(
+    a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg, src: PReg, count: PReg,
+) -> Result<()> {
+    a.mov(reg64(dst), reg64(src))?;
+    for bit in 0..bits.ilog2() {
+        a.mov(r11, reg64(dst))?;
+        emit_shift_imm(a, kind, bits, R11, 1 << bit)?;
+        a.bt(reg64(count), bit as i32)?;
+        a.cmovb(reg64(dst), r11)?;
+    }
+    Ok(())
+}
+
+fn emit_bmi2_rotate(
+    a: &mut CodeAssembler, kind: ShiftKind, bits: u32, dst: PReg, src: PReg, count: PReg,
+) -> Result<()> {
+    a.mov(reg32(dst), reg32(count))?;
+    a.neg(reg32(dst))?;
+    let (left, right) = match kind {
+        ShiftKind::Rol => (count, dst),
+        ShiftKind::Ror => (dst, count),
+        _ => unreachable!(),
+    };
+    if bits == 64 {
+        a.shlx(r11, reg64(src), reg64(left))?;
+        a.shrx(reg64(dst), reg64(src), reg64(right))?;
+        a.or(reg64(dst), r11)?;
+    } else {
+        a.shlx(r11d, reg32(src), reg32(left))?;
+        a.shrx(reg32(dst), reg32(src), reg32(right))?;
+        a.or(reg32(dst), r11d)?;
     }
     Ok(())
 }
