@@ -1,4 +1,3 @@
-use iced_x86::Instruction;
 use rustc_middle::mir::pretty::MirWriter;
 use rustc_middle::mir::{
     AggregateKind, BasicBlock as MirBasicBlock, BinOp, Body, CastKind, Local,
@@ -9,28 +8,30 @@ use rustc_middle::ty::print::with_no_trimmed_paths;
 use rustc_middle::ty::{self, EarlyBinder, Instance, Ty, TyCtxt, TypingEnv};
 use rustc_span::{Span, sym};
 use rustc_target::callconv::PassMode;
+use rustc_target::spec::Arch;
 
 mod bits;
 
 use crate::attrs::{self, FnCryptoAttrs};
-use crate::audit;
 use crate::egraph;
 use crate::error::{CodegenError, Result};
 use crate::features::TargetFeatures;
 use crate::ir::{self, BlockId, CallArg, CmpCond, FuncIr, IntKind, Op, Terminator, VReg};
-use crate::regalloc::{self, CallReloc, ConstantReloc};
 
-pub struct LoweredFn {
+pub struct OptimizedFn {
     pub symbol: String,
-    pub code: Vec<u8>,
-    pub insts: Vec<Instruction>,
-    pub relocs: Vec<CallReloc>,
-    pub constants: Vec<ConstantReloc>,
-    pub scrub_indices: Vec<usize>,
-    pub mir: String,
+    pub ir: FuncIr,
+    pub features: TargetFeatures,
 }
 
-const MAX_REG_ARGS: usize = 6;
+#[derive(Clone, Copy)]
+pub struct ScalarAbi {
+    pub arg_regs: usize,
+    pub pair_align: usize,
+    pub indirect_result: usize,
+    pub returns_pointer: bool,
+}
+
 const MAX_VEC_ARGS: usize = 8;
 const RAW_U64: IntKind = IntKind { bits: 64, signed: false, is_bool: false, is_vec: false };
 
@@ -47,6 +48,7 @@ enum LocalVal {
 
 struct Lowerer<'a, 'tcx> {
     features: TargetFeatures,
+    abi: ScalarAbi,
     tcx: TyCtxt<'tcx>,
     instance: Instance<'tcx>,
     body: &'a Body<'tcx>,
@@ -62,19 +64,32 @@ struct Lowerer<'a, 'tcx> {
     addresses_to_check: Vec<(VReg, Span)>,
 }
 
-pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<LoweredFn> {
+pub fn lower_fn<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    instance: Instance<'tcx>,
+    dump: Option<&mut String>,
+) -> Result<OptimizedFn> {
     let attrs = attrs::parse_fn_attrs(tcx, instance.def_id())?;
     let body = instance.instantiate_mir_and_normalize_erasing_regions(
         tcx,
         TypingEnv::fully_monomorphized(),
         EarlyBinder::bind(tcx, tcx.instance_mir(instance.def).clone()),
     );
-    let mut mir = Vec::new();
-    with_no_trimmed_paths!(MirWriter::new(tcx).write_mir_fn(&body, &mut mir))?;
+    let symbol = tcx.symbol_name(instance).name.to_string();
+    if let Some(dump) = dump {
+        let mut mir = Vec::new();
+        with_no_trimmed_paths!(MirWriter::new(tcx).write_mir_fn(&body, &mut mir))?;
+        dump.push_str(&format!("// symbol: {symbol}\n{}\n", String::from_utf8(mir)?));
+    }
 
-    let features = TargetFeatures::for_instance(tcx, instance);
+    let (features, abi) = match tcx.sess.target.arch {
+        Arch::AArch64 => (TargetFeatures::default(), crate::aarch64::ABI),
+        Arch::X86_64 => (TargetFeatures::for_instance(tcx, instance), crate::x86_64::ABI),
+        _ => unreachable!(),
+    };
     let mut l = Lowerer {
         features,
+        abi,
         tcx,
         instance,
         body: &body,
@@ -122,19 +137,7 @@ pub fn lower_fn<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Result<Low
     if l.attrs.no_branches && !l.ir.is_single_block() {
         return Err(CodegenError::BranchesForbidden { span: body.span });
     }
-    let emitted = regalloc::allocate_and_emit(&l.ir, features)?;
-    let symbol = tcx.symbol_name(instance).name.to_string();
-    audit::verify_ct(&symbol, &emitted, !l.ir.is_single_block(), features)?;
-
-    Ok(LoweredFn {
-        symbol,
-        code: emitted.code,
-        insts: emitted.insts,
-        relocs: emitted.relocs,
-        constants: emitted.constants,
-        scrub_indices: emitted.scrub_indices,
-        mir: String::from_utf8(mir)?,
-    })
+    Ok(OptimizedFn { symbol, ir: l.ir, features })
 }
 
 impl<'a, 'tcx> Lowerer<'a, 'tcx> {
@@ -379,15 +382,16 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
             .fn_abi_of_instance(typing_env.as_query_input((self.instance, ty::List::empty())))
             .map_err(|_| CodegenError::FnAbi { span: fn_span })?;
 
-        let mut reg_idx = 0;
+        let mut reg_idx = 0usize;
         let mut vec_reg_idx = 0;
         let mut stack_off: i32 = 0;
         if matches!(fn_abi.ret.mode, PassMode::Indirect { .. }) {
-            let sret = self.push(RAW_U64, Op::Arg { reg_idx: 0 });
+            let reg = self.abi.indirect_result;
+            let sret = self.push(RAW_U64, Op::Arg { reg_idx: reg });
             self.sret_ptr = Some(sret);
             self.pointer_args.push(sret);
-            self.ir.noalias_arg_regs |= 1 << 0;
-            reg_idx = 1;
+            self.ir.noalias_arg_regs |= 1 << reg;
+            reg_idx = usize::from(reg == 0);
         }
         for (i, arg) in fn_abi.args.iter().enumerate() {
             let local = Local::from_usize(i + 1);
@@ -414,7 +418,8 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         }
                         self.locals[local.as_usize()] = Some(LocalVal::Scalar(v));
                     } else if kind.bits == 128 {
-                        let (lo, hi) = if reg_idx + 1 < MAX_REG_ARGS {
+                        reg_idx = reg_idx.next_multiple_of(self.abi.pair_align);
+                        let (lo, hi) = if reg_idx + 1 < self.abi.arg_regs {
                             let lo = self.push(RAW_U64, Op::Arg { reg_idx });
                             let hi = self.push(RAW_U64, Op::Arg { reg_idx: reg_idx + 1 });
                             reg_idx += 2;
@@ -432,7 +437,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         }
                         self.locals[local.as_usize()] = Some(LocalVal::Pair(lo, hi));
                     } else {
-                        let reg_used = if reg_idx < MAX_REG_ARGS {
+                        let reg_used = if reg_idx < self.abi.arg_regs {
                             let r = reg_idx;
                             let v = self.push(RAW_U64, Op::Arg { reg_idx: r });
                             reg_idx += 1;
@@ -949,7 +954,8 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         let LocalVal::Pair(lo, hi) = self.load_val(op, span)? else {
                             return Err(CodegenError::UnsupportedRvalue { span });
                         };
-                        if reg_idx + 1 < MAX_REG_ARGS {
+                        reg_idx = reg_idx.next_multiple_of(self.abi.pair_align);
+                        if reg_idx + 1 < self.abi.arg_regs {
                             call_args.push(CallArg {
                                 val: lo,
                                 kind: RAW_U64,
@@ -984,7 +990,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
                         if matches!(op.ty(&self.body.local_decls, self.tcx).kind(), ty::Ref(..) | ty::RawPtr(..)) {
                             self.addresses_to_check.push((v, span));
                         }
-                        if reg_idx < MAX_REG_ARGS {
+                        if reg_idx < self.abi.arg_regs {
                             call_args.push(CallArg {
                                 val: v,
                                 kind: RAW_U64,
@@ -1159,6 +1165,7 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
     fn lower_return(&self, ret_mode: &PassMode, fn_span: Span) -> Result<(Option<VReg>, Option<VReg>)> {
         match ret_mode {
             PassMode::Ignore => Ok((None, None)),
+            PassMode::Indirect { .. } if !self.abi.returns_pointer => Ok((None, None)),
             PassMode::Indirect { .. } => Ok((self.sret_ptr, None)),
             PassMode::Direct(_) | PassMode::Pair(_, _) => match self.locals[Local::ZERO.as_usize()] {
                 Some(LocalVal::Scalar(v)) => Ok((Some(v), None)),

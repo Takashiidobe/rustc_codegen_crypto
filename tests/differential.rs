@@ -52,6 +52,23 @@ fn build_and_run(fixture: &Fixture, backend: Option<&Path>) -> Result<Run, Strin
     Ok(Run { status: read("status")?, stdout: read("stdout")?, stderr: read("stderr")? })
 }
 
+fn differential_aarch64(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
+    let tmp = tempfile::tempdir()?;
+    let out = tmp.path();
+    let exe = out.join("driver");
+    fixture.compile_aarch64(out, backend)?;
+    support::run(fixture.driver(out, support::DRIVER_CFG)
+        .args(["--target=aarch64-unknown-linux-gnu", "-Clinker=aarch64-linux-gnu-gcc"])
+        .arg("-o").arg(&exe))?;
+    let actual = support::run(Command::new("qemu-aarch64")
+        .args(["-L", "/usr/aarch64-linux-gnu"]).arg(&exe))?;
+    let oracle = build_and_run(fixture, None)?;
+    if oracle.stdout.as_bytes() != actual.stdout {
+        return Err("AArch64 output differs from native rustc".into());
+    }
+    Ok(())
+}
+
 fn differential(fixture: &Fixture, backend: &Path) -> Result<(), Failed> {
     let oracle = build_and_run(fixture, None)?;
     let ours = build_and_run(fixture, Some(backend))?;
@@ -88,6 +105,11 @@ fn main() {
         trials.push(Trial::test("timecop::secret_index_control", timecop::check_control));
     }
     for fixture in support::fixtures() {
+        if std::env::var_os("CT_QEMU").is_some() && fixture.supports_aarch64() && fixture.has_driver() {
+            let backend = backend.clone();
+            let arm = fixture.clone();
+            trials.push(Trial::test(format!("aarch64::{}", arm.name), move || differential_aarch64(&arm, &backend)));
+        }
         let name = fixture.name.clone();
         let has_timecop = fixture.has_timecop_driver();
         let has_driver = fixture.has_driver();

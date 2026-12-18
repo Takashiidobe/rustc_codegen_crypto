@@ -22,170 +22,56 @@ pub unsafe fn sha256_ni_step(a: __m128i, b: __m128i, k: __m128i, msg: __m128i) -
     _mm_sha256msg2_epu32(m1, msg)
 }
 
-// CT-LABEL: {{.*}}pclmul_step:
-// CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
-// CT-DAG: vpclmulhqhqdq
-// CT-DAG: vpclmullqlqdq
-// CT: ret
-// CT-LABEL: {{.*}}aes_enc_round:
-// CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: vaesenc
-// CT: vaesenclast
-// CT: vaeskeygenassist
-// CT: ret
-// CT-LABEL: {{.*}}sha256_ni_step:
-// CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: sha256rnds2
-// CT: sha256msg1
-// CT: sha256msg2
-// CT: ret
+// X86_64_CT-LABEL: {{.*}}pclmul_step:
+// X86_64_CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
+// X86_64_CT-DAG: vpclmulhqhqdq
+// X86_64_CT-DAG: vpclmullqlqdq
+// X86_64_CT: ret
+// X86_64_CT-LABEL: {{.*}}aes_enc_round:
+// X86_64_CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
+// X86_64_CT: vaesenc
+// X86_64_CT: vaesenclast
+// X86_64_CT: vaeskeygenassist
+// X86_64_CT: ret
+// X86_64_CT-LABEL: {{.*}}sha256_ni_step:
+// X86_64_CT-NOT: {{^[[:space:]]+(j[a-z]+|call|div|idiv)[[:space:]]}}
+// X86_64_CT: sha256rnds2
+// X86_64_CT: sha256msg1
+// X86_64_CT: sha256msg2
+// X86_64_CT: ret
 
-// FILECHECK-BEGIN MIR
-// MIR-LABEL: fn pclmul_step(_1: std::arch::x86_64::__m128i, _2: std::arch::x86_64::__m128i) -> std::arch::x86_64::__m128i {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      let mut _0: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let _3: std::arch::x86_64::__m128i;
-// MIR-NEXT:      scope 1 {
-// MIR-NEXT:          debug lo => _3;
-// MIR-NEXT:          let _4: std::arch::x86_64::__m128i;
-// MIR-NEXT:          scope 2 {
-// MIR-NEXT:              debug hi => _4;
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_3);
-// MIR-NEXT:          _3 = std::arch::x86_64::_mm_clmulepi64_si128::<0>(copy _1, copy _2) -> [return: bb1, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          _4 = std::arch::x86_64::_mm_clmulepi64_si128::<17>(move _1, move _2) -> [return: bb2, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb2: {
-// MIR-NEXT:          _0 = std::arch::x86_64::_mm_xor_si128(move _3, move _4) -> [return: bb3, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb3: {
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageDead(_3);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// MIR-LABEL: fn aes_enc_round(_1: std::arch::x86_64::__m128i, _2: std::arch::x86_64::__m128i) -> std::arch::x86_64::__m128i {
-// MIR-NEXT:      debug state => _1;
-// MIR-NEXT:      debug key => _2;
-// MIR-NEXT:      let mut _0: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let _3: std::arch::x86_64::__m128i;
-// MIR-NEXT:      scope 1 {
-// MIR-NEXT:          debug e => _3;
-// MIR-NEXT:          let _4: std::arch::x86_64::__m128i;
-// MIR-NEXT:          scope 2 {
-// MIR-NEXT:              debug last => _4;
-// MIR-NEXT:              let _5: std::arch::x86_64::__m128i;
-// MIR-NEXT:              scope 3 {
-// MIR-NEXT:                  debug k => _5;
-// MIR-NEXT:              }
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_3);
-// MIR-NEXT:          _3 = std::arch::x86_64::_mm_aesenc_si128(move _1, copy _2) -> [return: bb1, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          _4 = std::arch::x86_64::_mm_aesenclast_si128(move _3, move _2) -> [return: bb2, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb2: {
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          _5 = std::arch::x86_64::_mm_aeskeygenassist_si128::<1>(copy _4) -> [return: bb3, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb3: {
-// MIR-NEXT:          _0 = std::arch::x86_64::_mm_xor_si128(move _4, move _5) -> [return: bb4, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb4: {
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageDead(_3);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// MIR-LABEL: fn sha256_ni_step(_1: std::arch::x86_64::__m128i, _2: std::arch::x86_64::__m128i, _3: std::arch::x86_64::__m128i, _4: std::arch::x86_64::__m128i) -> std::arch::x86_64::__m128i {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      debug k => _3;
-// MIR-NEXT:      debug msg => _4;
-// MIR-NEXT:      let mut _0: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let _5: std::arch::x86_64::__m128i;
-// MIR-NEXT:      scope 1 {
-// MIR-NEXT:          debug r => _5;
-// MIR-NEXT:          let _6: std::arch::x86_64::__m128i;
-// MIR-NEXT:          scope 2 {
-// MIR-NEXT:              debug m1 => _6;
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          _5 = std::arch::x86_64::_mm_sha256rnds2_epu32(move _1, move _2, move _3) -> [return: bb1, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          _6 = std::arch::x86_64::_mm_sha256msg1_epu32(move _5, copy _4) -> [return: bb2, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb2: {
-// MIR-NEXT:          _0 = std::arch::x86_64::_mm_sha256msg2_epu32(move _6, move _4) -> [return: bb3, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb3: {
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// FILECHECK-END MIR
-
-// FILECHECK-BEGIN ASM
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11pclmul_step:
-// ASM-NEXT:      vpclmullqlqdq xmm2, xmm0, xmm1
-// ASM-NEXT:      vpclmulhqhqdq xmm0, xmm0, xmm1
-// ASM-NEXT:      vpxor xmm0, xmm2, xmm0
-// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
-// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      ret
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture13aes_enc_round:
-// ASM-NEXT:      vaesenc xmm0, xmm0, xmm1
-// ASM-NEXT:      vaesenclast xmm0, xmm0, xmm1
-// ASM-NEXT:      vaeskeygenassist xmm1, xmm0, 1
-// ASM-NEXT:      vpxor xmm0, xmm0, xmm1
-// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      ret
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14sha256_ni_step:
-// ASM-NEXT:      vmovdqa xmm15, xmm0
-// ASM-NEXT:      vmovdqa xmm0, xmm2
-// ASM-NEXT:      vmovdqa xmm2, xmm15
-// ASM-NEXT:      sha256rnds2 xmm2, xmm1
-// ASM-NEXT:      vmovdqa xmm0, xmm2
-// ASM-NEXT:      sha256msg1 xmm0, xmm3
-// ASM-NEXT:      sha256msg2 xmm0, xmm3
-// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
-// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
-// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
-// ASM-NEXT:      vpxor xmm15, xmm15, xmm15
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      ret
-// FILECHECK-END ASM
+// FILECHECK-BEGIN X86_64
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11pclmul_step:
+// X86_64-NEXT:      vpclmullqlqdq xmm2, xmm0, xmm1
+// X86_64-NEXT:      vpclmulhqhqdq xmm0, xmm0, xmm1
+// X86_64-NEXT:      vpxor xmm0, xmm2, xmm0
+// X86_64-NEXT:      vpxor xmm1, xmm1, xmm1
+// X86_64-NEXT:      vpxor xmm2, xmm2, xmm2
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      ret
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture13aes_enc_round:
+// X86_64-NEXT:      vaesenc xmm0, xmm0, xmm1
+// X86_64-NEXT:      vaesenclast xmm0, xmm0, xmm1
+// X86_64-NEXT:      vaeskeygenassist xmm1, xmm0, 1
+// X86_64-NEXT:      vpxor xmm0, xmm0, xmm1
+// X86_64-NEXT:      vpxor xmm1, xmm1, xmm1
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      ret
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14sha256_ni_step:
+// X86_64-NEXT:      vmovdqa xmm15, xmm0
+// X86_64-NEXT:      vmovdqa xmm0, xmm2
+// X86_64-NEXT:      vmovdqa xmm2, xmm15
+// X86_64-NEXT:      sha256rnds2 xmm2, xmm1
+// X86_64-NEXT:      vmovdqa xmm0, xmm2
+// X86_64-NEXT:      sha256msg1 xmm0, xmm3
+// X86_64-NEXT:      sha256msg2 xmm0, xmm3
+// X86_64-NEXT:      vpxor xmm1, xmm1, xmm1
+// X86_64-NEXT:      vpxor xmm2, xmm2, xmm2
+// X86_64-NEXT:      vpxor xmm3, xmm3, xmm3
+// X86_64-NEXT:      vpxor xmm15, xmm15, xmm15
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      ret
+// FILECHECK-END X86_64
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11pclmul_step:

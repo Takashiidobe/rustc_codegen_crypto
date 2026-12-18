@@ -44,7 +44,7 @@ pub struct RvsdgFunc {
     pub next_vreg: u32,
     pub call_syms: Vec<String>,
     pub noalias_arg_regs: u32,
-    pub deref_arg_bytes: [u32; 6],
+    pub deref_arg_bytes: [u32; crate::ir::ARG_SLOTS],
 }
 
 pub fn func_ir_to_rvsdg(func: &FuncIr) -> RvsdgFunc {

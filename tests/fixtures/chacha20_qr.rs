@@ -41,175 +41,36 @@ fn main() {
     observe(&mut fixture::chacha20_qr(a, b, c, d));
 }
 
-// CT-LABEL: {{.*}}chacha20_qr:
-// CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
-// CT: rol
-// CT: ret
+// X86_64_CT-LABEL: {{.*}}chacha20_qr:
+// X86_64_CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv)[[:space:]]}}
+// X86_64_CT: rol
+// X86_64_CT: ret
 
-// FILECHECK-BEGIN MIR
-// MIR-LABEL: fn chacha20_qr(_1: u32, _2: u32, _3: u32, _4: u32) -> u64 {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      debug c => _3;
-// MIR-NEXT:      debug d => _4;
-// MIR-NEXT:      let mut _0: u64;
-// MIR-NEXT:      let mut _5: u32;
-// MIR-NEXT:      let mut _6: u32;
-// MIR-NEXT:      let mut _7: u32;
-// MIR-NEXT:      let mut _8: u32;
-// MIR-NEXT:      let mut _9: u32;
-// MIR-NEXT:      let mut _10: u32;
-// MIR-NEXT:      let mut _11: u32;
-// MIR-NEXT:      let mut _12: u32;
-// MIR-NEXT:      let mut _13: u32;
-// MIR-NEXT:      let mut _14: u32;
-// MIR-NEXT:      let mut _15: u32;
-// MIR-NEXT:      let mut _16: u32;
-// MIR-NEXT:      let mut _17: u32;
-// MIR-NEXT:      let mut _18: u32;
-// MIR-NEXT:      let mut _19: u32;
-// MIR-NEXT:      let mut _20: u32;
-// MIR-NEXT:      let mut _21: u64;
-// MIR-NEXT:      let mut _22: u64;
-// MIR-NEXT:      let mut _23: u32;
-// MIR-NEXT:      let mut _24: u64;
-// MIR-NEXT:      let mut _25: u32;
-// MIR-NEXT:      scope 1 (inlined core::num::<impl u32>::wrapping_add) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 2 (inlined core::num::<impl u32>::rotate_left) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 3 (inlined core::num::<impl u32>::wrapping_add) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 4 (inlined core::num::<impl u32>::rotate_left) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 5 (inlined core::num::<impl u32>::wrapping_add) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 6 (inlined core::num::<impl u32>::rotate_left) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 7 (inlined core::num::<impl u32>::wrapping_add) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 8 (inlined core::num::<impl u32>::rotate_left) {
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          _6 = copy _2;
-// MIR-NEXT:          _5 = Add(copy _1, copy _6);
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          _1 = move _5;
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          _7 = copy _1;
-// MIR-NEXT:          _4 = BitXor(copy _4, move _7);
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          _8 = std::intrinsics::rotate_left::<u32>(move _4, const 16_u32) -> [return: bb1, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          _4 = move _8;
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          StorageLive(_9);
-// MIR-NEXT:          StorageLive(_10);
-// MIR-NEXT:          _10 = copy _4;
-// MIR-NEXT:          _9 = Add(copy _3, copy _10);
-// MIR-NEXT:          StorageDead(_10);
-// MIR-NEXT:          _3 = move _9;
-// MIR-NEXT:          StorageDead(_9);
-// MIR-NEXT:          StorageLive(_11);
-// MIR-NEXT:          _11 = copy _3;
-// MIR-NEXT:          _2 = BitXor(copy _2, move _11);
-// MIR-NEXT:          StorageDead(_11);
-// MIR-NEXT:          StorageLive(_12);
-// MIR-NEXT:          _12 = std::intrinsics::rotate_left::<u32>(move _2, const 12_u32) -> [return: bb2, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb2: {
-// MIR-NEXT:          _2 = move _12;
-// MIR-NEXT:          StorageDead(_12);
-// MIR-NEXT:          StorageLive(_13);
-// MIR-NEXT:          StorageLive(_14);
-// MIR-NEXT:          _14 = copy _2;
-// MIR-NEXT:          _13 = Add(copy _1, copy _14);
-// MIR-NEXT:          StorageDead(_14);
-// MIR-NEXT:          _1 = move _13;
-// MIR-NEXT:          StorageDead(_13);
-// MIR-NEXT:          StorageLive(_15);
-// MIR-NEXT:          _15 = copy _1;
-// MIR-NEXT:          _4 = BitXor(copy _4, move _15);
-// MIR-NEXT:          StorageDead(_15);
-// MIR-NEXT:          StorageLive(_16);
-// MIR-NEXT:          _16 = std::intrinsics::rotate_left::<u32>(move _4, const 8_u32) -> [return: bb3, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb3: {
-// MIR-NEXT:          _4 = move _16;
-// MIR-NEXT:          StorageDead(_16);
-// MIR-NEXT:          StorageLive(_17);
-// MIR-NEXT:          StorageLive(_18);
-// MIR-NEXT:          _18 = copy _4;
-// MIR-NEXT:          _17 = Add(copy _3, copy _18);
-// MIR-NEXT:          StorageDead(_18);
-// MIR-NEXT:          _3 = move _17;
-// MIR-NEXT:          StorageDead(_17);
-// MIR-NEXT:          StorageLive(_19);
-// MIR-NEXT:          _19 = copy _3;
-// MIR-NEXT:          _2 = BitXor(copy _2, move _19);
-// MIR-NEXT:          StorageDead(_19);
-// MIR-NEXT:          StorageLive(_20);
-// MIR-NEXT:          _20 = std::intrinsics::rotate_left::<u32>(move _2, const 7_u32) -> [return: bb4, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb4: {
-// MIR-NEXT:          _2 = move _20;
-// MIR-NEXT:          StorageDead(_20);
-// MIR-NEXT:          StorageLive(_21);
-// MIR-NEXT:          StorageLive(_22);
-// MIR-NEXT:          StorageLive(_23);
-// MIR-NEXT:          _23 = BitXor(move _1, move _3);
-// MIR-NEXT:          _22 = move _23 as u64 (IntToInt);
-// MIR-NEXT:          StorageDead(_23);
-// MIR-NEXT:          _21 = Shl(move _22, const 32_i32);
-// MIR-NEXT:          StorageDead(_22);
-// MIR-NEXT:          StorageLive(_24);
-// MIR-NEXT:          StorageLive(_25);
-// MIR-NEXT:          _25 = BitXor(move _2, move _4);
-// MIR-NEXT:          _24 = move _25 as u64 (IntToInt);
-// MIR-NEXT:          StorageDead(_25);
-// MIR-NEXT:          _0 = BitOr(move _21, move _24);
-// MIR-NEXT:          StorageDead(_24);
-// MIR-NEXT:          StorageDead(_21);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// FILECHECK-END MIR
-
-// FILECHECK-BEGIN ASM
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
-// ASM-NEXT:      add edi, esi
-// ASM-NEXT:      xor ecx, edi
-// ASM-NEXT:      rol ecx, 0x10
-// ASM-NEXT:      add edx, ecx
-// ASM-NEXT:      xor esi, edx
-// ASM-NEXT:      rol esi, 0xc
-// ASM-NEXT:      add edi, esi
-// ASM-NEXT:      xor ecx, edi
-// ASM-NEXT:      rol ecx, 8
-// ASM-NEXT:      add edx, ecx
-// ASM-NEXT:      xor esi, edx
-// ASM-NEXT:      xor edi, edx
-// ASM-NEXT:      rol esi, 7
-// ASM-NEXT:      xor esi, ecx
-// ASM-NEXT:      shl rdi, 0x20
-// ASM-NEXT:      mov rax, rdi
-// ASM-NEXT:      or rax, rsi
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      xor edx, edx
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      ret
-// FILECHECK-END ASM
+// FILECHECK-BEGIN X86_64
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
+// X86_64-NEXT:      add edi, esi
+// X86_64-NEXT:      xor ecx, edi
+// X86_64-NEXT:      rol ecx, 0x10
+// X86_64-NEXT:      add edx, ecx
+// X86_64-NEXT:      xor esi, edx
+// X86_64-NEXT:      rol esi, 0xc
+// X86_64-NEXT:      add edi, esi
+// X86_64-NEXT:      xor ecx, edi
+// X86_64-NEXT:      rol ecx, 8
+// X86_64-NEXT:      add edx, ecx
+// X86_64-NEXT:      xor esi, edx
+// X86_64-NEXT:      xor edi, edx
+// X86_64-NEXT:      rol esi, 7
+// X86_64-NEXT:      xor esi, ecx
+// X86_64-NEXT:      shl rdi, 0x20
+// X86_64-NEXT:      mov rax, rdi
+// X86_64-NEXT:      or rax, rsi
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      xor edx, edx
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      ret
+// FILECHECK-END X86_64
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
@@ -255,3 +116,73 @@ fn main() {
 // RUSTC-MCA-NEXT:      IPC: 1.23
 // RUSTC-MCA-NEXT:      Block RThroughput: 2.7
 // FILECHECK-END RUSTC-MCA
+
+// FILECHECK-BEGIN AARCH64
+// AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
+// AARCH64-NEXT:      add w4, w1, w0
+// AARCH64-NEXT:      eor w0, w3, w4
+// AARCH64-NEXT:      ror w3, w0, #16
+// AARCH64-NEXT:      add w0, w2, w3
+// AARCH64-NEXT:      eor w2, w1, w0
+// AARCH64-NEXT:      ror w1, w2, #20
+// AARCH64-NEXT:      add w2, w4, w1
+// AARCH64-NEXT:      eor w4, w3, w2
+// AARCH64-NEXT:      ror w3, w4, #24
+// AARCH64-NEXT:      add w4, w0, w3
+// AARCH64-NEXT:      eor w0, w2, w4
+// AARCH64-NEXT:      lsl x2, x0, #32
+// AARCH64-NEXT:      eor w0, w1, w4
+// AARCH64-NEXT:      ror w1, w0, #25
+// AARCH64-NEXT:      eor w0, w1, w3
+// AARCH64-NEXT:      orr x1, x2, x0
+// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      mov x1, xzr
+// AARCH64-NEXT:      mov x2, xzr
+// AARCH64-NEXT:      mov x3, xzr
+// AARCH64-NEXT:      mov x4, xzr
+// AARCH64-NEXT:      cmp xzr, xzr
+// AARCH64-NEXT:      ret
+// FILECHECK-END AARCH64
+
+// FILECHECK-BEGIN RUSTC-AARCH64 (advisory: stock rustc/LLVM output, not checked)
+// RUSTC-AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
+// RUSTC-AARCH64-NEXT:      add w8, w1, w0
+// RUSTC-AARCH64-NEXT:      eor w9, w3, w8
+// RUSTC-AARCH64-NEXT:      ror w9, w9, #16
+// RUSTC-AARCH64-NEXT:      add w10, w9, w2
+// RUSTC-AARCH64-NEXT:      eor w11, w10, w1
+// RUSTC-AARCH64-NEXT:      ror w11, w11, #20
+// RUSTC-AARCH64-NEXT:      add w8, w11, w8
+// RUSTC-AARCH64-NEXT:      eor w9, w8, w9
+// RUSTC-AARCH64-NEXT:      ror w9, w9, #24
+// RUSTC-AARCH64-NEXT:      add w10, w9, w10
+// RUSTC-AARCH64-NEXT:      eor w11, w10, w11
+// RUSTC-AARCH64-NEXT:      eor w8, w10, w8
+// RUSTC-AARCH64-NEXT:      eor w9, w9, w11, ror #25
+// RUSTC-AARCH64-NEXT:      orr x0, x9, x8, lsl #32
+// RUSTC-AARCH64-NEXT:      ret
+// FILECHECK-END RUSTC-AARCH64
+
+// FILECHECK-BEGIN AARCH64-MCA (advisory: llvm-mca -mcpu=neoverse-n1, not checked)
+// AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
+// AARCH64-MCA-NEXT:      Iterations: 100
+// AARCH64-MCA-NEXT:      Instructions: 1700
+// AARCH64-MCA-NEXT:      Total Cycles: 1503
+// AARCH64-MCA-NEXT:      Total uOps: 1700
+// AARCH64-MCA-NEXT:      Dispatch Width: 3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.13
+// AARCH64-MCA-NEXT:      IPC: 1.13
+// AARCH64-MCA-NEXT:      Block RThroughput: 5.7
+// FILECHECK-END AARCH64-MCA
+
+// FILECHECK-BEGIN RUSTC-AARCH64-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=neoverse-n1, not checked)
+// RUSTC-AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11chacha20_qr:
+// RUSTC-AARCH64-MCA-NEXT:      Iterations: 100
+// RUSTC-AARCH64-MCA-NEXT:      Instructions: 1400
+// RUSTC-AARCH64-MCA-NEXT:      Total Cycles: 1303
+// RUSTC-AARCH64-MCA-NEXT:      Total uOps: 1400
+// RUSTC-AARCH64-MCA-NEXT:      Dispatch Width: 3
+// RUSTC-AARCH64-MCA-NEXT:      uOps Per Cycle: 1.07
+// RUSTC-AARCH64-MCA-NEXT:      IPC: 1.07
+// RUSTC-AARCH64-MCA-NEXT:      Block RThroughput: 4.7
+// FILECHECK-END RUSTC-AARCH64-MCA

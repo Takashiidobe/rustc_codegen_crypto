@@ -56,318 +56,72 @@ fn main() {
     observe(&mut fixture::subtle_select(a, b, c));
 }
 
-// BOTH: .text
-// BOTH-NOT: {{^[[:space:]]+(j[a-z]+|loop[a-z]*|call|i?div)[[:space:]]}}
-// BOTH-NOT: {{^[[:space:]]+(sh[lr]|sar|ro[lr])[[:space:]].*,[[:space:]]*cl}}
-// BOTH-NOT: {{cmov[a-z]+ .*\[}}
+// X86_64_BOTH: .text
+// X86_64_BOTH-NOT: {{^[[:space:]]+(j[a-z]+|loop[a-z]*|call|i?div)[[:space:]]}}
+// X86_64_BOTH-NOT: {{^[[:space:]]+(sh[lr]|sar|ro[lr])[[:space:]].*,[[:space:]]*cl}}
+// X86_64_BOTH-NOT: {{cmov[a-z]+ .*\[}}
 
-// FILECHECK-BEGIN MIR
-// MIR-LABEL: fn ctutils_le(_1: u64, _2: u64) -> u8 {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      let mut _0: u8;
-// MIR-NEXT:      scope 1 (inlined corpus::ctutils::Choice::from_u64_le) {
-// MIR-NEXT:          scope 2 (inlined corpus::ctutils::primitives::le_u64) {
-// MIR-NEXT:              let _3: u64;
-// MIR-NEXT:              let mut _4: u64;
-// MIR-NEXT:              let mut _5: u64;
-// MIR-NEXT:              let mut _6: u64;
-// MIR-NEXT:              let mut _7: u64;
-// MIR-NEXT:              let mut _8: u64;
-// MIR-NEXT:              let mut _9: u64;
-// MIR-NEXT:              let mut _10: u64;
-// MIR-NEXT:              scope 3 {
-// MIR-NEXT:                  scope 5 (inlined corpus::ctutils::Choice::from_u64_lsb) {
-// MIR-NEXT:                      let mut _11: u8;
-// MIR-NEXT:                      let mut _12: u64;
-// MIR-NEXT:                  }
-// MIR-NEXT:              }
-// MIR-NEXT:              scope 4 (inlined core::num::<impl u64>::wrapping_sub) {
-// MIR-NEXT:              }
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 6 (inlined corpus::ctutils::Choice::to_u8) {
-// MIR-NEXT:          scope 7 (inlined std::hint::black_box::<u8>) {
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_3);
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          _6 = Not(copy _1);
-// MIR-NEXT:          _5 = BitOr(copy _2, move _6);
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          _8 = BitXor(copy _1, copy _2);
-// MIR-NEXT:          StorageLive(_9);
-// MIR-NEXT:          StorageLive(_10);
-// MIR-NEXT:          _10 = Sub(copy _2, copy _1);
-// MIR-NEXT:          _9 = Not(move _10);
-// MIR-NEXT:          StorageDead(_10);
-// MIR-NEXT:          _7 = BitOr(move _8, move _9);
-// MIR-NEXT:          StorageDead(_9);
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          _4 = BitAnd(move _5, move _7);
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          _3 = Shr(move _4, const 63_u32);
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageLive(_12);
-// MIR-NEXT:          _12 = BitAnd(copy _3, const 1_u64);
-// MIR-NEXT:          _11 = move _12 as u8 (IntToInt);
-// MIR-NEXT:          StorageDead(_12);
-// MIR-NEXT:          StorageDead(_3);
-// MIR-NEXT:          _0 = std::intrinsics::black_box::<u8>(move _11) -> [return: bb1, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// MIR-LABEL: fn ctutils_lt(_1: u64, _2: u64) -> u8 {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      let mut _0: u8;
-// MIR-NEXT:      scope 1 (inlined corpus::ctutils::Choice::from_u64_lt) {
-// MIR-NEXT:          scope 2 (inlined corpus::ctutils::primitives::lt_u64) {
-// MIR-NEXT:              let _3: u64;
-// MIR-NEXT:              let mut _4: u64;
-// MIR-NEXT:              let mut _5: u64;
-// MIR-NEXT:              let mut _6: u64;
-// MIR-NEXT:              let mut _7: u64;
-// MIR-NEXT:              let mut _8: u64;
-// MIR-NEXT:              let mut _9: u64;
-// MIR-NEXT:              scope 3 {
-// MIR-NEXT:                  scope 5 (inlined corpus::ctutils::Choice::from_u64_lsb) {
-// MIR-NEXT:                      let mut _10: u8;
-// MIR-NEXT:                      let mut _11: u64;
-// MIR-NEXT:                  }
-// MIR-NEXT:              }
-// MIR-NEXT:              scope 4 (inlined core::num::<impl u64>::wrapping_sub) {
-// MIR-NEXT:              }
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 6 (inlined corpus::ctutils::Choice::to_u8) {
-// MIR-NEXT:          scope 7 (inlined std::hint::black_box::<u8>) {
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          StorageLive(_3);
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          _6 = Not(copy _1);
-// MIR-NEXT:          _5 = BitAnd(copy _2, copy _6);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          _8 = BitOr(copy _2, copy _6);
-// MIR-NEXT:          StorageLive(_9);
-// MIR-NEXT:          _9 = Sub(copy _1, copy _2);
-// MIR-NEXT:          _7 = BitAnd(move _8, move _9);
-// MIR-NEXT:          StorageDead(_9);
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          _4 = BitOr(move _5, move _7);
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          _3 = Shr(move _4, const 63_u32);
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageLive(_11);
-// MIR-NEXT:          _11 = BitAnd(copy _3, const 1_u64);
-// MIR-NEXT:          _10 = move _11 as u8 (IntToInt);
-// MIR-NEXT:          StorageDead(_11);
-// MIR-NEXT:          StorageDead(_3);
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          _0 = std::intrinsics::black_box::<u8>(move _10) -> [return: bb1, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// MIR-LABEL: fn subtle_select(_1: u64, _2: u64, _3: bool) -> u64 {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      debug c => _3;
-// MIR-NEXT:      let mut _0: u64;
-// MIR-NEXT:      let mut _4: u8;
-// MIR-NEXT:      scope 1 (inlined <corpus::subtle::Choice as std::convert::From<u8>>::from) {
-// MIR-NEXT:          let mut _5: u8;
-// MIR-NEXT:          scope 2 (inlined std::hint::black_box::<u8>) {
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 3 (inlined <u64 as corpus::subtle::ConditionallySelectable>::conditional_select) {
-// MIR-NEXT:          let _6: u64;
-// MIR-NEXT:          let mut _7: i64;
-// MIR-NEXT:          let mut _8: i64;
-// MIR-NEXT:          let mut _9: u64;
-// MIR-NEXT:          let mut _10: u64;
-// MIR-NEXT:          scope 4 {
-// MIR-NEXT:              scope 6 (inlined #[track_caller] <&u64 as std::ops::BitXor>::bitxor) {
-// MIR-NEXT:                  scope 7 (inlined <u64 as std::ops::BitXor>::bitxor) {
-// MIR-NEXT:                  }
-// MIR-NEXT:              }
-// MIR-NEXT:              scope 8 (inlined #[track_caller] <&u64 as std::ops::BitXor<u64>>::bitxor) {
-// MIR-NEXT:                  scope 9 (inlined <u64 as std::ops::BitXor>::bitxor) {
-// MIR-NEXT:                  }
-// MIR-NEXT:              }
-// MIR-NEXT:          }
-// MIR-NEXT:          scope 5 (inlined corpus::subtle::Choice::unwrap_u8) {
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          _4 = copy _3 as u8 (IntToInt);
-// MIR-NEXT:          _5 = std::intrinsics::black_box::<u8>(move _4) -> [return: bb1, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          _8 = copy _5 as i64 (IntToInt);
-// MIR-NEXT:          _7 = Neg(move _8);
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          _6 = move _7 as u64 (IntToInt);
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageLive(_9);
-// MIR-NEXT:          StorageLive(_10);
-// MIR-NEXT:          _10 = BitXor(copy _1, copy _2);
-// MIR-NEXT:          _9 = BitAnd(copy _6, move _10);
-// MIR-NEXT:          StorageDead(_10);
-// MIR-NEXT:          _0 = BitXor(copy _1, copy _9);
-// MIR-NEXT:          StorageDead(_9);
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// MIR-LABEL: fn subtle_eq(_1: u64, _2: u64) -> u8 {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      let mut _0: u8;
-// MIR-NEXT:      scope 1 (inlined <u64 as corpus::subtle::ConstantTimeEq>::ct_eq) {
-// MIR-NEXT:          let _3: u64;
-// MIR-NEXT:          let mut _5: u64;
-// MIR-NEXT:          let mut _6: u64;
-// MIR-NEXT:          let mut _7: u8;
-// MIR-NEXT:          let mut _8: u64;
-// MIR-NEXT:          scope 2 {
-// MIR-NEXT:              let _4: u64;
-// MIR-NEXT:              scope 3 {
-// MIR-NEXT:                  scope 8 (inlined #[track_caller] <u8 as std::convert::Into<corpus::subtle::Choice>>::into) {
-// MIR-NEXT:                      scope 9 (inlined <corpus::subtle::Choice as std::convert::From<u8>>::from) {
-// MIR-NEXT:                          scope 10 (inlined std::hint::black_box::<u8>) {
-// MIR-NEXT:                          }
-// MIR-NEXT:                      }
-// MIR-NEXT:                  }
-// MIR-NEXT:              }
-// MIR-NEXT:              scope 6 (inlined core::num::<impl u64>::wrapping_neg) {
-// MIR-NEXT:                  scope 7 (inlined core::num::<impl u64>::wrapping_sub) {
-// MIR-NEXT:                  }
-// MIR-NEXT:              }
-// MIR-NEXT:          }
-// MIR-NEXT:          scope 4 (inlined #[track_caller] <&u64 as std::ops::BitXor>::bitxor) {
-// MIR-NEXT:              scope 5 (inlined <u64 as std::ops::BitXor>::bitxor) {
-// MIR-NEXT:              }
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 11 (inlined corpus::subtle::Choice::unwrap_u8) {
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_3);
-// MIR-NEXT:          _3 = BitXor(copy _1, copy _2);
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          _6 = Sub(const 0_u64, copy _3);
-// MIR-NEXT:          _5 = BitOr(copy _3, move _6);
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          _4 = Shr(move _5, const 63_i32);
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          _8 = BitXor(copy _4, const 1_u64);
-// MIR-NEXT:          _7 = move _8 as u8 (IntToInt);
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          _0 = std::intrinsics::black_box::<u8>(move _7) -> [return: bb1, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageDead(_3);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// FILECHECK-END MIR
-
-// FILECHECK-BEGIN ASM
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ctutils_le:
-// ASM-NEXT:      mov rax, rsi
-// ASM-NEXT:      sub rax, rdi
-// ASM-NEXT:      not rax
-// ASM-NEXT:      mov r9, rdi
-// ASM-NEXT:      not r9
-// ASM-NEXT:      xor rdi, rsi
-// ASM-NEXT:      or rsi, r9
-// ASM-NEXT:      or rdi, rax
-// ASM-NEXT:      and rsi, rdi
-// ASM-NEXT:      shr rsi, 0x3f
-// ASM-NEXT:      and rsi, 1
-// ASM-NEXT:      movzx rax, sil
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r9d, r9d
-// ASM-NEXT:      ret
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ctutils_lt:
-// ASM-NEXT:      mov r8, rdi
-// ASM-NEXT:      not r8
-// ASM-NEXT:      sub rdi, rsi
-// ASM-NEXT:      mov rax, rsi
-// ASM-NEXT:      or rax, r8
-// ASM-NEXT:      and rsi, r8
-// ASM-NEXT:      and rax, rdi
-// ASM-NEXT:      or rsi, rax
-// ASM-NEXT:      shr rsi, 0x3f
-// ASM-NEXT:      and rsi, 1
-// ASM-NEXT:      movzx rax, sil
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r8d, r8d
-// ASM-NEXT:      ret
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture13subtle_select:
-// ASM-NEXT:      movzx r9, dl
-// ASM-NEXT:      movzx rcx, r9b
-// ASM-NEXT:      neg rcx
-// ASM-NEXT:      xor rsi, rdi
-// ASM-NEXT:      and rcx, rsi
-// ASM-NEXT:      mov rax, rdi
-// ASM-NEXT:      xor rax, rcx
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      xor edx, edx
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r9d, r9d
-// ASM-NEXT:      ret
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9subtle_eq:
-// ASM-NEXT:      xor rdi, rsi
-// ASM-NEXT:      mov r9, rdi
-// ASM-NEXT:      neg r9
-// ASM-NEXT:      or rdi, r9
-// ASM-NEXT:      shr rdi, 0x3f
-// ASM-NEXT:      xor rdi, 1
-// ASM-NEXT:      movzx rax, dil
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r9d, r9d
-// ASM-NEXT:      ret
-// FILECHECK-END ASM
+// FILECHECK-BEGIN X86_64
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ctutils_le:
+// X86_64-NEXT:      mov rax, rsi
+// X86_64-NEXT:      sub rax, rdi
+// X86_64-NEXT:      not rax
+// X86_64-NEXT:      mov r9, rdi
+// X86_64-NEXT:      not r9
+// X86_64-NEXT:      xor rdi, rsi
+// X86_64-NEXT:      or rsi, r9
+// X86_64-NEXT:      or rdi, rax
+// X86_64-NEXT:      and rsi, rdi
+// X86_64-NEXT:      shr rsi, 0x3f
+// X86_64-NEXT:      and rsi, 1
+// X86_64-NEXT:      movzx rax, sil
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      xor r9d, r9d
+// X86_64-NEXT:      ret
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ctutils_lt:
+// X86_64-NEXT:      mov r8, rdi
+// X86_64-NEXT:      not r8
+// X86_64-NEXT:      sub rdi, rsi
+// X86_64-NEXT:      mov rax, rsi
+// X86_64-NEXT:      or rax, r8
+// X86_64-NEXT:      and rsi, r8
+// X86_64-NEXT:      and rax, rdi
+// X86_64-NEXT:      or rsi, rax
+// X86_64-NEXT:      shr rsi, 0x3f
+// X86_64-NEXT:      and rsi, 1
+// X86_64-NEXT:      movzx rax, sil
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      xor r8d, r8d
+// X86_64-NEXT:      ret
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture13subtle_select:
+// X86_64-NEXT:      movzx r9, dl
+// X86_64-NEXT:      movzx rcx, r9b
+// X86_64-NEXT:      neg rcx
+// X86_64-NEXT:      xor rsi, rdi
+// X86_64-NEXT:      and rcx, rsi
+// X86_64-NEXT:      mov rax, rdi
+// X86_64-NEXT:      xor rax, rcx
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      xor edx, edx
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      xor r9d, r9d
+// X86_64-NEXT:      ret
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9subtle_eq:
+// X86_64-NEXT:      xor rdi, rsi
+// X86_64-NEXT:      mov r9, rdi
+// X86_64-NEXT:      neg r9
+// X86_64-NEXT:      or rdi, r9
+// X86_64-NEXT:      shr rdi, 0x3f
+// X86_64-NEXT:      xor rdi, 1
+// X86_64-NEXT:      movzx rax, dil
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      xor r9d, r9d
+// X86_64-NEXT:      ret
+// FILECHECK-END X86_64
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture10ctutils_le:

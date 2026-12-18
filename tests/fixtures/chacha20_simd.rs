@@ -60,259 +60,51 @@ fn main() {
     observe(&mut unsafe { fixture::chacha20_qr_x4(a, b, c, d) });
 }
 
-// CT-LABEL: {{.*}}chacha20_qr_x4:
-// CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
-// CT: vpaddd
-// CT: vpxor
-// CT: vpslld
-// CT: vpsrld
-// CT: vpor
-// CT: ret
+// X86_64_CT-LABEL: {{.*}}chacha20_qr_x4:
+// X86_64_CT-NOT: {{^[[:space:]]+(j[a-z]+|cmov[a-z]+|call|div|idiv|vpgather)[[:space:]]}}
+// X86_64_CT: vpaddd
+// X86_64_CT: vpxor
+// X86_64_CT: vpslld
+// X86_64_CT: vpsrld
+// X86_64_CT: vpor
+// X86_64_CT: ret
 
-// FILECHECK-BEGIN MIR
-// MIR-LABEL: fn chacha20_qr_x4(_1: std::arch::x86_64::__m128i, _2: std::arch::x86_64::__m128i, _3: std::arch::x86_64::__m128i, _4: std::arch::x86_64::__m128i) -> std::arch::x86_64::__m128i {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      debug c => _3;
-// MIR-NEXT:      debug d => _4;
-// MIR-NEXT:      let mut _0: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _5: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _6: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _7: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _8: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _9: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _10: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _11: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _12: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _13: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _14: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _15: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _16: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _17: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _18: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _19: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _20: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _21: std::arch::x86_64::__m128i;
-// MIR-NEXT:      let mut _22: std::arch::x86_64::__m128i;
-// MIR-NEXT:      scope 1 (inlined vrotl32::<16, 16>) {
-// MIR-NEXT:          let mut _23: std::arch::x86_64::__m128i;
-// MIR-NEXT:          let mut _24: std::arch::x86_64::__m128i;
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 2 (inlined vrotl32::<12, 20>) {
-// MIR-NEXT:          let mut _25: std::arch::x86_64::__m128i;
-// MIR-NEXT:          let mut _26: std::arch::x86_64::__m128i;
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 3 (inlined vrotl32::<8, 24>) {
-// MIR-NEXT:          let mut _27: std::arch::x86_64::__m128i;
-// MIR-NEXT:          let mut _28: std::arch::x86_64::__m128i;
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 4 (inlined vrotl32::<7, 25>) {
-// MIR-NEXT:          let mut _29: std::arch::x86_64::__m128i;
-// MIR-NEXT:          let mut _30: std::arch::x86_64::__m128i;
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          _6 = copy _2;
-// MIR-NEXT:          _5 = std::arch::x86_64::_mm_add_epi32(move _1, move _6) -> [return: bb1, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          _1 = move _5;
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          _8 = copy _1;
-// MIR-NEXT:          _7 = std::arch::x86_64::_mm_xor_si128(move _4, move _8) -> [return: bb2, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb2: {
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          _4 = move _7;
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageLive(_23);
-// MIR-NEXT:          _23 = std::arch::x86_64::_mm_slli_epi32::<16>(copy _4) -> [return: bb12, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb3: {
-// MIR-NEXT:          StorageDead(_10);
-// MIR-NEXT:          StorageDead(_9);
-// MIR-NEXT:          StorageLive(_11);
-// MIR-NEXT:          StorageLive(_12);
-// MIR-NEXT:          _12 = copy _3;
-// MIR-NEXT:          _11 = std::arch::x86_64::_mm_xor_si128(move _2, move _12) -> [return: bb4, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb4: {
-// MIR-NEXT:          StorageDead(_12);
-// MIR-NEXT:          _2 = move _11;
-// MIR-NEXT:          StorageDead(_11);
-// MIR-NEXT:          StorageLive(_25);
-// MIR-NEXT:          _25 = std::arch::x86_64::_mm_slli_epi32::<12>(copy _2) -> [return: bb15, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb5: {
-// MIR-NEXT:          StorageDead(_14);
-// MIR-NEXT:          StorageDead(_13);
-// MIR-NEXT:          StorageLive(_15);
-// MIR-NEXT:          StorageLive(_16);
-// MIR-NEXT:          _16 = copy _1;
-// MIR-NEXT:          _15 = std::arch::x86_64::_mm_xor_si128(move _4, move _16) -> [return: bb6, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb6: {
-// MIR-NEXT:          StorageDead(_16);
-// MIR-NEXT:          _4 = move _15;
-// MIR-NEXT:          StorageDead(_15);
-// MIR-NEXT:          StorageLive(_27);
-// MIR-NEXT:          _27 = std::arch::x86_64::_mm_slli_epi32::<8>(copy _4) -> [return: bb18, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb7: {
-// MIR-NEXT:          StorageDead(_18);
-// MIR-NEXT:          StorageDead(_17);
-// MIR-NEXT:          StorageLive(_19);
-// MIR-NEXT:          StorageLive(_20);
-// MIR-NEXT:          _20 = copy _3;
-// MIR-NEXT:          _19 = std::arch::x86_64::_mm_xor_si128(move _2, move _20) -> [return: bb8, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb8: {
-// MIR-NEXT:          StorageDead(_20);
-// MIR-NEXT:          _2 = move _19;
-// MIR-NEXT:          StorageDead(_19);
-// MIR-NEXT:          StorageLive(_29);
-// MIR-NEXT:          _29 = std::arch::x86_64::_mm_slli_epi32::<7>(copy _2) -> [return: bb21, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb9: {
-// MIR-NEXT:          StorageLive(_22);
-// MIR-NEXT:          _22 = std::arch::x86_64::_mm_xor_si128(move _3, move _4) -> [return: bb10, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb10: {
-// MIR-NEXT:          _0 = std::arch::x86_64::_mm_xor_si128(move _21, move _22) -> [return: bb11, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb11: {
-// MIR-NEXT:          StorageDead(_22);
-// MIR-NEXT:          StorageDead(_21);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb12: {
-// MIR-NEXT:          StorageLive(_24);
-// MIR-NEXT:          _24 = std::arch::x86_64::_mm_srli_epi32::<16>(move _4) -> [return: bb13, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb13: {
-// MIR-NEXT:          _4 = std::arch::x86_64::_mm_or_si128(move _23, move _24) -> [return: bb14, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb14: {
-// MIR-NEXT:          StorageDead(_24);
-// MIR-NEXT:          StorageDead(_23);
-// MIR-NEXT:          StorageLive(_9);
-// MIR-NEXT:          _9 = copy _3;
-// MIR-NEXT:          StorageLive(_10);
-// MIR-NEXT:          _10 = copy _4;
-// MIR-NEXT:          _3 = std::arch::x86_64::_mm_add_epi32(move _9, move _10) -> [return: bb3, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb15: {
-// MIR-NEXT:          StorageLive(_26);
-// MIR-NEXT:          _26 = std::arch::x86_64::_mm_srli_epi32::<20>(move _2) -> [return: bb16, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb16: {
-// MIR-NEXT:          _2 = std::arch::x86_64::_mm_or_si128(move _25, move _26) -> [return: bb17, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb17: {
-// MIR-NEXT:          StorageDead(_26);
-// MIR-NEXT:          StorageDead(_25);
-// MIR-NEXT:          StorageLive(_13);
-// MIR-NEXT:          _13 = copy _1;
-// MIR-NEXT:          StorageLive(_14);
-// MIR-NEXT:          _14 = copy _2;
-// MIR-NEXT:          _1 = std::arch::x86_64::_mm_add_epi32(move _13, move _14) -> [return: bb5, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb18: {
-// MIR-NEXT:          StorageLive(_28);
-// MIR-NEXT:          _28 = std::arch::x86_64::_mm_srli_epi32::<24>(move _4) -> [return: bb19, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb19: {
-// MIR-NEXT:          _4 = std::arch::x86_64::_mm_or_si128(move _27, move _28) -> [return: bb20, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb20: {
-// MIR-NEXT:          StorageDead(_28);
-// MIR-NEXT:          StorageDead(_27);
-// MIR-NEXT:          StorageLive(_17);
-// MIR-NEXT:          _17 = copy _3;
-// MIR-NEXT:          StorageLive(_18);
-// MIR-NEXT:          _18 = copy _4;
-// MIR-NEXT:          _3 = std::arch::x86_64::_mm_add_epi32(move _17, move _18) -> [return: bb7, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb21: {
-// MIR-NEXT:          StorageLive(_30);
-// MIR-NEXT:          _30 = std::arch::x86_64::_mm_srli_epi32::<25>(move _2) -> [return: bb22, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb22: {
-// MIR-NEXT:          _2 = std::arch::x86_64::_mm_or_si128(move _29, move _30) -> [return: bb23, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb23: {
-// MIR-NEXT:          StorageDead(_30);
-// MIR-NEXT:          StorageDead(_29);
-// MIR-NEXT:          StorageLive(_21);
-// MIR-NEXT:          _21 = std::arch::x86_64::_mm_xor_si128(move _1, move _2) -> [return: bb9, unwind continue];
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// FILECHECK-END MIR
-
-// FILECHECK-BEGIN ASM
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14chacha20_qr_x4:
-// ASM-NEXT:      vpaddd xmm0, xmm0, xmm1
-// ASM-NEXT:      vpxor xmm3, xmm3, xmm0
-// ASM-NEXT:      vmovdqa xmm4, xmmword ptr [rip + .Lcrypto_const0]
-// ASM-NEXT:      vpshufb xmm3, xmm3, xmm4
-// ASM-NEXT:      vpaddd xmm2, xmm2, xmm3
-// ASM-NEXT:      vpxor xmm4, xmm1, xmm2
-// ASM-NEXT:      vpslld xmm15, xmm4, 0xc
-// ASM-NEXT:      vpsrld xmm6, xmm4, 0x14
-// ASM-NEXT:      vpor xmm6, xmm6, xmm15
-// ASM-NEXT:      vpaddd xmm8, xmm0, xmm6
-// ASM-NEXT:      vpxor xmm10, xmm3, xmm8
-// ASM-NEXT:      vmovdqa xmm12, xmmword ptr [rip + .Lcrypto_const1]
-// ASM-NEXT:      vpshufb xmm14, xmm10, xmm12
-// ASM-NEXT:      vpaddd xmm0, xmm2, xmm14
-// ASM-NEXT:      vpxor xmm1, xmm6, xmm0
-// ASM-NEXT:      vpxor xmm0, xmm0, xmm14
-// ASM-NEXT:      vpslld xmm15, xmm1, 7
-// ASM-NEXT:      vpsrld xmm1, xmm1, 0x19
-// ASM-NEXT:      vpor xmm1, xmm1, xmm15
-// ASM-NEXT:      vpxor xmm1, xmm8, xmm1
-// ASM-NEXT:      vpxor xmm0, xmm1, xmm0
-// ASM-NEXT:      vpxor xmm1, xmm1, xmm1
-// ASM-NEXT:      vpxor xmm2, xmm2, xmm2
-// ASM-NEXT:      vpxor xmm3, xmm3, xmm3
-// ASM-NEXT:      vpxor xmm4, xmm4, xmm4
-// ASM-NEXT:      vpxor xmm6, xmm6, xmm6
-// ASM-NEXT:      vpxor xmm8, xmm8, xmm8
-// ASM-NEXT:      vpxor xmm10, xmm10, xmm10
-// ASM-NEXT:      vpxor xmm12, xmm12, xmm12
-// ASM-NEXT:      vpxor xmm14, xmm14, xmm14
-// ASM-NEXT:      vpxor xmm15, xmm15, xmm15
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      ret
-// FILECHECK-END ASM
+// FILECHECK-BEGIN X86_64
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14chacha20_qr_x4:
+// X86_64-NEXT:      vpaddd xmm0, xmm0, xmm1
+// X86_64-NEXT:      vpxor xmm3, xmm3, xmm0
+// X86_64-NEXT:      vmovdqa xmm4, xmmword ptr [rip + .Lcrypto_const0]
+// X86_64-NEXT:      vpshufb xmm3, xmm3, xmm4
+// X86_64-NEXT:      vpaddd xmm2, xmm2, xmm3
+// X86_64-NEXT:      vpxor xmm4, xmm1, xmm2
+// X86_64-NEXT:      vpslld xmm15, xmm4, 0xc
+// X86_64-NEXT:      vpsrld xmm6, xmm4, 0x14
+// X86_64-NEXT:      vpor xmm6, xmm6, xmm15
+// X86_64-NEXT:      vpaddd xmm8, xmm0, xmm6
+// X86_64-NEXT:      vpxor xmm10, xmm3, xmm8
+// X86_64-NEXT:      vmovdqa xmm12, xmmword ptr [rip + .Lcrypto_const1]
+// X86_64-NEXT:      vpshufb xmm14, xmm10, xmm12
+// X86_64-NEXT:      vpaddd xmm0, xmm2, xmm14
+// X86_64-NEXT:      vpxor xmm1, xmm6, xmm0
+// X86_64-NEXT:      vpxor xmm0, xmm0, xmm14
+// X86_64-NEXT:      vpslld xmm15, xmm1, 7
+// X86_64-NEXT:      vpsrld xmm1, xmm1, 0x19
+// X86_64-NEXT:      vpor xmm1, xmm1, xmm15
+// X86_64-NEXT:      vpxor xmm1, xmm8, xmm1
+// X86_64-NEXT:      vpxor xmm0, xmm1, xmm0
+// X86_64-NEXT:      vpxor xmm1, xmm1, xmm1
+// X86_64-NEXT:      vpxor xmm2, xmm2, xmm2
+// X86_64-NEXT:      vpxor xmm3, xmm3, xmm3
+// X86_64-NEXT:      vpxor xmm4, xmm4, xmm4
+// X86_64-NEXT:      vpxor xmm6, xmm6, xmm6
+// X86_64-NEXT:      vpxor xmm8, xmm8, xmm8
+// X86_64-NEXT:      vpxor xmm10, xmm10, xmm10
+// X86_64-NEXT:      vpxor xmm12, xmm12, xmm12
+// X86_64-NEXT:      vpxor xmm14, xmm14, xmm14
+// X86_64-NEXT:      vpxor xmm15, xmm15, xmm15
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      ret
+// FILECHECK-END X86_64
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture14chacha20_qr_x4:

@@ -200,13 +200,15 @@ pub struct Inst {
     pub op: Op,
 }
 
+pub const ARG_SLOTS: usize = 9; // x0 through x7 and the indirect result in x8
+
 #[derive(Clone)]
 pub struct FuncIr {
     pub blocks: Vec<BasicBlock>,
     pub next_vreg: u32,
     pub call_syms: Vec<String>,
     pub noalias_arg_regs: u32,
-    pub deref_arg_bytes: [u32; 6],
+    pub deref_arg_bytes: [u32; ARG_SLOTS],
 }
 
 impl FuncIr {
@@ -220,7 +222,7 @@ impl FuncIr {
             next_vreg: 0,
             call_syms: Vec::new(),
             noalias_arg_regs: 0,
-            deref_arg_bytes: [0; 6],
+            deref_arg_bytes: [0; ARG_SLOTS],
         }
     }
 

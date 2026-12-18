@@ -19,6 +19,7 @@ pub const RUSTC_FLAGS: &[&str] = &[
     "--check-cfg=cfg(ct_driver,ct_timecop)",
 ];
 
+#[derive(Clone)]
 pub struct Fixture {
     pub name: String,
     pub path: PathBuf,
@@ -50,6 +51,21 @@ fn corpus_paths() -> &'static [PathBuf] {
 impl Fixture {
     pub fn source(&self) -> String {
         std::fs::read_to_string(&self.path).expect("read fixture")
+    }
+
+    pub fn supports_aarch64(&self) -> bool {
+        matches!(self.name.as_str(),
+            "argon2_blamka" | "ascon_perm_round" | "ascon_sbox" | "blake2b_g" | "blake2s_g"
+            | "bmi2_shifts" | "chacha20_qr" | "ct_arith" | "ct_const_div" | "ct_multilimb"
+            | "ct_scalar_opt" | "ct_select" | "ct_u128" | "scalar_abi" | "sha256_round" | "siphash_round" | "subtle_ct"
+        )
+    }
+
+    pub fn compile_aarch64(&self, out: &Path, backend: &Path) -> Result<(), String> {
+        run(self.rustc(out)
+            .args(["--target=aarch64-unknown-linux-gnu", "--crate-type=rlib", "--emit=link,asm"])
+            .arg(format!("-Zcodegen-backend={}", backend.display())))?;
+        Ok(())
     }
 
     pub fn uses_corpus(&self) -> bool {
@@ -98,9 +114,7 @@ impl Fixture {
             _ => {}
         }
         match backend {
-            Some(backend) => cmd
-                .arg(format!("-Zcodegen-backend={}", backend.display()))
-                .arg(format!("-Cllvm-args=dump-mir={}", out.join(format!("{CRATE_NAME}.mir")).display())),
+            Some(backend) => cmd.arg(format!("-Zcodegen-backend={}", backend.display())),
             None => cmd.arg("-Cllvm-args=-x86-asm-syntax=intel"),
         };
         run(&mut cmd).map(drop)

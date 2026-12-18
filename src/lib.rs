@@ -16,10 +16,10 @@ extern crate rustc_target;
 #[allow(unused_extern_crates)]
 extern crate rustc_driver;
 
+mod aarch64;
 mod attrs;
 mod audit;
 mod egraph;
-mod emit;
 mod error;
 mod features;
 mod forms;
@@ -27,6 +27,7 @@ mod ir;
 mod lower;
 mod regalloc;
 mod rvsdg;
+mod x86_64;
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -56,7 +57,10 @@ struct Codegened(CompiledModules);
 
 impl CryptoCodegenBackend {
     fn try_init(&mut self, sess: &EarlySession) -> Result<()> {
-        if sess.target.arch != Arch::X86_64 {
+        if sess.target.arch != Arch::X86_64
+            && !(sess.target.arch == Arch::AArch64
+                && sess.target.llvm_target.as_ref() == "aarch64-unknown-linux-gnu")
+        {
             return Err(CodegenError::UnsupportedArch { arch: sess.target.arch.desc().to_string() });
         }
         if sess.opts.incremental.is_some() {
@@ -170,7 +174,7 @@ fn try_codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> Result<Compile
                     if !instance.def_id().is_local() {
                         continue;
                     }
-                    funcs.push(lower::lower_fn(tcx, instance)?);
+                    funcs.push(lower::lower_fn(tcx, instance, mir_dump.map(|_| &mut mir))?);
                 }
                 MonoItem::Static(def_id) => {
                     return Err(CodegenError::UnsupportedStatic { span: tcx.def_span(def_id) });
@@ -179,17 +183,18 @@ fn try_codegen_crate(tcx: TyCtxt<'_>, mir_dump: Option<&Path>) -> Result<Compile
             }
         }
 
-        for f in &funcs {
-            mir.push_str(&format!("// symbol: {}\n{}\n", f.symbol, f.mir));
-        }
-
         let name = cgu.name().to_string();
         let object = outputs.temp_path_for_cgu(OutputType::Object, &name);
-        emit::write_object(&funcs, &object)?;
+        let emit = match tcx.sess.target.arch {
+            Arch::AArch64 => aarch64::emit,
+            Arch::X86_64 => x86_64::emit,
+            _ => unreachable!(),
+        };
+        let asm = emit(funcs, &object, want_asm)?;
 
-        let assembly = if want_asm {
+        let assembly = if let Some(asm) = asm {
             let path = outputs.temp_path_for_cgu(OutputType::Assembly, &name);
-            write_file(&path, emit::assembly_text(&funcs)?)?;
+            write_file(&path, asm)?;
             Some(path)
         } else {
             None

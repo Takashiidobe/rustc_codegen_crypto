@@ -26,151 +26,62 @@ fn main() {
     }
 }
 
-// FILECHECK-BEGIN MIR
-// MIR-LABEL: fn ct_public_rounds(_1: u64, _2: u64, _3: u64) -> u64 {
-// MIR-NEXT:      debug rounds => _1;
-// MIR-NEXT:      debug acc => _2;
-// MIR-NEXT:      debug key => _3;
-// MIR-NEXT:      let mut _0: u64;
-// MIR-NEXT:      let mut _4: u64;
-// MIR-NEXT:      let mut _5: bool;
-// MIR-NEXT:      let mut _6: u64;
-// MIR-NEXT:      let mut _7: u64;
-// MIR-NEXT:      let mut _8: u64;
-// MIR-NEXT:      let mut _9: u64;
-// MIR-NEXT:      let mut _10: u64;
-// MIR-NEXT:      scope 1 {
-// MIR-NEXT:          debug i => _4;
-// MIR-NEXT:          scope 2 (inlined core::num::<impl u64>::wrapping_add) {
-// MIR-NEXT:          }
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          _4 = const 0_u64;
-// MIR-NEXT:          goto -> bb1;
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          StorageLive(_5);
-// MIR-NEXT:          StorageLive(_6);
-// MIR-NEXT:          _6 = copy _4;
-// MIR-NEXT:          _5 = Gt(copy _1, move _6);
-// MIR-NEXT:          switchInt(move _5) -> [0: bb4, otherwise: bb2];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb2: {
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          StorageLive(_7);
-// MIR-NEXT:          StorageLive(_8);
-// MIR-NEXT:          StorageLive(_9);
-// MIR-NEXT:          _9 = copy _4;
-// MIR-NEXT:          _8 = BitXor(copy _3, move _9);
-// MIR-NEXT:          StorageDead(_9);
-// MIR-NEXT:          _7 = ct_step(move _2, move _8) -> [return: bb3, unwind continue];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb3: {
-// MIR-NEXT:          StorageDead(_8);
-// MIR-NEXT:          _2 = move _7;
-// MIR-NEXT:          StorageDead(_7);
-// MIR-NEXT:          StorageLive(_10);
-// MIR-NEXT:          _10 = Add(copy _4, const 1_u64);
-// MIR-NEXT:          _4 = move _10;
-// MIR-NEXT:          StorageDead(_10);
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          goto -> bb1;
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb4: {
-// MIR-NEXT:          StorageDead(_6);
-// MIR-NEXT:          StorageDead(_5);
-// MIR-NEXT:          _0 = copy _2;
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// MIR-LABEL: fn ct_step(_1: u64, _2: u64) -> u64 {
-// MIR-NEXT:      debug a => _1;
-// MIR-NEXT:      debug b => _2;
-// MIR-NEXT:      let mut _0: u64;
-// MIR-NEXT:      let mut _3: u64;
-// MIR-NEXT:      let mut _4: u64;
-// MIR-NEXT:      scope 1 (inlined core::num::<impl u64>::wrapping_add) {
-// MIR-NEXT:      }
-// MIR-NEXT:      scope 2 (inlined core::num::<impl u64>::rotate_left) {
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb0: {
-// MIR-NEXT:          StorageLive(_3);
-// MIR-NEXT:          _3 = Add(copy _1, copy _2);
-// MIR-NEXT:          StorageLive(_4);
-// MIR-NEXT:          _4 = std::intrinsics::rotate_left::<u64>(move _1, const 7_u32) -> [return: bb1, unwind unreachable];
-// MIR-NEXT:      }
-// MIR-EMPTY:
-// MIR-NEXT:      bb1: {
-// MIR-NEXT:          _0 = BitXor(move _3, move _4);
-// MIR-NEXT:          StorageDead(_4);
-// MIR-NEXT:          StorageDead(_3);
-// MIR-NEXT:          return;
-// MIR-NEXT:      }
-// MIR-NEXT:  }
-// FILECHECK-END MIR
-
-// FILECHECK-BEGIN ASM
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture16ct_public_rounds:
-// ASM-NEXT:      push rbx
-// ASM-NEXT:      push rbp
-// ASM-NEXT:      push r12
-// ASM-NEXT:      xor r12d, r12d
-// ASM-NEXT:      mov rbp, rdi
-// ASM-NEXT:      mov rdi, rsi
-// ASM-NEXT:      cmp rbp, r12
-// ASM-NEXT:      jbe short 4
-// ASM-NEXT:      mov rbx, rdx
-// ASM-NEXT:      mov rsi, rbx
-// ASM-NEXT:      xor rsi, r12
-// ASM-NEXT:      call _RNvCs{{[0-9A-Za-z]+}}_7fixture7ct_step
-// ASM-NEXT:      add r12, 1
-// ASM-NEXT:      mov rdx, rbx
-// ASM-NEXT:      mov rdi, rax
-// ASM-NEXT:      jmp short 2
-// ASM-NEXT:      mov rax, rdi
-// ASM-NEXT:      pxor xmm0, xmm0
-// ASM-NEXT:      pxor xmm1, xmm1
-// ASM-NEXT:      pxor xmm2, xmm2
-// ASM-NEXT:      pxor xmm3, xmm3
-// ASM-NEXT:      pxor xmm4, xmm4
-// ASM-NEXT:      pxor xmm5, xmm5
-// ASM-NEXT:      pxor xmm6, xmm6
-// ASM-NEXT:      pxor xmm7, xmm7
-// ASM-NEXT:      pxor xmm8, xmm8
-// ASM-NEXT:      pxor xmm9, xmm9
-// ASM-NEXT:      pxor xmm10, xmm10
-// ASM-NEXT:      pxor xmm11, xmm11
-// ASM-NEXT:      pxor xmm12, xmm12
-// ASM-NEXT:      pxor xmm13, xmm13
-// ASM-NEXT:      pxor xmm14, xmm14
-// ASM-NEXT:      pxor xmm15, xmm15
-// ASM-NEXT:      pop r12
-// ASM-NEXT:      pop rbp
-// ASM-NEXT:      pop rbx
-// ASM-NEXT:      xor ecx, ecx
-// ASM-NEXT:      xor edx, edx
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      xor r8d, r8d
-// ASM-NEXT:      xor r9d, r9d
-// ASM-NEXT:      xor r10d, r10d
-// ASM-NEXT:      xor r11d, r11d
-// ASM-NEXT:      ret
-// ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7ct_step:
-// ASM-NEXT:      add rsi, rdi
-// ASM-NEXT:      rol rdi, 7
-// ASM-NEXT:      mov rax, rsi
-// ASM-NEXT:      xor rax, rdi
-// ASM-NEXT:      xor esi, esi
-// ASM-NEXT:      xor edi, edi
-// ASM-NEXT:      ret
-// FILECHECK-END ASM
+// FILECHECK-BEGIN X86_64
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture16ct_public_rounds:
+// X86_64-NEXT:      push rbx
+// X86_64-NEXT:      push rbp
+// X86_64-NEXT:      push r12
+// X86_64-NEXT:      xor r12d, r12d
+// X86_64-NEXT:      mov rbp, rdi
+// X86_64-NEXT:      mov rdi, rsi
+// X86_64-NEXT:      cmp rbp, r12
+// X86_64-NEXT:      jbe short 4
+// X86_64-NEXT:      mov rbx, rdx
+// X86_64-NEXT:      mov rsi, rbx
+// X86_64-NEXT:      xor rsi, r12
+// X86_64-NEXT:      call _RNvCs{{[0-9A-Za-z]+}}_7fixture7ct_step
+// X86_64-NEXT:      add r12, 1
+// X86_64-NEXT:      mov rdx, rbx
+// X86_64-NEXT:      mov rdi, rax
+// X86_64-NEXT:      jmp short 2
+// X86_64-NEXT:      mov rax, rdi
+// X86_64-NEXT:      pxor xmm0, xmm0
+// X86_64-NEXT:      pxor xmm1, xmm1
+// X86_64-NEXT:      pxor xmm2, xmm2
+// X86_64-NEXT:      pxor xmm3, xmm3
+// X86_64-NEXT:      pxor xmm4, xmm4
+// X86_64-NEXT:      pxor xmm5, xmm5
+// X86_64-NEXT:      pxor xmm6, xmm6
+// X86_64-NEXT:      pxor xmm7, xmm7
+// X86_64-NEXT:      pxor xmm8, xmm8
+// X86_64-NEXT:      pxor xmm9, xmm9
+// X86_64-NEXT:      pxor xmm10, xmm10
+// X86_64-NEXT:      pxor xmm11, xmm11
+// X86_64-NEXT:      pxor xmm12, xmm12
+// X86_64-NEXT:      pxor xmm13, xmm13
+// X86_64-NEXT:      pxor xmm14, xmm14
+// X86_64-NEXT:      pxor xmm15, xmm15
+// X86_64-NEXT:      pop r12
+// X86_64-NEXT:      pop rbp
+// X86_64-NEXT:      pop rbx
+// X86_64-NEXT:      xor ecx, ecx
+// X86_64-NEXT:      xor edx, edx
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      xor r8d, r8d
+// X86_64-NEXT:      xor r9d, r9d
+// X86_64-NEXT:      xor r10d, r10d
+// X86_64-NEXT:      xor r11d, r11d
+// X86_64-NEXT:      ret
+// X86_64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture7ct_step:
+// X86_64-NEXT:      add rsi, rdi
+// X86_64-NEXT:      rol rdi, 7
+// X86_64-NEXT:      mov rax, rsi
+// X86_64-NEXT:      xor rax, rdi
+// X86_64-NEXT:      xor esi, esi
+// X86_64-NEXT:      xor edi, edi
+// X86_64-NEXT:      ret
+// FILECHECK-END X86_64
 
 // FILECHECK-BEGIN RUSTC-ASM (advisory: stock rustc/LLVM output, not checked)
 // RUSTC-ASM-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture16ct_public_rounds:

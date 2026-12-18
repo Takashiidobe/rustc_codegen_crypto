@@ -8,9 +8,12 @@ pub type Result<T> = std::result::Result<T, CodegenError>;
 
 #[derive(Debug, Error, Diagnostic)]
 pub enum CodegenError {
-    #[error("only targets x86_64 (got `{arch}`)")]
+    #[error("only targets x86_64 and aarch64-unknown-linux-gnu (got `{arch}`)")]
     #[diagnostic(code(crypto::init::unsupported_arch))]
     UnsupportedArch { arch: String },
+
+    #[error("AArch64 code generation failed: {0}")]
+    Aarch64(String),
 
     #[error("incremental compilation is not supported")]
     #[diagnostic(code(crypto::init::incremental_unsupported))]
@@ -190,6 +193,7 @@ impl CodegenError {
             | Self::DivisionUnsupported { span }
             | Self::UnsupportedBinOp { span, .. } => Some(span),
             Self::UnsupportedArch { .. }
+            | Self::Aarch64(_)
             | Self::IncrementalUnsupported
             | Self::UnknownLlvmArg { .. }
             | Self::UnsupportedGlobalAsm

@@ -10,28 +10,51 @@ use object::{
 };
 
 use crate::error::{CodegenError, Result};
-use crate::lower::LoweredFn;
+use crate::lower::{OptimizedFn, ScalarAbi};
 use crate::regalloc::VectorConstant;
 
+struct LoweredFn {
+    symbol: String,
+    emitted: crate::regalloc::EmittedCode,
+}
+
+pub const ABI: ScalarAbi = ScalarAbi {
+    arg_regs: 6,
+    pair_align: 1,
+    indirect_result: 0,
+    returns_pointer: true,
+};
+
+pub fn emit(funcs: Vec<OptimizedFn>, path: &Path, want_asm: bool) -> Result<Option<String>> {
+    let mut lowered = Vec::new();
+    for OptimizedFn { symbol, ir, features } in funcs {
+        let emitted = crate::regalloc::allocate_and_emit(&ir, features)?;
+        crate::audit::verify_ct(&symbol, &emitted, !ir.is_single_block(), features)?;
+        lowered.push(LoweredFn { symbol, emitted });
+    }
+    write_object(&lowered, path)?;
+    want_asm.then(|| assembly_text(&lowered)).transpose()
+}
+
 fn constant_pool(funcs: &[LoweredFn]) -> Vec<VectorConstant> {
-    let mut pool: Vec<_> = funcs.iter().flat_map(|f| f.constants.iter().map(|r| r.constant)).collect();
+    let mut pool: Vec<_> = funcs.iter().flat_map(|f| f.emitted.constants.iter().map(|r| r.constant)).collect();
     pool.sort_unstable();
     pool.dedup();
     pool
 }
 
-pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
+fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
     let mut obj = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
     let text = obj.section_id(StandardSection::Text);
     let mut sym_ids: HashMap<&str, SymbolId> = HashMap::new();
     let mut fn_offsets: Vec<u64> = Vec::with_capacity(funcs.len());
     for f in funcs {
-        let offset = obj.append_section_data(text, &f.code, 16);
+        let offset = obj.append_section_data(text, &f.emitted.code, 16);
         fn_offsets.push(offset);
         let id = obj.add_symbol(Symbol {
             name: f.symbol.as_bytes().to_vec(),
             value: offset,
-            size: f.code.len() as u64,
+            size: f.emitted.code.len() as u64,
             kind: SymbolKind::Text,
             scope: SymbolScope::Dynamic,
             weak: false,
@@ -53,7 +76,7 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
         data = Some(obj.section_symbol(section));
     }
     for (f, &fn_off) in funcs.iter().zip(&fn_offsets) {
-        for reloc in &f.relocs {
+        for reloc in &f.emitted.relocs {
             let symbol = sym_ids[reloc.target.as_str()];
             obj.add_relocation(
                 text,
@@ -69,7 +92,7 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
                 },
             )?;
         }
-        for reloc in &f.constants {
+        for reloc in &f.emitted.constants {
             let idx = pool.binary_search(&reloc.constant).unwrap();
             obj.add_relocation(
                 text,
@@ -94,7 +117,7 @@ pub fn write_object(funcs: &[LoweredFn], path: &Path) -> Result<()> {
     })
 }
 
-pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
+fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
     let mut formatter = IntelFormatter::new();
     let opts = formatter.options_mut();
     opts.set_space_after_operand_separator(true);
@@ -108,23 +131,23 @@ pub fn assembly_text(funcs: &[LoweredFn]) -> Result<String> {
     for f in funcs {
         let sym = &f.symbol;
         writeln!(out, "\t.globl\t{sym}\n\t.type\t{sym},@function\n{sym}:")?;
-        for (idx, inst) in f.insts.iter().enumerate() {
+        for (idx, inst) in f.emitted.insts.iter().enumerate() {
             if inst.code() == Code::Zero_bytes {
                 continue;
             }
             if inst.mnemonic() == Mnemonic::Call
-                && let Some(reloc) = f.relocs.iter().find(|r| r.insn_idx == idx)
+                && let Some(reloc) = f.emitted.relocs.iter().find(|r| r.insn_idx == idx)
             {
                 writeln!(out, "\tcall\t{}", reloc.target)?;
                 continue;
             }
             let mut line = String::new();
             formatter.format(inst, &mut line);
-            if let Some(reloc) = f.constants.iter().find(|r| r.insn_idx == idx) {
+            if let Some(reloc) = f.emitted.constants.iter().find(|r| r.insn_idx == idx) {
                 let pool_idx = pool.binary_search(&reloc.constant).unwrap();
                 line = line.replace("[rip]", &format!("[rip + .Lcrypto_const{pool_idx}]"));
             }
-            if f.scrub_indices.contains(&idx) {
+            if f.emitted.scrub_indices.contains(&idx) {
                 writeln!(out, "\t{line}\t# no-residue")?;
             } else {
                 writeln!(out, "\t{line}")?;

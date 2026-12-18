@@ -1,8 +1,9 @@
 # rustc_codegen_crypto
 
-A rustc backend for constant-time cryptographic kernels on x86-64 Linux. It
-lowers optimized rustc MIR to native code and emits an rlib and optional Intel
-assembly.
+A rustc backend for cryptographic kernels on x86-64 Linux with experimental
+AArch64 Linux support. Both targets share MIR lowering, public-value analysis,
+IR optimization, and egglog passes. Target-specific code generation consumes
+the optimized IR and emits an rlib and optional assembly.
 
 ## Compile a crate
 
@@ -21,7 +22,29 @@ Use `-Zcross-crate-inline-threshold=never` to keep downstream crates from
 inlining and recompiling the kernels with their own backend. Add
 `-Cllvm-args=dump-mir=path` to save the MIR that this backend compiled.
 
-## Supported code
+## Experimental AArch64 Linux support
+
+Install GNU `aarch64-linux-gnu-as` (Debian package `binutils-aarch64-linux-gnu`).
+The backend uses it to assemble the generated A64 instructions into ELF objects.
+
+```sh
+rustup target add aarch64-unknown-linux-gnu
+cargo build
+rustc --target=aarch64-unknown-linux-gnu --crate-type=rlib -Copt-level=3 \
+    -Zcodegen-backend=target/debug/librustc_codegen_crypto.so \
+    -Zcross-crate-inline-threshold=never \
+    --emit=link,asm tests/fixtures/chacha20_qr.rs
+```
+
+The AArch64 backend handles straight-line scalar leaf functions, including
+rotates, comparisons, branchless selects, loads and stores, multi-limb
+arithmetic, and paired 128-bit values. It uses a single-block register
+allocator and rejects spills, calls, multi-block control flow, and SIMD.
+It clears used scratch registers and condition flags before returning.
+**AArch64 has no final machine-code audit yet.** Do not rely on it for
+constant-time guarantees.
+
+## Supported x86-64 code
 
 - Integer and boolean arithmetic, shifts, rotates, comparisons, and casts.
 - Integer division and remainder by nonzero constants for widths up to 64 bits.
@@ -38,7 +61,7 @@ inlining and recompiling the kernels with their own backend. Add
 
 The backend lowers MIR into an RVSDG and uses
 [egglog](https://docs.rs/egglog) for equality saturation, public-value
-analysis, loop-invariant code motion, and dead-code elimination. It uses
+analysis, loop-invariant code motion, and dead-code elimination. The x86-64 backend uses
 [regalloc2](https://docs.rs/regalloc2) for register allocation, lowers
 mask-based selects with arithmetic and bitwise instructions, and scrubs
 caller-saved registers and stack slots before `ret`. Before writing the object, the backend decodes
@@ -113,8 +136,13 @@ cargo test -- ct_select
 ```
 
 - `cargo test --lib` exercises the verifier directly with valid and invalid machine code.
-- `filecheck` checks the emitted MIR and assembly and reassembles the output
-  with GNU `as`.
+- `filecheck` runs `X86_64` and `AARCH64` assembly checks. The full suite
+  requires the AArch64 target and assembler above. Use
+  `cargo test --test filecheck -- x86_64::` for just the x86-64 checks.
+  Run `tools/update_filecheck.py` to refresh the generated blocks.
+- `CT_QEMU=1 cargo test --test differential -- aarch64::` compares AArch64
+  fixture output against native stock rustc. This requires `aarch64-linux-gnu-gcc`,
+  `qemu-aarch64`, and a cross sysroot at `/usr/aarch64-linux-gnu`.
 - `differential` compares the backend's linked fixture output with stock rustc.
   Set `TIMECOP=1` to run leakage checks under Valgrind Memcheck. These checks mark
   inputs as secret and detect secret-dependent branches or memory addresses on
@@ -127,8 +155,8 @@ cargo test -- ct_select
 
 `tests/fixtures/crate_kernels.rs` exercises `subtle` and `ctutils` through their
 public APIs. Cargo builds the pinned dependencies in `tests/corpus` with stock
-rustc. Each backend then compiles the inlined kernels. Check the MIR snapshots
-for the inlined implementations. The shared `BOTH` checks reject calls, jumps,
+rustc. Each backend then compiles the inlined kernels. The shared
+`X86_64_BOTH` checks reject calls, jumps,
 integer division, shifts and rotates by CL, and memory-source conditional moves
 in both assembly outputs.
 
@@ -154,13 +182,18 @@ in `#[cfg(ct_driver)] fn main()` and call the compiled functions through
 it to the kernel. Call `observe` on the result or mutated state to mark it
 public after the call.
 
-Add hand-written `CT` checks for instruction restrictions, then regenerate the
-snapshot blocks:
+Add hand-written `X86_64_CT` checks for x86 instruction restrictions. For
+AArch64 coverage, add the fixture name to `Fixture::supports_aarch64` in
+`tests/support/mod.rs`. Regenerate the snapshot blocks with
 
 ```sh
 tools/update_filecheck.py tests/fixtures/my_fn.rs
 tools/update_filecheck.py --check
 ```
 
-The updater preserves hand-written checks. Stock rustc assembly and the
-`llvm-mca` summaries are advisory fixture output.
+The updater preserves hand-written checks. The advisory `RUSTC-ASM` and
+`RUSTC-AARCH64` blocks show stock rustc assembly. With `llvm-mca` installed,
+the updater estimates throughput for both backends on each target, excluding
+returns and register scrubbing. The x86-64 model defaults to Skylake
+(`--mcpu`) and AArch64 defaults to Neoverse N1 (`--aarch64-mcpu`).
+Compare `AARCH64-MCA` with `RUSTC-AARCH64-MCA` for the same function.

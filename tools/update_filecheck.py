@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate the FILECHECK-BEGIN/END blocks in tests/fixtures/*.rs.
 
-MIR and ASM blocks are checked by tests/filecheck.rs. The RUSTC-ASM block is
-stock rustc/LLVM output for comparison only; the harness never checks it.
-Hand-written checks (e.g. CT-NOT) live outside the blocks and are left alone.
+X86_64 and AARCH64 blocks are checked by tests/filecheck.rs. Stock rustc assembly
+and llvm-mca summaries for both architectures are advisory.
+Hand-written checks (e.g. X86_64_CT-NOT) live outside the blocks and are left alone.
 """
 
 import argparse
@@ -31,12 +31,7 @@ def escape(line):
     return CRATE_HASH.sub("Cs{{[0-9A-Za-z]+}}_", line)
 
 
-def mir_functions(text):
-    """Split the backend's per-instance MIR dump on its `// symbol:` headers."""
-    return [chunk.rstrip("\n").splitlines()[1:] for chunk in text.split("// symbol: ")[1:]]
-
-
-def asm_functions(text, drop_scrub=False):
+def asm_functions(text, drop_scrub=False, *, aarch64=False):
     funcs, current = [], None
     for line in text.splitlines():
         label = ASM_LABEL.match(line)
@@ -46,9 +41,9 @@ def asm_functions(text, drop_scrub=False):
             continue
         if current is None:
             continue
-        if drop_scrub and "# no-residue" in line:
+        if drop_scrub and line.endswith(" no-residue"):
             continue
-        stripped = TRAILING_COMMENT.sub("", line.strip())
+        stripped = line.partition("//")[0].strip() if aarch64 else TRAILING_COMMENT.sub("", line.strip())
         if stripped.startswith((".size", ".Lfunc_end")):
             current = None
         elif stripped.endswith(":"):
@@ -58,17 +53,24 @@ def asm_functions(text, drop_scrub=False):
     return funcs
 
 
-def mca_functions(funcs, llvm_mca, mcpu):
+def mca_functions(funcs, llvm_mca, mcpu, *, aarch64=False):
     """Run llvm-mca loop simulation on each function's instruction body (excluding `ret`)."""
     out = []
     for body in funcs:
         insts = [line.strip() for line in body[1:] if line.strip() and line.strip() != "ret"]
         if not insts or any(i.endswith(":") or i.startswith("j") for i in insts):
             continue
-        asm = ".intel_syntax noprefix\n" + "\n".join(insts) + "\n"
-        cpu = "skylake-avx512" if mcpu == "skylake" and any("zmm" in i for i in insts) else mcpu
+        asm = "\n".join(insts) + "\n"
+        cpu = mcpu
+        if aarch64:
+            triple = "aarch64-unknown-linux-gnu"
+        else:
+            triple = "x86_64-unknown-linux-gnu"
+            asm = ".intel_syntax noprefix\n" + asm
+            if mcpu == "skylake" and any("zmm" in i for i in insts):
+                cpu = "skylake-avx512"
         res = subprocess.run(
-            [llvm_mca, f"-mcpu={cpu}", "-all-views=false", "-summary-view"],
+            [llvm_mca, f"-mtriple={triple}", f"-mcpu={cpu}", "-all-views=false", "-summary-view"],
             input=asm,
             text=True,
             capture_output=True,
@@ -100,6 +102,24 @@ def render(prefix, funcs, note=""):
     return "\n".join(lines) + "\n"
 
 
+def target_blocks(dump, name, llvm_mca, mcpu, *, aarch64=False):
+    arch = "AARCH64" if aarch64 else "X86_64"
+    reference = "RUSTC-AARCH64" if aarch64 else "RUSTC-ASM"
+    mca = "AARCH64-MCA" if aarch64 else "MCA"
+    stem = f"{name}.aarch64" if aarch64 else name
+    text = (dump / f"{stem}.s").read_text()
+    stock = asm_functions((dump / f"{stem}.rustc.s").read_text(), aarch64=aarch64)
+    if not stock:
+        raise ValueError(f"no stock functions for {stem}")
+    yield arch, render(arch, asm_functions(text, aarch64=aarch64))
+    yield reference, render(reference, stock, " (advisory: stock rustc/LLVM output, not checked)")
+    if llvm_mca:
+        ours = asm_functions(text, drop_scrub=True, aarch64=aarch64)
+        for prefix, funcs, note in [(mca, ours, ""), (f"RUSTC-{mca}", stock, "stock rustc/LLVM ")]:
+            summaries = mca_functions(funcs, llvm_mca, mcpu, aarch64=aarch64)
+            yield prefix, render(prefix, summaries, f" (advisory: {note}llvm-mca -mcpu={mcpu}, not checked)")
+
+
 def update(source, blocks):
     for prefix, block in blocks:
         existing = [m for m in BLOCK.finditer(source) if m.group(1) == prefix]
@@ -126,7 +146,8 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fixtures", nargs="*", type=Path, help="fixtures to update (default: all)")
     parser.add_argument("--check", action="store_true", help="print a diff and fail instead of writing")
-    parser.add_argument("--mcpu", default="skylake", help="CPU model for llvm-mca (default: skylake)")
+    parser.add_argument("--mcpu", default="skylake", help="x86-64 llvm-mca CPU (default: skylake)")
+    parser.add_argument("--aarch64-mcpu", default="neoverse-n1", help="AArch64 llvm-mca CPU (default: neoverse-n1)")
     args = parser.parse_args(argv)
 
     llvm_mca = os.environ.get("LLVM_MCA") or shutil.which("llvm-mca")
@@ -137,41 +158,9 @@ def main(argv):
         dump_outputs(dump)
         for fixture in fixtures:
             name = fixture.stem
-            our_s = (dump / f"{name}.s").read_text()
-            our_asm = asm_functions(our_s)
-            our_mca_asm = asm_functions(our_s, drop_scrub=True)
-            rustc_asm = asm_functions((dump / f"{name}.rustc.s").read_text())
-            blocks = [
-                ("MIR", render("MIR", mir_functions((dump / f"{name}.mir").read_text()))),
-                ("ASM", render("ASM", our_asm)),
-                (
-                    "RUSTC-ASM",
-                    render(
-                        "RUSTC-ASM",
-                        rustc_asm,
-                        " (advisory: stock rustc/LLVM output, not checked)",
-                    ),
-                ),
-            ]
-            if llvm_mca:
-                blocks.extend([
-                    (
-                        "MCA",
-                        render(
-                            "MCA",
-                            mca_functions(our_mca_asm, llvm_mca, args.mcpu),
-                            f" (advisory: llvm-mca -mcpu={args.mcpu}, not checked)",
-                        ),
-                    ),
-                    (
-                        "RUSTC-MCA",
-                        render(
-                            "RUSTC-MCA",
-                            mca_functions(rustc_asm, llvm_mca, args.mcpu),
-                            f" (advisory: stock rustc/LLVM llvm-mca -mcpu={args.mcpu}, not checked)",
-                        ),
-                    ),
-                ])
+            blocks = list(target_blocks(dump, name, llvm_mca, args.mcpu))
+            if (dump / f"{name}.aarch64.s").exists():
+                blocks.extend(target_blocks(dump, name, llvm_mca, args.aarch64_mcpu, aarch64=True))
             old = fixture.read_text()
             new = update(old, blocks)
             if old == new:

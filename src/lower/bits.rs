@@ -163,8 +163,8 @@ impl<'a, 'tcx> Lowerer<'a, 'tcx> {
         let result = IntKind { bits: 32, ..RAW_U64 };
         let native = match op {
             Count::Ones => self.features.popcnt,
-            Count::Leading => self.features.lzcnt,
-            Count::Trailing => self.features.bmi1,
+            Count::Leading => self.tcx.sess.target.arch == Arch::AArch64 || self.features.lzcnt,
+            Count::Trailing => self.tcx.sess.target.arch == Arch::AArch64 || self.features.bmi1,
         };
         if native && bits >= 32 {
             return self.push(result, Op::Count { op, bits, src: x });
