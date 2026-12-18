@@ -9,6 +9,8 @@ use crate::error::{CodegenError::Aarch64, Result};
 use crate::ir::{self, FuncIr, Op, Terminator};
 
 pub(super) const SCRATCH: usize = 16;
+const OFFSET_REG: usize = 17;
+const SCALED_LIMIT: usize = 4096 * 8;
 const CALLEE_SAVED: std::ops::Range<usize> = 19..29;
 
 fn preg(index: usize) -> PReg {
@@ -190,11 +192,12 @@ fn register(alloc: Allocation) -> Result<usize> {
     alloc
         .as_reg()
         .map(|r| r.hw_enc())
-        .ok_or_else(|| Aarch64("register spilling is unsupported".into()))
+        .ok_or_else(|| Aarch64("expected a register operand".into()))
 }
 
 struct Frame {
     saved: Vec<usize>,
+    spills: usize,
     size: usize,
 }
 
@@ -208,8 +211,62 @@ impl Frame {
             }
         }
         let saved: Vec<_> = CALLEE_SAVED.filter(|&r| used.contains(preg(r))).collect();
-        let size = (saved.len() * 8).next_multiple_of(16);
-        Self { saved, size }
+        let spills = output.num_spillslots;
+        let size = ((saved.len() + spills) * 8).next_multiple_of(16);
+        Self {
+            saved,
+            spills,
+            size,
+        }
+    }
+
+    fn adjust(&self, out: &mut String, op: &str) -> Result<()> {
+        let mut bytes = self.size;
+        while bytes >= 4096 {
+            writeln!(out, "\t{op} sp, sp, #1, lsl #12")?;
+            bytes -= 4096;
+            if op == "sub" && bytes != 0 {
+                writeln!(out, "\tstr xzr, [sp]")?;
+            }
+        }
+        if bytes != 0 {
+            writeln!(out, "\t{op} sp, sp, #{bytes}")?;
+        }
+        Ok(())
+    }
+
+    fn spill_access(
+        &self,
+        out: &mut String,
+        op: &str,
+        reg: impl std::fmt::Display,
+        slot: usize,
+    ) -> Result<()> {
+        debug_assert!(slot < self.spills);
+        let offset = (self.saved.len() + slot) * 8;
+        if offset < SCALED_LIMIT {
+            writeln!(out, "\t{op} {reg}, [sp, #{offset}]")?;
+        } else {
+            super::materialize(out, OFFSET_REG, offset as u64)?;
+            writeln!(out, "\t{op} {reg}, [sp, x{OFFSET_REG}]")?;
+        }
+        Ok(())
+    }
+
+    fn emit_move(&self, out: &mut String, from: Allocation, to: Allocation) -> Result<()> {
+        if let Some(slot) = from.as_stack() {
+            self.spill_access(out, "ldr", format_args!("x{}", register(to)?), slot.index())
+        } else if let Some(slot) = to.as_stack() {
+            self.spill_access(
+                out,
+                "str",
+                format_args!("x{}", register(from)?),
+                slot.index(),
+            )
+        } else {
+            writeln!(out, "\tmov x{}, x{}", register(to)?, register(from)?)?;
+            Ok(())
+        }
     }
 
     fn transfer(&self, out: &mut String, op: &str) -> Result<()> {
@@ -239,9 +296,6 @@ pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
         env.non_preferred_regs_by_class[0] = CALLEE_SAVED.map(preg).collect();
         output = regalloc2::run(&leaf, &env, &opts)?;
     }
-    if output.num_spillslots != 0 {
-        return Err(Aarch64("register spilling is unsupported".into()));
-    }
     #[cfg(debug_assertions)]
     {
         let mut checker = regalloc2::checker::Checker::new(&leaf, &env);
@@ -252,7 +306,7 @@ pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
     }
     let frame = Frame::new(&output);
     if frame.size != 0 {
-        writeln!(out, "\tsub sp, sp, #{}", frame.size)?;
+        frame.adjust(out, "sub")?;
         frame.transfer(out, "st")?;
     }
     let mut dirty = [false; CALLEE_SAVED.end];
@@ -260,9 +314,10 @@ pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
     for item in output.block_insts_and_edits(&leaf, leaf.entry_block()) {
         match item {
             InstOrEdit::Edit(Edit::Move { from, to }) => {
-                let (src, dst) = (register(*from)?, register(*to)?);
-                dirty[dst] = true;
-                writeln!(out, "\tmov x{dst}, x{src}")?;
+                if let Some(dst) = to.as_reg() {
+                    dirty[dst.hw_enc()] = true;
+                }
+                frame.emit_move(out, *from, *to)?;
             }
             InstOrEdit::Inst(i) => {
                 let inst = &leaf.insts[i.index()];
@@ -284,14 +339,18 @@ pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
             }
         }
     }
-    for (r, used) in dirty[..=SCRATCH].iter().copied().enumerate() {
+    for slot in 0..frame.spills {
+        frame.spill_access(out, "str", "xzr", slot)?;
+    }
+    dirty[OFFSET_REG] = frame.size > SCALED_LIMIT;
+    for (r, used) in dirty[..=OFFSET_REG].iter().copied().enumerate() {
         if used {
             writeln!(out, "\tmov x{r}, xzr\t// no-residue")?;
         }
     }
     if frame.size != 0 {
         frame.transfer(out, "ld")?;
-        writeln!(out, "\tadd sp, sp, #{}", frame.size)?;
+        frame.adjust(out, "add")?;
     }
     writeln!(out, "\tcmp xzr, xzr\t// no-residue\n\tret")?;
     Ok(())
@@ -392,7 +451,35 @@ mod tests {
     }
 
     #[test]
-    fn excessive_pressure_rejects_spills_before_emission() {
+    fn large_spill_offsets_leave_cycle_scratch_intact() {
+        let frame = Frame {
+            saved: vec![],
+            spills: 4097,
+            size: 32784,
+        };
+        let mut asm = String::new();
+        frame.adjust(&mut asm, "sub").unwrap();
+        assert_eq!(asm.matches("sub sp, sp, #1, lsl #12").count(), 8);
+        assert_eq!(asm.matches("str xzr, [sp]").count(), 8);
+        assert!(asm.ends_with("sub sp, sp, #16\n"));
+        asm.clear();
+        let scratch = Allocation::reg(preg(SCRATCH));
+        let slot = Allocation::stack(regalloc2::SpillSlot::new(4096));
+        frame.emit_move(&mut asm, scratch, slot).unwrap();
+        frame.emit_move(&mut asm, slot, scratch).unwrap();
+        frame.spill_access(&mut asm, "str", "xzr", 4096).unwrap();
+        assert_eq!(
+            asm,
+            concat!(
+                "\tmovz x17, #32768\n\tstr x16, [sp, x17]\n",
+                "\tmovz x17, #32768\n\tldr x16, [sp, x17]\n",
+                "\tmovz x17, #32768\n\tstr xzr, [sp, x17]\n",
+            )
+        );
+    }
+
+    #[test]
+    fn pressure_spills_and_scrubs_before_restoring_registers() {
         let mut ir = FuncIr::new();
         let values: Vec<_> = (0..=SCRATCH + CALLEE_SAVED.len())
             .map(|i| ir.push(U64, Op::Const(i as u64)))
@@ -401,18 +488,10 @@ mod tests {
             .into_iter()
             .reduce(|a, b| ir.push(U64, Op::Add(a, b)))
             .unwrap();
-        ir.blocks[0].term = Terminator::Return {
-            ret: Some(result),
-            ret2: None,
-        };
-        let mut asm = String::new();
-        let error = emit_body(&mut asm, &ir).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("register spilling is unsupported"),
-            "{error}"
-        );
-        assert!(asm.is_empty());
+        let asm = assemble(ir, result, None);
+        let (body, _) = asm.split_once("\tldp ").unwrap();
+        assert!(body.contains("\tstr x"), "{asm}");
+        assert!(body.contains("\tldr x"), "{asm}");
+        assert!(body.contains("\tstr xzr, [sp, #80]"), "{asm}");
     }
 }

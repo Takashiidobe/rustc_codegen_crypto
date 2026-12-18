@@ -42,7 +42,8 @@ arithmetic, and paired 128-bit values. It first allocates `x0` through `x15`
 with `regalloc2`, reserving `x16` for move cycles and variable rotates.
 If allocation would spill, it retries with `x19` through `x28` available
 and preserves the ones it uses in a 16-byte-aligned stack frame.
-It rejects spills, calls, multi-block control flow, and SIMD.
+It stores remaining spills in 8-byte slots and clears each slot before
+releasing the frame. It rejects calls, multi-block control flow, and SIMD.
 It clears used scratch registers and condition flags before returning.
 **AArch64 has no final machine-code audit yet.** Do not rely on it for
 constant-time guarantees.

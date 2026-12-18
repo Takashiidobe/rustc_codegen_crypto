@@ -23,6 +23,20 @@ pub fn mix18(
     x.wrapping_add(y)
 }
 
+pub fn mix30(
+    a: u64, b: u64, c: u64, d: u64, e: u64, f: u64,
+    g: u64, h: u64, i: u64, j: u64, k: u64, l: u64,
+    m: u64, n: u64, o: u64, p: u64, q: u64, r: u64,
+    s: u64, t: u64, u: u64, v: u64, w: u64, x: u64,
+    y: u64, z: u64, aa: u64, ab: u64, ac: u64, ad: u64,
+) -> u64 {
+    let parity = a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i ^ j ^ k ^ l ^ m ^ n ^ o
+        ^ p ^ q ^ r ^ s ^ t ^ u ^ v ^ w ^ x ^ y ^ z ^ aa ^ ab ^ ac ^ ad;
+    let mask = a | b | c | d | e | f | g | h | i | j | k | l | m | n | o
+        | p | q | r | s | t | u | v | w | x | y | z | aa | ab | ac | ad;
+    parity.rotate_left(mask as u32).wrapping_add(mask)
+}
+
 #[cfg(all(ct_driver, target_arch = "aarch64"))]
 fn check_frame() {
     let (a, b, c, result, delta): (u64, u64, u64, u64, u64);
@@ -63,6 +77,14 @@ fn main() {
     #[cfg(target_arch = "aarch64")]
     check_frame();
     println!("{}", fixture::mix18(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18));
+    for seed in [0_u64, 1, 0xdead_beef, u64::MAX] {
+        let r = |n| seed.rotate_left(n);
+        println!("{}", fixture::mix30(
+            r(0), r(1), r(2), r(3), r(4), r(5), r(6), r(7), r(8), r(9),
+            r(10), r(11), r(12), r(13), r(14), r(15), r(16), r(17), r(18), r(19),
+            r(20), r(21), r(22), r(23), r(24), r(25), r(26), r(27), r(28), r(29),
+        ));
+    }
     let w = fixture::mix9(1, 2, 4, 8, 16, 32, 64, 128, 256);
     println!("{:?}", [w.a, w.b, w.c, w.d]);
 }
@@ -159,6 +181,36 @@ fn main() {
 // AARCH64:           ldp x19, x25, [sp, #0]
 // AARCH64-NEXT:      ldr x27, [sp, #16]
 // AARCH64-NEXT:      add sp, sp, #32
+// AARCH64-NEXT:      cmp xzr, xzr
+// AARCH64-NEXT:      ret
+// AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5mix30:
+// AARCH64-NEXT:      sub sp, sp, #192
+// AARCH64:           ldr x11, [sp, #360]
+// AARCH64-NEXT:      str x11, [sp, #120]
+// AARCH64:           str x3, [sp, #80]
+// AARCH64:           ldr x14, [sp, #120]
+// AARCH64:           ldr x1, [sp, #80]
+// AARCH64:           ror x0, x0, x16
+// AARCH64:           str xzr, [sp, #80]
+// AARCH64-NEXT:      str xzr, [sp, #88]
+// AARCH64-NEXT:      str xzr, [sp, #96]
+// AARCH64-NEXT:      str xzr, [sp, #104]
+// AARCH64-NEXT:      str xzr, [sp, #112]
+// AARCH64-NEXT:      str xzr, [sp, #120]
+// AARCH64-NEXT:      str xzr, [sp, #128]
+// AARCH64-NEXT:      str xzr, [sp, #136]
+// AARCH64-NEXT:      str xzr, [sp, #144]
+// AARCH64-NEXT:      str xzr, [sp, #152]
+// AARCH64-NEXT:      str xzr, [sp, #160]
+// AARCH64-NEXT:      str xzr, [sp, #168]
+// AARCH64-NEXT:      str xzr, [sp, #176]
+// AARCH64:           mov x16, xzr
+// AARCH64-NEXT:      ldp x19, x20, [sp, #0]
+// AARCH64-NEXT:      ldp x21, x22, [sp, #16]
+// AARCH64-NEXT:      ldp x23, x24, [sp, #32]
+// AARCH64-NEXT:      ldp x25, x26, [sp, #48]
+// AARCH64-NEXT:      ldp x27, x28, [sp, #64]
+// AARCH64-NEXT:      add sp, sp, #192
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64
