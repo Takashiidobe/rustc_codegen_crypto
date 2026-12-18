@@ -9,6 +9,7 @@ use crate::error::{CodegenError::Aarch64, Result};
 use crate::ir::{self, FuncIr, Op, Terminator};
 
 pub(super) const SCRATCH: usize = 16;
+const CALLEE_SAVED: std::ops::Range<usize> = 19..29;
 
 fn preg(index: usize) -> PReg {
     PReg::new(index, RegClass::Int)
@@ -192,14 +193,52 @@ fn register(alloc: Allocation) -> Result<usize> {
         .ok_or_else(|| Aarch64("register spilling is unsupported".into()))
 }
 
+struct Frame {
+    saved: Vec<usize>,
+    size: usize,
+}
+
+impl Frame {
+    fn new(output: &regalloc2::Output) -> Self {
+        let mut used = PRegSet::empty();
+        let moves = output.edits.iter().map(|(_, Edit::Move { to, .. })| to);
+        for alloc in output.allocs.iter().chain(moves) {
+            if let Some(reg) = alloc.as_reg() {
+                used.add(reg);
+            }
+        }
+        let saved: Vec<_> = CALLEE_SAVED.filter(|&r| used.contains(preg(r))).collect();
+        let size = (saved.len() * 8).next_multiple_of(16);
+        Self { saved, size }
+    }
+
+    fn transfer(&self, out: &mut String, op: &str) -> Result<()> {
+        for (i, pair) in self.saved.chunks(2).enumerate() {
+            let offset = i * 16;
+            if let [a, b] = pair {
+                writeln!(out, "\t{op}p x{a}, x{b}, [sp, #{offset}]")?;
+            } else {
+                writeln!(out, "\t{op}r x{}, [sp, #{offset}]", pair[0])?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
     let leaf = lower(ir)?;
-    let env = machine_env();
+    let mut env = machine_env();
     let opts = RegallocOptions {
         validate_ssa: cfg!(debug_assertions),
         ..Default::default()
     };
-    let output = regalloc2::run(&leaf, &env, &opts)?;
+    let mut output = regalloc2::run(&leaf, &env, &opts)?;
+    // regalloc2 rotates within each preference set, so mixing in callee saves forces needless frames.
+    if output.num_spillslots != 0 {
+        env.preferred_regs_by_class[0] = (0..SCRATCH).map(preg).collect();
+        env.non_preferred_regs_by_class[0] = CALLEE_SAVED.map(preg).collect();
+        output = regalloc2::run(&leaf, &env, &opts)?;
+    }
     if output.num_spillslots != 0 {
         return Err(Aarch64("register spilling is unsupported".into()));
     }
@@ -211,7 +250,12 @@ pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
             .run()
             .map_err(|e| Aarch64(format!("invalid allocation: {e:?}")))?;
     }
-    let mut dirty = [false; SCRATCH + 1];
+    let frame = Frame::new(&output);
+    if frame.size != 0 {
+        writeln!(out, "\tsub sp, sp, #{}", frame.size)?;
+        frame.transfer(out, "st")?;
+    }
+    let mut dirty = [false; CALLEE_SAVED.end];
     let mut regs = vec![0; leaf.num_vregs()];
     for item in output.block_insts_and_edits(&leaf, leaf.entry_block()) {
         match item {
@@ -229,15 +273,25 @@ pub(super) fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
                 }
                 if let Kind::Body(body) = inst.kind {
                     dirty[SCRATCH] |= matches!(body.op, Op::Rol { rhs, .. } if leaf.immediates[rhs.0 as usize].is_none());
-                    super::select(out, body, |v| regs[v.0 as usize], &leaf.immediates)?;
+                    super::select(
+                        out,
+                        body,
+                        |v| regs[v.0 as usize],
+                        &leaf.immediates,
+                        frame.size,
+                    )?;
                 }
             }
         }
     }
-    for (r, used) in dirty.into_iter().enumerate() {
+    for (r, used) in dirty[..=SCRATCH].iter().copied().enumerate() {
         if used {
             writeln!(out, "\tmov x{r}, xzr\t// no-residue")?;
         }
+    }
+    if frame.size != 0 {
+        frame.transfer(out, "ld")?;
+        writeln!(out, "\tadd sp, sp, #{}", frame.size)?;
     }
     writeln!(out, "\tcmp xzr, xzr\t// no-residue\n\tret")?;
     Ok(())
@@ -317,9 +371,30 @@ mod tests {
     }
 
     #[test]
+    fn stack_arguments_cross_scaled_load_limit_after_framing() {
+        let load = |offset, frame_size| -> Result<String> {
+            let mut ir = FuncIr::new();
+            ir.push(U64, Op::StackArg { offset, kind: U64 });
+            let mut asm = String::new();
+            super::super::select(&mut asm, &ir.blocks[0].insts[0], |_| 3, &[], frame_size)?;
+            Ok(asm)
+        };
+        assert_eq!(load(32760, 0).unwrap(), "\tldr x3, [sp, #32760]\n");
+        assert_eq!(
+            load(32760, 16).unwrap(),
+            "\tmovz x3, #32776\n\tldr x3, [sp, x3]\n"
+        );
+        assert_eq!(
+            load(i32::MAX - 7, 16).unwrap(),
+            "\tmovz x3, #8\n\tmovk x3, #32768, lsl #16\n\tldr x3, [sp, x3]\n"
+        );
+        assert!(load(-8, 16).is_err());
+    }
+
+    #[test]
     fn excessive_pressure_rejects_spills_before_emission() {
         let mut ir = FuncIr::new();
-        let values: Vec<_> = (0..=SCRATCH)
+        let values: Vec<_> = (0..=SCRATCH + CALLEE_SAVED.len())
             .map(|i| ir.push(U64, Op::Const(i as u64)))
             .collect();
         let result = values

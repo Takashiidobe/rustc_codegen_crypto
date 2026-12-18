@@ -14,8 +14,55 @@ pub fn mix9(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u
     }
 }
 
+pub fn mix18(
+    a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64,
+    j: u64, k: u64, l: u64, m: u64, n: u64, o: u64, p: u64, q: u64, r: u64,
+) -> u64 {
+    let x = a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i ^ j ^ k ^ l ^ m ^ n ^ o ^ p ^ q ^ r;
+    let y = a | b | c | d | e | f | g | h | i | j | k | l | m | n | o | p | q | r;
+    x.wrapping_add(y)
+}
+
+#[cfg(all(ct_driver, target_arch = "aarch64"))]
+fn check_frame() {
+    let (a, b, c, result, delta): (u64, u64, u64, u64, u64);
+    unsafe {
+        core::arch::asm!(
+            "sub sp, sp, #96",
+            "str x19, [sp, #80]",
+            "mov x19, #19",
+            "stp x0, x1, [sp]",
+            "stp x2, x3, [sp, #16]",
+            "stp x4, x5, [sp, #32]",
+            "stp x6, x7, [sp, #48]",
+            "stp xzr, xzr, [sp, #64]",
+            "mov x24, sp",
+            "bl {mix}",
+            "sub x2, sp, x24",
+            "mov sp, x24",
+            "mov x1, x19",
+            "ldr x19, [sp, #80]",
+            "add sp, sp, #96",
+            mix = sym fixture::mix18,
+            inout("x0") 1_u64 => result, inout("x1") 2_u64 => a,
+            inout("x2") 4_u64 => delta, in("x3") 8_u64,
+            in("x4") 16_u64, in("x5") 32_u64,
+            in("x6") 64_u64, in("x7") 128_u64,
+            out("x24") _,
+            inout("x25") 25_u64 => b,
+            inout("x27") 27_u64 => c,
+            clobber_abi("C"),
+        );
+    }
+    assert_eq!(delta, 0);
+    assert_eq!((a, b, c, result), (19, 25, 27, 255));
+}
+
 #[cfg(ct_driver)]
 fn main() {
+    #[cfg(target_arch = "aarch64")]
+    check_frame();
+    println!("{}", fixture::mix18(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18));
     let w = fixture::mix9(1, 2, 4, 8, 16, 32, 64, 128, 256);
     println!("{:?}", [w.a, w.b, w.c, w.d]);
 }
@@ -101,6 +148,17 @@ fn main() {
 // AARCH64-NEXT:      mov x6, xzr
 // AARCH64-NEXT:      mov x7, xzr
 // AARCH64-NEXT:      mov x8, xzr
+// AARCH64-NEXT:      cmp xzr, xzr
+// AARCH64-NEXT:      ret
+// AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5mix18:
+// AARCH64-NEXT:      sub sp, sp, #32
+// AARCH64-NEXT:      stp x19, x25, [sp, #0]
+// AARCH64-NEXT:      str x27, [sp, #16]
+// AARCH64-NEXT:      ldr x9, [sp, #104]
+// AARCH64:           ldr x27, [sp, #32]
+// AARCH64:           ldp x19, x25, [sp, #0]
+// AARCH64-NEXT:      ldr x27, [sp, #16]
+// AARCH64-NEXT:      add sp, sp, #32
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64

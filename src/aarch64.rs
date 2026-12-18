@@ -56,11 +56,23 @@ pub fn emit(funcs: Vec<OptimizedFn>, path: &Path, want_asm: bool) -> Result<Opti
     Ok(want_asm.then_some(asm))
 }
 
+fn materialize(out: &mut String, d: usize, n: u64) -> Result<()> {
+    writeln!(out, "\tmovz x{d}, #{}", n & 65535)?;
+    for shift in [16, 32, 48] {
+        let part = (n >> shift) & 65535;
+        if part != 0 {
+            writeln!(out, "\tmovk x{d}, #{part}, lsl #{shift}")?;
+        }
+    }
+    Ok(())
+}
+
 fn select(
     out: &mut String,
     inst: &Inst,
     r: impl Fn(VReg) -> usize,
     immediates: &[Option<u64>],
+    frame_size: usize,
 ) -> Result<()> {
     use Op::*;
     let d = match inst.op {
@@ -71,15 +83,7 @@ fn select(
     let width = |bits| if bits <= 32 { 'w' } else { 'x' };
     let kind = inst.kind;
     match inst.op {
-        Const(n) => {
-            writeln!(out, "\tmovz x{d}, #{}", n & 65535)?;
-            for shift in [16, 32, 48] {
-                let part = (n >> shift) & 65535;
-                if part != 0 {
-                    writeln!(out, "\tmovk x{d}, #{part}, lsl #{shift}")?;
-                }
-            }
-        }
+        Const(n) => materialize(out, d, n)?,
         Copy(v) if d == r(v) => {}
         Copy(v) => writeln!(out, "\tmov x{d}, x{}", r(v))?,
         Norm { src, kind } => {
@@ -205,7 +209,18 @@ fn select(
                 scale.trailing_zeros()
             )?;
         }
-        StackArg { offset, .. } => writeln!(out, "\tldr x{d}, [sp, #{offset}]")?,
+        StackArg { offset, .. } => {
+            let offset = usize::try_from(offset)
+                .ok()
+                .and_then(|n| n.checked_add(frame_size))
+                .ok_or_else(|| Aarch64("invalid stack argument offset".into()))?;
+            if offset.is_multiple_of(8) && offset / 8 < 4096 {
+                writeln!(out, "\tldr x{d}, [sp, #{offset}]")?;
+            } else {
+                materialize(out, d, offset as u64)?;
+                writeln!(out, "\tldr x{d}, [sp, x{d}]")?;
+            }
+        }
         Load { base, offset, kind }
         | Store {
             base, offset, kind, ..
