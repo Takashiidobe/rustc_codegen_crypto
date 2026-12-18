@@ -140,30 +140,34 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9blake2b_g:
-// AARCH64-NEXT:      add x6, x0, x1
-// AARCH64-NEXT:      add x0, x4, x6
-// AARCH64-NEXT:      eor x4, x3, x0
-// AARCH64-NEXT:      ror x3, x4, #32
-// AARCH64-NEXT:      add x4, x2, x3
-// AARCH64-NEXT:      eor x2, x1, x4
-// AARCH64-NEXT:      ror x1, x2, #24
-// AARCH64-NEXT:      add x2, x0, x1
-// AARCH64-NEXT:      add x0, x5, x2
-// AARCH64-NEXT:      eor x2, x3, x0
-// AARCH64-NEXT:      ror x3, x2, #16
-// AARCH64-NEXT:      add x2, x4, x3
-// AARCH64-NEXT:      eor x4, x1, x2
-// AARCH64-NEXT:      ror x1, x4, #63
-// AARCH64-NEXT:      eor x4, x0, x1
-// AARCH64-NEXT:      eor x0, x4, x2
-// AARCH64-NEXT:      eor x1, x0, x3
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      mov x7, x2
+// AARCH64-NEXT:      add x0, x0, x1
+// AARCH64-NEXT:      mov x6, x1
+// AARCH64-NEXT:      add x2, x4, x0
+// AARCH64-NEXT:      eor x0, x3, x2
+// AARCH64-NEXT:      ror x1, x0, #32
+// AARCH64-NEXT:      mov x0, x7
+// AARCH64-NEXT:      add x0, x0, x1
+// AARCH64-NEXT:      mov x3, x6
+// AARCH64-NEXT:      eor x3, x3, x0
+// AARCH64-NEXT:      ror x3, x3, #24
+// AARCH64-NEXT:      add x2, x2, x3
+// AARCH64-NEXT:      add x2, x5, x2
+// AARCH64-NEXT:      eor x1, x1, x2
+// AARCH64-NEXT:      ror x1, x1, #16
+// AARCH64-NEXT:      add x0, x0, x1
+// AARCH64-NEXT:      eor x3, x3, x0
+// AARCH64-NEXT:      ror x3, x3, #63
+// AARCH64-NEXT:      eor x2, x2, x3
+// AARCH64-NEXT:      eor x0, x2, x0
+// AARCH64-NEXT:      eor x0, x0, x1
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      mov x4, xzr
 // AARCH64-NEXT:      mov x5, xzr
 // AARCH64-NEXT:      mov x6, xzr
+// AARCH64-NEXT:      mov x7, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64
@@ -192,13 +196,13 @@ fn main() {
 // FILECHECK-BEGIN AARCH64-MCA (advisory: llvm-mca -mcpu=neoverse-n1, not checked)
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9blake2b_g:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 1800
-// AARCH64-MCA-NEXT:      Total Cycles: 1803
-// AARCH64-MCA-NEXT:      Total uOps: 1800
+// AARCH64-MCA-NEXT:      Instructions: 2100
+// AARCH64-MCA-NEXT:      Total Cycles: 1703
+// AARCH64-MCA-NEXT:      Total uOps: 2100
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.00
-// AARCH64-MCA-NEXT:      IPC: 1.00
-// AARCH64-MCA-NEXT:      Block RThroughput: 6.0
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.23
+// AARCH64-MCA-NEXT:      IPC: 1.23
+// AARCH64-MCA-NEXT:      Block RThroughput: 7.0
 // FILECHECK-END AARCH64-MCA
 
 // FILECHECK-BEGIN RUSTC-AARCH64-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=neoverse-n1, not checked)

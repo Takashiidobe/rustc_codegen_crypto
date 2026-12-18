@@ -189,18 +189,18 @@ fn main() {
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12sub_u128_mem:
 // AARCH64-NEXT:      ldr x1, [x0, #0]
-// AARCH64-NEXT:      ldr x4, [x0, #8]
-// AARCH64-NEXT:      subs x5, x1, x2
-// AARCH64-NEXT:      sbc x6, x4, x3
-// AARCH64-NEXT:      str x5, [x0, #0]
-// AARCH64-NEXT:      str x6, [x0, #8]
-// AARCH64-NEXT:      ldr x1, [x0, #16]
-// AARCH64-NEXT:      ldr x2, [x0, #24]
-// AARCH64-NEXT:      movz x3, #0
-// AARCH64-NEXT:      adds x4, x1, x6
-// AARCH64-NEXT:      adc x5, x2, x3
+// AARCH64-NEXT:      ldr x6, [x0, #8]
+// AARCH64-NEXT:      subs x8, x1, x2
+// AARCH64-NEXT:      sbc x1, x6, x3
+// AARCH64-NEXT:      str x8, [x0, #0]
+// AARCH64-NEXT:      str x1, [x0, #8]
+// AARCH64-NEXT:      ldr x2, [x0, #16]
+// AARCH64-NEXT:      ldr x3, [x0, #24]
+// AARCH64-NEXT:      movz x5, #0
+// AARCH64-NEXT:      adds x4, x2, x1
+// AARCH64-NEXT:      adc x1, x3, x5
 // AARCH64-NEXT:      str x4, [x0, #16]
-// AARCH64-NEXT:      str x5, [x0, #24]
+// AARCH64-NEXT:      str x1, [x0, #24]
 // AARCH64-NEXT:      mov x0, xzr
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
@@ -208,36 +208,33 @@ fn main() {
 // AARCH64-NEXT:      mov x4, xzr
 // AARCH64-NEXT:      mov x5, xzr
 // AARCH64-NEXT:      mov x6, xzr
+// AARCH64-NEXT:      mov x8, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
-// AARCH64-NEXT:      mul x4, x2, x3
-// AARCH64-NEXT:      umulh x5, x2, x3
-// AARCH64-NEXT:      adds x2, x0, x4
-// AARCH64-NEXT:      adc x3, x1, x5
+// AARCH64-NEXT:      mul x5, x2, x3
+// AARCH64-NEXT:      umulh x2, x2, x3
+// AARCH64-NEXT:      adds x3, x0, x5
+// AARCH64-NEXT:      adc x2, x1, x2
 // AARCH64-NEXT:      movz x0, #65535
 // AARCH64-NEXT:      movk x0, #65535, lsl #16
 // AARCH64-NEXT:      movk x0, #4095, lsl #32
-// AARCH64-NEXT:      and x1, x2, x0
-// AARCH64-NEXT:      movz x0, #0
-// AARCH64-NEXT:      lsr x4, x2, #44
-// AARCH64-NEXT:      lsl x2, x3, #20
-// AARCH64-NEXT:      orr x5, x4, x2
-// AARCH64-NEXT:      lsr x2, x3, #44
-// AARCH64-NEXT:      movz x3, #1
-// AARCH64-NEXT:      subs x4, x5, x3
-// AARCH64-NEXT:      sbc x6, x2, x0
-// AARCH64-NEXT:      adds x2, x1, x4
-// AARCH64-NEXT:      adc x3, x0, x6
-// AARCH64-NEXT:      mov x16, x2
-// AARCH64-NEXT:      mov x1, x3
-// AARCH64-NEXT:      mov x0, x16
+// AARCH64-NEXT:      and x13, x3, x0
+// AARCH64-NEXT:      movz x1, #0
+// AARCH64-NEXT:      lsr x3, x3, #44
+// AARCH64-NEXT:      lsl x0, x2, #20
+// AARCH64-NEXT:      orr x3, x3, x0
+// AARCH64-NEXT:      lsr x2, x2, #44
+// AARCH64-NEXT:      movz x0, #1
+// AARCH64-NEXT:      subs x4, x3, x0
+// AARCH64-NEXT:      sbc x2, x2, x1
+// AARCH64-NEXT:      adds x0, x13, x4
+// AARCH64-NEXT:      adc x1, x1, x2
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      mov x4, xzr
 // AARCH64-NEXT:      mov x5, xzr
-// AARCH64-NEXT:      mov x6, xzr
-// AARCH64-NEXT:      mov x16, xzr
+// AARCH64-NEXT:      mov x13, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64
@@ -280,12 +277,12 @@ fn main() {
 // AARCH64-MCA-NEXT:      Block RThroughput: 5.7
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture12widen_mac_44:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 2100
-// AARCH64-MCA-NEXT:      Total Cycles: 1494
-// AARCH64-MCA-NEXT:      Total uOps: 2100
+// AARCH64-MCA-NEXT:      Instructions: 1800
+// AARCH64-MCA-NEXT:      Total Cycles: 1403
+// AARCH64-MCA-NEXT:      Total uOps: 1800
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.41
-// AARCH64-MCA-NEXT:      IPC: 1.41
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.28
+// AARCH64-MCA-NEXT:      IPC: 1.28
 // AARCH64-MCA-NEXT:      Block RThroughput: 7.0
 // FILECHECK-END AARCH64-MCA
 

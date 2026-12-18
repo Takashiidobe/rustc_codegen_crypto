@@ -166,41 +166,45 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9argon2_gb:
-// AARCH64-NEXT:      add x4, x0, x1
-// AARCH64-NEXT:      mov w5, w0
+// AARCH64-NEXT:      mov x4, x3
+// AARCH64-NEXT:      add x5, x0, x1
+// AARCH64-NEXT:      mov w3, w0
 // AARCH64-NEXT:      mov w0, w1
-// AARCH64-NEXT:      mul x6, x5, x0
-// AARCH64-NEXT:      lsl x0, x6, #1
-// AARCH64-NEXT:      add x5, x4, x0
-// AARCH64-NEXT:      eor x0, x3, x5
-// AARCH64-NEXT:      ror x3, x0, #32
-// AARCH64-NEXT:      add x0, x2, x3
-// AARCH64-NEXT:      mov w4, w2
-// AARCH64-NEXT:      mov w2, w3
-// AARCH64-NEXT:      mul x6, x4, x2
-// AARCH64-NEXT:      lsl x2, x6, #1
-// AARCH64-NEXT:      add x4, x0, x2
-// AARCH64-NEXT:      eor x0, x1, x4
-// AARCH64-NEXT:      ror x1, x0, #24
-// AARCH64-NEXT:      add x0, x5, x1
-// AARCH64-NEXT:      mov w2, w5
+// AARCH64-NEXT:      mov x6, x1
+// AARCH64-NEXT:      mul x0, x3, x0
+// AARCH64-NEXT:      lsl x0, x0, #1
+// AARCH64-NEXT:      add x3, x5, x0
+// AARCH64-NEXT:      mov x0, x4
+// AARCH64-NEXT:      eor x0, x0, x3
+// AARCH64-NEXT:      ror x1, x0, #32
+// AARCH64-NEXT:      add x0, x2, x1
+// AARCH64-NEXT:      mov w2, w2
+// AARCH64-NEXT:      mov w4, w1
+// AARCH64-NEXT:      mul x2, x2, x4
+// AARCH64-NEXT:      lsl x2, x2, #1
+// AARCH64-NEXT:      add x2, x0, x2
+// AARCH64-NEXT:      mov x0, x6
+// AARCH64-NEXT:      eor x0, x0, x2
+// AARCH64-NEXT:      ror x0, x0, #24
+// AARCH64-NEXT:      add x4, x3, x0
+// AARCH64-NEXT:      mov w3, w3
+// AARCH64-NEXT:      mov w5, w0
+// AARCH64-NEXT:      mul x3, x3, x5
+// AARCH64-NEXT:      lsl x3, x3, #1
+// AARCH64-NEXT:      add x3, x4, x3
+// AARCH64-NEXT:      eor x1, x1, x3
+// AARCH64-NEXT:      ror x1, x1, #16
+// AARCH64-NEXT:      add x4, x2, x1
+// AARCH64-NEXT:      mov w2, w2
 // AARCH64-NEXT:      mov w5, w1
-// AARCH64-NEXT:      mul x6, x2, x5
-// AARCH64-NEXT:      lsl x2, x6, #1
-// AARCH64-NEXT:      add x5, x0, x2
-// AARCH64-NEXT:      eor x0, x3, x5
-// AARCH64-NEXT:      ror x2, x0, #16
-// AARCH64-NEXT:      add x0, x4, x2
-// AARCH64-NEXT:      mov w3, w4
-// AARCH64-NEXT:      mov w4, w2
-// AARCH64-NEXT:      mul x6, x3, x4
-// AARCH64-NEXT:      lsl x3, x6, #1
-// AARCH64-NEXT:      add x4, x0, x3
-// AARCH64-NEXT:      eor x0, x1, x4
-// AARCH64-NEXT:      ror x1, x0, #63
-// AARCH64-NEXT:      eor x0, x5, x1
-// AARCH64-NEXT:      eor x1, x0, x4
-// AARCH64-NEXT:      eor x0, x1, x2
+// AARCH64-NEXT:      mul x2, x2, x5
+// AARCH64-NEXT:      lsl x2, x2, #1
+// AARCH64-NEXT:      add x2, x4, x2
+// AARCH64-NEXT:      eor x0, x0, x2
+// AARCH64-NEXT:      ror x0, x0, #63
+// AARCH64-NEXT:      eor x0, x3, x0
+// AARCH64-NEXT:      eor x0, x0, x2
+// AARCH64-NEXT:      eor x0, x0, x1
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
@@ -245,13 +249,13 @@ fn main() {
 // FILECHECK-BEGIN AARCH64-MCA (advisory: llvm-mca -mcpu=neoverse-n1, not checked)
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9argon2_gb:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 3500
-// AARCH64-MCA-NEXT:      Total Cycles: 3903
-// AARCH64-MCA-NEXT:      Total uOps: 3500
+// AARCH64-MCA-NEXT:      Instructions: 3900
+// AARCH64-MCA-NEXT:      Total Cycles: 3904
+// AARCH64-MCA-NEXT:      Total uOps: 3900
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 0.90
-// AARCH64-MCA-NEXT:      IPC: 0.90
-// AARCH64-MCA-NEXT:      Block RThroughput: 12.0
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.00
+// AARCH64-MCA-NEXT:      IPC: 1.00
+// AARCH64-MCA-NEXT:      Block RThroughput: 13.0
 // FILECHECK-END AARCH64-MCA
 
 // FILECHECK-BEGIN RUSTC-AARCH64-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=neoverse-n1, not checked)

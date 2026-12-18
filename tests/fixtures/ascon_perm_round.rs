@@ -225,69 +225,69 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11ascon_round:
-// AARCH64-NEXT:      ldr x2, [x0, #0]
-// AARCH64-NEXT:      ldr x3, [x0, #32]
-// AARCH64-NEXT:      eor x4, x2, x3
-// AARCH64-NEXT:      ldr x5, [x0, #8]
-// AARCH64-NEXT:      mvn x6, x5
-// AARCH64-NEXT:      ldr x7, [x0, #16]
-// AARCH64-NEXT:      eor x8, x7, x1
-// AARCH64-NEXT:      eor x1, x8, x5
-// AARCH64-NEXT:      and x7, x6, x1
-// AARCH64-NEXT:      eor x6, x4, x7
-// AARCH64-NEXT:      str x6, [x0, #0]
-// AARCH64-NEXT:      mvn x8, x1
-// AARCH64-NEXT:      ldr x9, [x0, #24]
-// AARCH64-NEXT:      and x10, x8, x9
-// AARCH64-NEXT:      eor x8, x5, x10
-// AARCH64-NEXT:      str x8, [x0, #8]
-// AARCH64-NEXT:      mvn x10, x9
-// AARCH64-NEXT:      eor x11, x3, x9
-// AARCH64-NEXT:      and x3, x10, x11
-// AARCH64-NEXT:      eor x10, x1, x3
-// AARCH64-NEXT:      str x10, [x0, #16]
-// AARCH64-NEXT:      mvn x1, x11
-// AARCH64-NEXT:      and x3, x1, x4
-// AARCH64-NEXT:      eor x1, x9, x3
-// AARCH64-NEXT:      str x1, [x0, #24]
-// AARCH64-NEXT:      str x11, [x0, #32]
-// AARCH64-NEXT:      mvn x3, x4
-// AARCH64-NEXT:      and x4, x3, x5
-// AARCH64-NEXT:      eor x3, x11, x4
-// AARCH64-NEXT:      str x3, [x0, #32]
-// AARCH64-NEXT:      eor x5, x2, x7
-// AARCH64-NEXT:      eor x11, x5, x9
-// AARCH64-NEXT:      eor x5, x11, x4
-// AARCH64-NEXT:      ror x11, x5, #19
-// AARCH64-NEXT:      ror x12, x5, #28
-// AARCH64-NEXT:      eor x5, x2, x7
-// AARCH64-NEXT:      eor x2, x5, x9
-// AARCH64-NEXT:      eor x5, x2, x4
-// AARCH64-NEXT:      eor x2, x5, x11
-// AARCH64-NEXT:      eor x4, x2, x12
+// AARCH64-NEXT:      ldr x3, [x0, #0]
+// AARCH64-NEXT:      ldr x2, [x0, #32]
+// AARCH64-NEXT:      eor x9, x3, x2
+// AARCH64-NEXT:      ldr x11, [x0, #8]
+// AARCH64-NEXT:      mvn x12, x11
+// AARCH64-NEXT:      ldr x13, [x0, #16]
+// AARCH64-NEXT:      eor x1, x13, x1
+// AARCH64-NEXT:      eor x5, x1, x11
+// AARCH64-NEXT:      and x7, x12, x5
+// AARCH64-NEXT:      eor x4, x9, x7
 // AARCH64-NEXT:      str x4, [x0, #0]
-// AARCH64-NEXT:      eor x2, x8, x6
-// AARCH64-NEXT:      ror x4, x2, #61
-// AARCH64-NEXT:      ror x5, x2, #39
-// AARCH64-NEXT:      eor x6, x4, x5
-// AARCH64-NEXT:      eor x4, x2, x6
-// AARCH64-NEXT:      str x4, [x0, #8]
-// AARCH64-NEXT:      mvn x2, x10
-// AARCH64-NEXT:      ror x4, x2, #1
-// AARCH64-NEXT:      ror x5, x2, #6
-// AARCH64-NEXT:      eor x6, x4, x5
-// AARCH64-NEXT:      eor x4, x2, x6
-// AARCH64-NEXT:      str x4, [x0, #16]
-// AARCH64-NEXT:      eor x2, x1, x10
-// AARCH64-NEXT:      ror x1, x2, #10
+// AARCH64-NEXT:      mvn x1, x5
+// AARCH64-NEXT:      ldr x8, [x0, #24]
+// AARCH64-NEXT:      and x1, x1, x8
+// AARCH64-NEXT:      eor x6, x11, x1
+// AARCH64-NEXT:      str x6, [x0, #8]
+// AARCH64-NEXT:      mvn x1, x8
+// AARCH64-NEXT:      eor x10, x2, x8
+// AARCH64-NEXT:      and x1, x1, x10
+// AARCH64-NEXT:      eor x2, x5, x1
+// AARCH64-NEXT:      str x2, [x0, #16]
+// AARCH64-NEXT:      mvn x1, x10
+// AARCH64-NEXT:      and x1, x1, x9
+// AARCH64-NEXT:      eor x5, x8, x1
+// AARCH64-NEXT:      str x5, [x0, #24]
+// AARCH64-NEXT:      str x10, [x0, #32]
+// AARCH64-NEXT:      mvn x1, x9
+// AARCH64-NEXT:      and x9, x1, x11
+// AARCH64-NEXT:      eor x1, x10, x9
+// AARCH64-NEXT:      str x1, [x0, #32]
+// AARCH64-NEXT:      eor x10, x3, x7
+// AARCH64-NEXT:      eor x10, x10, x8
+// AARCH64-NEXT:      eor x10, x10, x9
+// AARCH64-NEXT:      ror x11, x10, #19
+// AARCH64-NEXT:      ror x10, x10, #28
+// AARCH64-NEXT:      eor x3, x3, x7
+// AARCH64-NEXT:      eor x3, x3, x8
+// AARCH64-NEXT:      eor x3, x3, x9
+// AARCH64-NEXT:      eor x3, x3, x11
+// AARCH64-NEXT:      eor x3, x3, x10
+// AARCH64-NEXT:      str x3, [x0, #0]
+// AARCH64-NEXT:      eor x3, x6, x4
+// AARCH64-NEXT:      ror x11, x3, #61
+// AARCH64-NEXT:      ror x13, x3, #39
+// AARCH64-NEXT:      eor x15, x11, x13
+// AARCH64-NEXT:      eor x3, x3, x15
+// AARCH64-NEXT:      str x3, [x0, #8]
+// AARCH64-NEXT:      mvn x3, x2
+// AARCH64-NEXT:      ror x4, x3, #1
+// AARCH64-NEXT:      ror x6, x3, #6
+// AARCH64-NEXT:      eor x4, x4, x6
+// AARCH64-NEXT:      eor x3, x3, x4
+// AARCH64-NEXT:      str x3, [x0, #16]
+// AARCH64-NEXT:      eor x2, x5, x2
+// AARCH64-NEXT:      ror x3, x2, #10
 // AARCH64-NEXT:      ror x4, x2, #17
-// AARCH64-NEXT:      eor x5, x1, x4
-// AARCH64-NEXT:      eor x1, x2, x5
-// AARCH64-NEXT:      str x1, [x0, #24]
-// AARCH64-NEXT:      ror x1, x3, #7
-// AARCH64-NEXT:      ror x2, x3, #41
-// AARCH64-NEXT:      eor x4, x1, x2
-// AARCH64-NEXT:      eor x1, x3, x4
+// AARCH64-NEXT:      eor x3, x3, x4
+// AARCH64-NEXT:      eor x2, x2, x3
+// AARCH64-NEXT:      str x2, [x0, #24]
+// AARCH64-NEXT:      ror x2, x1, #7
+// AARCH64-NEXT:      ror x3, x1, #41
+// AARCH64-NEXT:      eor x2, x2, x3
+// AARCH64-NEXT:      eor x1, x1, x2
 // AARCH64-NEXT:      str x1, [x0, #32]
 // AARCH64-NEXT:      mov x0, xzr
 // AARCH64-NEXT:      mov x1, xzr
@@ -302,6 +302,8 @@ fn main() {
 // AARCH64-NEXT:      mov x10, xzr
 // AARCH64-NEXT:      mov x11, xzr
 // AARCH64-NEXT:      mov x12, xzr
+// AARCH64-NEXT:      mov x13, xzr
+// AARCH64-NEXT:      mov x15, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64

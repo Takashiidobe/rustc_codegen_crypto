@@ -81,12 +81,11 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture9ct_select:
-// AARCH64-NEXT:      uxtb w3, w0
-// AARCH64-NEXT:      cmp x3, #0
+// AARCH64-NEXT:      uxtb w0, w0
+// AARCH64-NEXT:      cmp x0, #0
 // AARCH64-NEXT:      csel x0, x1, x2, ne
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
-// AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64

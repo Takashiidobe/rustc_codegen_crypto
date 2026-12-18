@@ -120,20 +120,21 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture8sipround:
-// AARCH64-NEXT:      add x4, x0, x1
+// AARCH64-NEXT:      add x5, x0, x1
+// AARCH64-NEXT:      mov x4, x1
 // AARCH64-NEXT:      ror x0, x3, #48
-// AARCH64-NEXT:      add x5, x2, x3
-// AARCH64-NEXT:      eor x2, x0, x5
-// AARCH64-NEXT:      ror x0, x1, #51
-// AARCH64-NEXT:      eor x1, x0, x4
-// AARCH64-NEXT:      ror x0, x1, #47
-// AARCH64-NEXT:      add x3, x5, x1
+// AARCH64-NEXT:      add x1, x2, x3
+// AARCH64-NEXT:      eor x0, x0, x1
+// AARCH64-NEXT:      mov x2, x4
+// AARCH64-NEXT:      ror x2, x2, #51
+// AARCH64-NEXT:      eor x3, x2, x5
+// AARCH64-NEXT:      ror x2, x3, #47
+// AARCH64-NEXT:      add x3, x1, x3
 // AARCH64-NEXT:      ror x1, x3, #32
-// AARCH64-NEXT:      ror x4, x2, #43
-// AARCH64-NEXT:      eor x2, x0, x3
-// AARCH64-NEXT:      eor x0, x2, x1
-// AARCH64-NEXT:      eor x1, x0, x4
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      ror x0, x0, #43
+// AARCH64-NEXT:      eor x2, x2, x3
+// AARCH64-NEXT:      eor x1, x2, x1
+// AARCH64-NEXT:      eor x0, x1, x0
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
@@ -160,13 +161,13 @@ fn main() {
 // FILECHECK-BEGIN AARCH64-MCA (advisory: llvm-mca -mcpu=neoverse-n1, not checked)
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture8sipround:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 1400
+// AARCH64-MCA-NEXT:      Instructions: 1500
 // AARCH64-MCA-NEXT:      Total Cycles: 704
-// AARCH64-MCA-NEXT:      Total uOps: 1400
+// AARCH64-MCA-NEXT:      Total uOps: 1500
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.99
-// AARCH64-MCA-NEXT:      IPC: 1.99
-// AARCH64-MCA-NEXT:      Block RThroughput: 4.7
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.13
+// AARCH64-MCA-NEXT:      IPC: 2.13
+// AARCH64-MCA-NEXT:      Block RThroughput: 5.0
 // FILECHECK-END AARCH64-MCA
 
 // FILECHECK-BEGIN RUSTC-AARCH64-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=neoverse-n1, not checked)

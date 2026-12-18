@@ -38,8 +38,9 @@ rustc --target=aarch64-unknown-linux-gnu --crate-type=rlib -Copt-level=3 \
 
 The AArch64 backend handles straight-line scalar leaf functions, including
 rotates, comparisons, branchless selects, loads and stores, multi-limb
-arithmetic, and paired 128-bit values. It uses a single-block register
-allocator and rejects spills, calls, multi-block control flow, and SIMD.
+arithmetic, and paired 128-bit values. It uses `regalloc2` with `x0` through
+`x15` available for allocation and `x16` reserved for move cycles and variable
+rotates. It rejects spills, calls, multi-block control flow, and SIMD.
 It clears used scratch registers and condition flags before returning.
 **AArch64 has no final machine-code audit yet.** Do not rely on it for
 constant-time guarantees.

@@ -1,10 +1,12 @@
+mod regalloc;
+
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::error::{CodegenError::Aarch64, Result};
-use crate::ir::{CmpCond, FuncIr, Inst, Op, Terminator, VReg};
+use crate::ir::{CmpCond, Inst, Op, VReg};
 use crate::lower::{OptimizedFn, ScalarAbi};
 
 pub const ABI: ScalarAbi = ScalarAbi {
@@ -25,7 +27,7 @@ pub fn emit(funcs: Vec<OptimizedFn>, path: &Path, want_asm: bool) -> Result<Opti
             return Err(Aarch64(format!("unsupported symbol {sym:?}")));
         }
         writeln!(asm, "\t.globl {sym}\n\t.type {sym}, %function\n{sym}:")?;
-        emit_body(&mut asm, &f.ir)?;
+        regalloc::emit_body(&mut asm, &f.ir)?;
         writeln!(asm, "\t.size {sym}, .-{sym}")?;
     }
     asm.push_str("\t.section .note.GNU-stack,\"\",%progbits\n");
@@ -54,92 +56,6 @@ pub fn emit(funcs: Vec<OptimizedFn>, path: &Path, want_asm: bool) -> Result<Opti
     Ok(want_asm.then_some(asm))
 }
 
-fn emit_body(out: &mut String, ir: &FuncIr) -> Result<()> {
-    let [block] = ir.blocks.as_slice() else {
-        return Err(Aarch64("control flow is unsupported".into()));
-    };
-    let Terminator::Return { ret, ret2 } = block.term else {
-        return Err(Aarch64("expected a leaf return".into()));
-    };
-    let mut last = vec![0; ir.next_vreg as usize];
-    let mut immediates = vec![None; last.len()];
-    let mut regs = vec![0; last.len()];
-    let mut live = [None; 16];
-    let mut used = [false; 17];
-    for (i, inst) in block.insts.iter().enumerate() {
-        let count = match inst.op {
-            Op::Const(n) => {
-                immediates[inst.dst.0 as usize] = Some(n);
-                None
-            }
-            Op::Rol { lhs, rhs, .. }
-            | Op::Ror { lhs, rhs, .. }
-            | Op::Shl { lhs, rhs, .. }
-            | Op::Shr { lhs, rhs, .. }
-                if lhs != rhs =>
-            {
-                Some(rhs)
-            }
-            Op::Call { .. } => return Err(Aarch64("calls are unsupported".into())),
-            _ => None,
-        };
-        inst.op.visit_uses(|v| {
-            last[v.0 as usize] = i;
-            if Some(v) != count {
-                immediates[v.0 as usize] = None;
-            }
-        });
-        if let Op::Arg { reg_idx } = inst.op {
-            regs[inst.dst.0 as usize] = reg_idx;
-            live[reg_idx] = Some(inst.dst);
-            used[reg_idx] = true;
-        }
-    }
-    block.term.visit_uses(|v| {
-        last[v.0 as usize] = block.insts.len();
-        immediates[v.0 as usize] = None;
-    });
-    for (i, inst) in block.insts.iter().enumerate() {
-        if inst.kind.is_vec {
-            return Err(Aarch64("vector operations are unsupported".into()));
-        }
-        if matches!(inst.op, Op::Arg { .. }) || immediates[inst.dst.0 as usize].is_some() {
-            continue;
-        }
-        for v in std::iter::once(inst.dst).chain(inst.dst2) {
-            let r = live
-                .iter()
-                .position(|slot| slot.is_none_or(|v| last[v.0 as usize] < i))
-                .ok_or_else(|| Aarch64("register spilling is unsupported".into()))?;
-            last[v.0 as usize] = last[v.0 as usize].max(i);
-            live[r] = Some(v);
-            used[r] = true;
-            regs[v.0 as usize] = r;
-        }
-        used[16] |= matches!(inst.op, Op::Rol { rhs,.. } if immediates[rhs.0 as usize].is_none());
-        select(out, inst, |v| regs[v.0 as usize], &immediates)?;
-    }
-    let returns = [ret, ret2].into_iter().flatten().count();
-    if let Some(v) = ret {
-        let r = regs[v.0 as usize];
-        if let Some(second) = ret2 {
-            used[16] = true;
-            writeln!(out, "\tmov x16, x{r}")?;
-            writeln!(out, "\tmov x1, x{}", regs[second.0 as usize])?;
-            writeln!(out, "\tmov x0, x16")?;
-        } else if r != 0 {
-            writeln!(out, "\tmov x0, x{r}")?;
-        }
-    }
-    for (r, &dirty) in used.iter().enumerate().skip(returns) {
-        if dirty {
-            writeln!(out, "\tmov x{r}, xzr\t// no-residue")?;
-        }
-    }
-    writeln!(out, "\tcmp xzr, xzr\t// no-residue\n\tret")?;
-    Ok(())
-}
-
 fn select(
     out: &mut String,
     inst: &Inst,
@@ -147,7 +63,10 @@ fn select(
     immediates: &[Option<u64>],
 ) -> Result<()> {
     use Op::*;
-    let d = r(inst.dst);
+    let d = match inst.op {
+        Store { val, .. } => r(val),
+        _ => r(inst.dst),
+    };
     let hi = inst.dst2.map(&r);
     let width = |bits| if bits <= 32 { 'w' } else { 'x' };
     let kind = inst.kind;
@@ -161,10 +80,12 @@ fn select(
                 }
             }
         }
+        Copy(v) if d == r(v) => {}
         Copy(v) => writeln!(out, "\tmov x{d}, x{}", r(v))?,
         Norm { src, kind } => {
             let s = r(src);
             match (kind.bits, kind.signed) {
+                (64, _) if d == s => {}
                 (64, _) => writeln!(out, "\tmov x{d}, x{s}")?,
                 (32, false) => writeln!(out, "\tmov w{d}, w{s}")?,
                 (32, true) => writeln!(out, "\tsxtw x{d}, w{s}")?,
@@ -229,8 +150,9 @@ fn select(
             }
             let mut count = r(rhs);
             if matches!(inst.op, Rol { .. }) {
-                writeln!(out, "\tneg {w}16, {w}{count}")?;
-                count = 16;
+                let scratch = regalloc::SCRATCH;
+                writeln!(out, "\tneg {w}{scratch}, {w}{count}")?;
+                count = scratch;
             }
             writeln!(out, "\t{op} {w}{d}, {w}{}, {w}{count}", r(lhs))?;
         }
@@ -288,10 +210,10 @@ fn select(
         | Store {
             base, offset, kind, ..
         } => {
-            let (op, reg) = if let Store { val, .. } = inst.op {
-                ("str", r(val))
+            let op = if matches!(inst.op, Store { .. }) {
+                "str"
             } else {
-                ("ldr", d)
+                "ldr"
             };
             let suffix = match kind.bits {
                 8 => "b",
@@ -300,7 +222,7 @@ fn select(
                 _ => return Err(Aarch64("invalid memory width".into())),
             };
             let w = if kind.bits == 64 { 'x' } else { 'w' };
-            writeln!(out, "\t{op}{suffix} {w}{reg}, [x{}, #{offset}]", r(base))?;
+            writeln!(out, "\t{op}{suffix} {w}{d}, [x{}, #{offset}]", r(base))?;
             if op == "ldr" && kind.signed && kind.bits < 64 {
                 writeln!(out, "\tsbfx x{d}, x{d}, #0, #{}", kind.bits)?;
             }

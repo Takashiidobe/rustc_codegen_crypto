@@ -298,90 +298,74 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4shl8:
-// AARCH64-NEXT:      uxtb w2, w0
+// AARCH64-NEXT:      uxtb w3, w0
 // AARCH64-NEXT:      mov w0, w1
 // AARCH64-NEXT:      movz x1, #7
-// AARCH64-NEXT:      and x3, x0, x1
-// AARCH64-NEXT:      lsl w0, w2, w3
-// AARCH64-NEXT:      uxtb w1, w0
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      and x0, x0, x1
+// AARCH64-NEXT:      lsl w0, w3, w0
+// AARCH64-NEXT:      uxtb w0, w0
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar16:
-// AARCH64-NEXT:      sxth x2, w0
+// AARCH64-NEXT:      sxth x3, w0
 // AARCH64-NEXT:      mov w0, w1
 // AARCH64-NEXT:      movz x1, #15
-// AARCH64-NEXT:      and x3, x0, x1
-// AARCH64-NEXT:      asr w0, w2, w3
-// AARCH64-NEXT:      sxth x1, w0
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      and x0, x0, x1
+// AARCH64-NEXT:      asr w0, w3, w0
+// AARCH64-NEXT:      sxth x0, w0
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar32:
-// AARCH64-NEXT:      sxtw x2, w0
+// AARCH64-NEXT:      sxtw x3, w0
 // AARCH64-NEXT:      movz x0, #31
-// AARCH64-NEXT:      and w3, w1, w0
-// AARCH64-NEXT:      asr w0, w2, w3
-// AARCH64-NEXT:      sxtw x1, w0
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      and w0, w1, w0
+// AARCH64-NEXT:      asr w0, w3, w0
+// AARCH64-NEXT:      sxtw x0, w0
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar64:
-// AARCH64-NEXT:      movz x2, #63
-// AARCH64-NEXT:      and x3, x1, x2
-// AARCH64-NEXT:      asr x1, x0, x3
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      movz x3, #63
+// AARCH64-NEXT:      and x1, x1, x3
+// AARCH64-NEXT:      asr x0, x0, x1
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shl32:
-// AARCH64-NEXT:      movz x2, #31
-// AARCH64-NEXT:      and w3, w1, w2
-// AARCH64-NEXT:      lsl w1, w0, w3
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      movz x3, #31
+// AARCH64-NEXT:      and w1, w1, w3
+// AARCH64-NEXT:      lsl w0, w0, w1
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shl64:
-// AARCH64-NEXT:      movz x2, #63
-// AARCH64-NEXT:      and x3, x1, x2
-// AARCH64-NEXT:      lsl x1, x0, x3
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      movz x3, #63
+// AARCH64-NEXT:      and x1, x1, x3
+// AARCH64-NEXT:      lsl x0, x0, x1
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shr32:
-// AARCH64-NEXT:      movz x2, #31
-// AARCH64-NEXT:      and w3, w1, w2
-// AARCH64-NEXT:      lsr w1, w0, w3
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      movz x3, #31
+// AARCH64-NEXT:      and w1, w1, w3
+// AARCH64-NEXT:      lsr w0, w0, w1
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shr64:
-// AARCH64-NEXT:      movz x2, #63
-// AARCH64-NEXT:      and x3, x1, x2
-// AARCH64-NEXT:      lsr x1, x0, x3
-// AARCH64-NEXT:      mov x0, x1
+// AARCH64-NEXT:      movz x3, #63
+// AARCH64-NEXT:      and x1, x1, x3
+// AARCH64-NEXT:      lsr x0, x0, x1
 // AARCH64-NEXT:      mov x1, xzr
-// AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
@@ -423,76 +407,76 @@ fn main() {
 // FILECHECK-BEGIN AARCH64-MCA (advisory: llvm-mca -mcpu=neoverse-n1, not checked)
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4shl8:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 700
-// AARCH64-MCA-NEXT:      Total Cycles: 404
-// AARCH64-MCA-NEXT:      Total uOps: 700
-// AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.73
-// AARCH64-MCA-NEXT:      IPC: 1.73
-// AARCH64-MCA-NEXT:      Block RThroughput: 2.3
-// AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar16:
-// AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 700
-// AARCH64-MCA-NEXT:      Total Cycles: 404
-// AARCH64-MCA-NEXT:      Total uOps: 700
-// AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.73
-// AARCH64-MCA-NEXT:      IPC: 1.73
-// AARCH64-MCA-NEXT:      Block RThroughput: 2.3
-// AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar32:
-// AARCH64-MCA-NEXT:      Iterations: 100
 // AARCH64-MCA-NEXT:      Instructions: 600
-// AARCH64-MCA-NEXT:      Total Cycles: 404
+// AARCH64-MCA-NEXT:      Total Cycles: 304
 // AARCH64-MCA-NEXT:      Total uOps: 600
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.49
-// AARCH64-MCA-NEXT:      IPC: 1.49
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.97
+// AARCH64-MCA-NEXT:      IPC: 1.97
 // AARCH64-MCA-NEXT:      Block RThroughput: 2.0
+// AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar16:
+// AARCH64-MCA-NEXT:      Iterations: 100
+// AARCH64-MCA-NEXT:      Instructions: 600
+// AARCH64-MCA-NEXT:      Total Cycles: 304
+// AARCH64-MCA-NEXT:      Total uOps: 600
+// AARCH64-MCA-NEXT:      Dispatch Width: 3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.97
+// AARCH64-MCA-NEXT:      IPC: 1.97
+// AARCH64-MCA-NEXT:      Block RThroughput: 2.0
+// AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar32:
+// AARCH64-MCA-NEXT:      Iterations: 100
+// AARCH64-MCA-NEXT:      Instructions: 500
+// AARCH64-MCA-NEXT:      Total Cycles: 304
+// AARCH64-MCA-NEXT:      Total uOps: 500
+// AARCH64-MCA-NEXT:      Dispatch Width: 3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.64
+// AARCH64-MCA-NEXT:      IPC: 1.64
+// AARCH64-MCA-NEXT:      Block RThroughput: 1.7
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5sar64:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 400
-// AARCH64-MCA-NEXT:      Total Cycles: 205
-// AARCH64-MCA-NEXT:      Total uOps: 400
+// AARCH64-MCA-NEXT:      Instructions: 300
+// AARCH64-MCA-NEXT:      Total Cycles: 105
+// AARCH64-MCA-NEXT:      Total uOps: 300
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.95
-// AARCH64-MCA-NEXT:      IPC: 1.95
-// AARCH64-MCA-NEXT:      Block RThroughput: 1.3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.86
+// AARCH64-MCA-NEXT:      IPC: 2.86
+// AARCH64-MCA-NEXT:      Block RThroughput: 1.0
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shl32:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 400
-// AARCH64-MCA-NEXT:      Total Cycles: 205
-// AARCH64-MCA-NEXT:      Total uOps: 400
+// AARCH64-MCA-NEXT:      Instructions: 300
+// AARCH64-MCA-NEXT:      Total Cycles: 105
+// AARCH64-MCA-NEXT:      Total uOps: 300
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.95
-// AARCH64-MCA-NEXT:      IPC: 1.95
-// AARCH64-MCA-NEXT:      Block RThroughput: 1.3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.86
+// AARCH64-MCA-NEXT:      IPC: 2.86
+// AARCH64-MCA-NEXT:      Block RThroughput: 1.0
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shl64:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 400
-// AARCH64-MCA-NEXT:      Total Cycles: 205
-// AARCH64-MCA-NEXT:      Total uOps: 400
+// AARCH64-MCA-NEXT:      Instructions: 300
+// AARCH64-MCA-NEXT:      Total Cycles: 105
+// AARCH64-MCA-NEXT:      Total uOps: 300
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.95
-// AARCH64-MCA-NEXT:      IPC: 1.95
-// AARCH64-MCA-NEXT:      Block RThroughput: 1.3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.86
+// AARCH64-MCA-NEXT:      IPC: 2.86
+// AARCH64-MCA-NEXT:      Block RThroughput: 1.0
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shr32:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 400
-// AARCH64-MCA-NEXT:      Total Cycles: 205
-// AARCH64-MCA-NEXT:      Total uOps: 400
+// AARCH64-MCA-NEXT:      Instructions: 300
+// AARCH64-MCA-NEXT:      Total Cycles: 105
+// AARCH64-MCA-NEXT:      Total uOps: 300
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.95
-// AARCH64-MCA-NEXT:      IPC: 1.95
-// AARCH64-MCA-NEXT:      Block RThroughput: 1.3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.86
+// AARCH64-MCA-NEXT:      IPC: 2.86
+// AARCH64-MCA-NEXT:      Block RThroughput: 1.0
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture5shr64:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 400
-// AARCH64-MCA-NEXT:      Total Cycles: 205
-// AARCH64-MCA-NEXT:      Total uOps: 400
+// AARCH64-MCA-NEXT:      Instructions: 300
+// AARCH64-MCA-NEXT:      Total Cycles: 105
+// AARCH64-MCA-NEXT:      Total uOps: 300
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 1.95
-// AARCH64-MCA-NEXT:      IPC: 1.95
-// AARCH64-MCA-NEXT:      Block RThroughput: 1.3
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.86
+// AARCH64-MCA-NEXT:      IPC: 2.86
+// AARCH64-MCA-NEXT:      Block RThroughput: 1.0
 // FILECHECK-END AARCH64-MCA
 
 // FILECHECK-BEGIN RUSTC-AARCH64-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=neoverse-n1, not checked)

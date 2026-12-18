@@ -111,23 +111,24 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15scalar_opt_demo:
-// AARCH64-NEXT:      ror x4, x3, #44
-// AARCH64-NEXT:      add w3, w2, w2, lsl #2
-// AARCH64-NEXT:      uxtb w5, w0
-// AARCH64-NEXT:      sxtb x0, w1
-// AARCH64-NEXT:      add x1, x5, x0
-// AARCH64-NEXT:      add x0, x3, x1
-// AARCH64-NEXT:      eor x1, x4, x0
-// AARCH64-NEXT:      mov w0, w2
+// AARCH64-NEXT:      mov x4, x1
+// AARCH64-NEXT:      ror x3, x3, #44
+// AARCH64-NEXT:      add w1, w2, w2, lsl #2
+// AARCH64-NEXT:      uxtb w0, w0
+// AARCH64-NEXT:      sxtb x11, w4
+// AARCH64-NEXT:      add x0, x0, x11
+// AARCH64-NEXT:      add x0, x1, x0
+// AARCH64-NEXT:      eor x0, x3, x0
+// AARCH64-NEXT:      mov w1, w2
 // AARCH64-NEXT:      movz x2, #0
-// AARCH64-NEXT:      cmp x0, x2
-// AARCH64-NEXT:      cset w3, eq
-// AARCH64-NEXT:      eor x0, x1, x3
+// AARCH64-NEXT:      cmp x1, x2
+// AARCH64-NEXT:      cset w1, eq
+// AARCH64-NEXT:      eor x0, x0, x1
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      mov x4, xzr
-// AARCH64-NEXT:      mov x5, xzr
+// AARCH64-NEXT:      mov x11, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64
@@ -148,13 +149,13 @@ fn main() {
 // FILECHECK-BEGIN AARCH64-MCA (advisory: llvm-mca -mcpu=neoverse-n1, not checked)
 // AARCH64-MCA-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture15scalar_opt_demo:
 // AARCH64-MCA-NEXT:      Iterations: 100
-// AARCH64-MCA-NEXT:      Instructions: 1200
-// AARCH64-MCA-NEXT:      Total Cycles: 504
-// AARCH64-MCA-NEXT:      Total uOps: 1200
+// AARCH64-MCA-NEXT:      Instructions: 1300
+// AARCH64-MCA-NEXT:      Total Cycles: 505
+// AARCH64-MCA-NEXT:      Total uOps: 1300
 // AARCH64-MCA-NEXT:      Dispatch Width: 3
-// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.38
-// AARCH64-MCA-NEXT:      IPC: 2.38
-// AARCH64-MCA-NEXT:      Block RThroughput: 4.0
+// AARCH64-MCA-NEXT:      uOps Per Cycle: 2.57
+// AARCH64-MCA-NEXT:      IPC: 2.57
+// AARCH64-MCA-NEXT:      Block RThroughput: 4.3
 // FILECHECK-END AARCH64-MCA
 
 // FILECHECK-BEGIN RUSTC-AARCH64-MCA (advisory: stock rustc/LLVM llvm-mca -mcpu=neoverse-n1, not checked)

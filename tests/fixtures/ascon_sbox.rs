@@ -133,36 +133,37 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture18ascon_sbox_diffuse:
-// AARCH64-NEXT:      eor x5, x0, x4
-// AARCH64-NEXT:      mvn x6, x1
-// AARCH64-NEXT:      eor x7, x2, x1
-// AARCH64-NEXT:      and x2, x6, x7
-// AARCH64-NEXT:      eor x6, x4, x3
-// AARCH64-NEXT:      mvn x4, x5
-// AARCH64-NEXT:      and x8, x4, x1
-// AARCH64-NEXT:      eor x4, x0, x2
-// AARCH64-NEXT:      eor x0, x4, x3
-// AARCH64-NEXT:      eor x2, x0, x8
-// AARCH64-NEXT:      ror x0, x2, #19
-// AARCH64-NEXT:      ror x4, x2, #28
-// AARCH64-NEXT:      mvn x2, x7
-// AARCH64-NEXT:      and x7, x2, x3
-// AARCH64-NEXT:      mvn x2, x6
-// AARCH64-NEXT:      and x6, x2, x5
-// AARCH64-NEXT:      eor x2, x0, x4
-// AARCH64-NEXT:      eor x0, x2, x7
-// AARCH64-NEXT:      eor x2, x0, x6
-// AARCH64-NEXT:      eor x0, x2, x1
-// AARCH64-NEXT:      eor x1, x0, x3
-// AARCH64-NEXT:      mvn x0, x1
+// AARCH64-NEXT:      eor x6, x0, x4
+// AARCH64-NEXT:      mvn x8, x1
+// AARCH64-NEXT:      eor x10, x2, x1
+// AARCH64-NEXT:      and x12, x8, x10
+// AARCH64-NEXT:      eor x2, x4, x3
+// AARCH64-NEXT:      mvn x4, x6
+// AARCH64-NEXT:      and x4, x4, x1
+// AARCH64-NEXT:      eor x0, x0, x12
+// AARCH64-NEXT:      eor x0, x0, x3
+// AARCH64-NEXT:      eor x4, x0, x4
+// AARCH64-NEXT:      ror x0, x4, #19
+// AARCH64-NEXT:      ror x4, x4, #28
+// AARCH64-NEXT:      mvn x5, x10
+// AARCH64-NEXT:      and x5, x5, x3
+// AARCH64-NEXT:      mvn x2, x2
+// AARCH64-NEXT:      and x2, x2, x6
+// AARCH64-NEXT:      eor x0, x0, x4
+// AARCH64-NEXT:      eor x0, x0, x5
+// AARCH64-NEXT:      eor x0, x0, x2
+// AARCH64-NEXT:      eor x0, x0, x1
+// AARCH64-NEXT:      eor x0, x0, x3
+// AARCH64-NEXT:      mvn x0, x0
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      mov x4, xzr
 // AARCH64-NEXT:      mov x5, xzr
 // AARCH64-NEXT:      mov x6, xzr
-// AARCH64-NEXT:      mov x7, xzr
 // AARCH64-NEXT:      mov x8, xzr
+// AARCH64-NEXT:      mov x10, xzr
+// AARCH64-NEXT:      mov x12, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64

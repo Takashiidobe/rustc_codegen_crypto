@@ -146,41 +146,43 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture11sha256_step:
-// AARCH64-NEXT:      ror w6, w3, #6
-// AARCH64-NEXT:      ror w7, w3, #11
-// AARCH64-NEXT:      eor w8, w6, w7
-// AARCH64-NEXT:      ror w6, w3, #25
-// AARCH64-NEXT:      eor w7, w8, w6
-// AARCH64-NEXT:      and w6, w4, w3
-// AARCH64-NEXT:      mvn w4, w3
-// AARCH64-NEXT:      and w3, w5, w4
-// AARCH64-NEXT:      eor w4, w6, w3
-// AARCH64-NEXT:      add w3, w7, w4
+// AARCH64-NEXT:      ror w7, w3, #6
+// AARCH64-NEXT:      ror w9, w3, #11
+// AARCH64-NEXT:      eor w11, w7, w9
+// AARCH64-NEXT:      ror w13, w3, #25
+// AARCH64-NEXT:      eor w15, w11, w13
+// AARCH64-NEXT:      and w4, w4, w3
+// AARCH64-NEXT:      mvn w3, w3
+// AARCH64-NEXT:      and w3, w5, w3
+// AARCH64-NEXT:      eor w3, w4, w3
+// AARCH64-NEXT:      add w3, w15, w3
 // AARCH64-NEXT:      movz x4, #12184
 // AARCH64-NEXT:      movk x4, #17034, lsl #16
-// AARCH64-NEXT:      add w5, w3, w4
-// AARCH64-NEXT:      ror w3, w0, #2
-// AARCH64-NEXT:      ror w4, w0, #13
-// AARCH64-NEXT:      eor w6, w3, w4
-// AARCH64-NEXT:      ror w3, w0, #22
-// AARCH64-NEXT:      eor w4, w6, w3
-// AARCH64-NEXT:      eor w3, w2, w1
-// AARCH64-NEXT:      and w6, w0, w3
-// AARCH64-NEXT:      and w3, w2, w1
-// AARCH64-NEXT:      eor w1, w6, w3
-// AARCH64-NEXT:      add w2, w4, w1
-// AARCH64-NEXT:      add w1, w5, w2
-// AARCH64-NEXT:      lsl x2, x1, #32
-// AARCH64-NEXT:      add w1, w0, w5
-// AARCH64-NEXT:      orr x0, x2, x1
+// AARCH64-NEXT:      add w3, w3, w4
+// AARCH64-NEXT:      ror w4, w0, #2
+// AARCH64-NEXT:      ror w5, w0, #13
+// AARCH64-NEXT:      eor w4, w4, w5
+// AARCH64-NEXT:      ror w5, w0, #22
+// AARCH64-NEXT:      eor w4, w4, w5
+// AARCH64-NEXT:      eor w5, w2, w1
+// AARCH64-NEXT:      and w5, w0, w5
+// AARCH64-NEXT:      and w1, w2, w1
+// AARCH64-NEXT:      eor w1, w5, w1
+// AARCH64-NEXT:      add w1, w4, w1
+// AARCH64-NEXT:      add w1, w3, w1
+// AARCH64-NEXT:      lsl x1, x1, #32
+// AARCH64-NEXT:      add w0, w0, w3
+// AARCH64-NEXT:      orr x0, x1, x0
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
 // AARCH64-NEXT:      mov x3, xzr
 // AARCH64-NEXT:      mov x4, xzr
 // AARCH64-NEXT:      mov x5, xzr
-// AARCH64-NEXT:      mov x6, xzr
 // AARCH64-NEXT:      mov x7, xzr
-// AARCH64-NEXT:      mov x8, xzr
+// AARCH64-NEXT:      mov x9, xzr
+// AARCH64-NEXT:      mov x11, xzr
+// AARCH64-NEXT:      mov x13, xzr
+// AARCH64-NEXT:      mov x15, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64

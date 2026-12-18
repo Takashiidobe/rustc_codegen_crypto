@@ -82,16 +82,16 @@ fn main() {
 
 // FILECHECK-BEGIN AARCH64
 // AARCH64-LABEL: _RNvCs{{[0-9A-Za-z]+}}_7fixture4mix9:
-// AARCH64-NEXT:      eor x9, x0, x4
-// AARCH64-NEXT:      str x9, [x8, #0]
+// AARCH64-NEXT:      eor x0, x0, x4
+// AARCH64-NEXT:      str x0, [x8, #0]
 // AARCH64-NEXT:      eor x0, x1, x5
 // AARCH64-NEXT:      str x0, [x8, #8]
 // AARCH64-NEXT:      eor x0, x2, x6
 // AARCH64-NEXT:      str x0, [x8, #16]
 // AARCH64-NEXT:      ldr x0, [sp, #0]
 // AARCH64-NEXT:      add x1, x3, x7
-// AARCH64-NEXT:      eor x2, x0, x1
-// AARCH64-NEXT:      str x2, [x8, #24]
+// AARCH64-NEXT:      eor x0, x0, x1
+// AARCH64-NEXT:      str x0, [x8, #24]
 // AARCH64-NEXT:      mov x0, xzr
 // AARCH64-NEXT:      mov x1, xzr
 // AARCH64-NEXT:      mov x2, xzr
@@ -101,7 +101,6 @@ fn main() {
 // AARCH64-NEXT:      mov x6, xzr
 // AARCH64-NEXT:      mov x7, xzr
 // AARCH64-NEXT:      mov x8, xzr
-// AARCH64-NEXT:      mov x9, xzr
 // AARCH64-NEXT:      cmp xzr, xzr
 // AARCH64-NEXT:      ret
 // FILECHECK-END AARCH64
